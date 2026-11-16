@@ -197,7 +197,7 @@ IO.puts(
 
 More: [Capture an existing server](docs/first-task.md).
 
-## Check the daemon's tmux features
+## Check tmux features on the daemon
 
 ### [`Server.capabilities/2`][server-capabilities]: decide from the daemon's release
 
