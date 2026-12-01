@@ -55,6 +55,7 @@ defmodule LibTmux.ExampleCheck do
           "private_server",
           "choose_server",
           "filtering",
+          "snapshot_changes",
           "capture_and_filter",
           "capture_diagnostics",
           "navigate",
@@ -418,6 +419,7 @@ defmodule LibTmux.ExampleCheck do
     for {name, script} <- [
           {"readme", "examples/readme.exs"},
           {"capture_and_filter", "capture_and_filter.exs"},
+          {"snapshot_changes", "examples/snapshot_changes.exs"},
           {"managed_control", "examples/managed_control.exs"},
           {"recover_command", "examples/recover_command.exs"}
         ] do
@@ -499,6 +501,17 @@ defmodule LibTmux.ExampleCheck do
         String.contains?(text, prefix),
         do: cmdline |> Path.split() |> Enum.at(2)
   end
+
+  defp check("snapshot_changes", %{
+         "removed" => [["$1", 7, "@0"]],
+         "added" => [],
+         "destination_indexes" => [8],
+         "held_destination_indexes" => [7, 8],
+         "window" => "@0",
+         "panes" => ["%0", "%2"],
+         "same_panes" => true
+       }),
+       do: :ok
 
   defp check("capture_and_filter", %{"active_panes" => ["%0"]}), do: :ok
 
