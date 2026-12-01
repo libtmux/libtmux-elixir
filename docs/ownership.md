@@ -82,8 +82,9 @@ Hex archives and rebuilt during dependency compilation. No third-party
 runtime package or NIF is added.
 
 Packed-core checks must compile and execute outside the checkout.
-Escript extraction and helper discovery still need installed-consumer
-checks; the current path expects an unpacked application `priv` directory. Other platforms remain unqualified.
+The [CLI shipping guide](ship-a-cli.md) shows how to check a relocated Mix
+release and reproduce the native launch error in an escript. Other
+platforms remain unqualified.
 
 ## Persistent connection components
 

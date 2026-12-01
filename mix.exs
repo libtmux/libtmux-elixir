@@ -89,6 +89,7 @@ defmodule LibTmux.MixProject do
       "CHANGELOG.md",
       "docs/first-task.md",
       "docs/standalone-demo.md",
+      "docs/ship-a-cli.md",
       "docs/one-shot-actions.md",
       "docs/managed-control.md",
       "docs/supervised-control.md",
@@ -164,7 +165,7 @@ defmodule LibTmux.MixProject do
       assets: %{"assets" => "assets"},
       groups_for_extras: [
         Tasks:
-          ~r/(first-task|standalone-demo|one-shot-actions|managed-control|supervised-control|recovery|owned-server|capabilities|advanced-execution)/,
+          ~r/(first-task|standalone-demo|ship-a-cli|one-shot-actions|managed-control|supervised-control|recovery|owned-server|capabilities|advanced-execution)/,
         "Concepts and reference": ~r/(mental-model|observations|filtering|schema|api-examples)/,
         "Design and internals": ~r/(ownership|encoding|design|implementation)/,
         Contributing: ~r/(AGENTS|CONTRIBUTING|WRITING|SCRIPTS|doc_sources\/scripts\/|LICENSE)/
