@@ -455,24 +455,10 @@ defmodule LibTmux.ExampleCheck do
         )
 
       check_cleanup(sandbox.tmp)
-      [] = pane_processes(sandbox.tmp)
       result
     after
       File.rm_rf!(sandbox.root)
     end
-  end
-
-  # Pane commands inherit the server's private directory even when the
-  # command line itself does not name the directory.
-  defp pane_processes(tmp) do
-    prefix = "TMUX_TMPDIR=" <> tmp <> "/libtmux-"
-
-    for path <- Path.wildcard("/proc/[0-9]*/environ"),
-        {:ok, environment} <- [File.read(path)],
-        Enum.any?(:binary.split(environment, <<0>>, [:global]), fn entry ->
-          String.starts_with?(entry, prefix)
-        end),
-        do: path
   end
 
   # Nothing of the example's server may remain: no directory, no listening

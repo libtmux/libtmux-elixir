@@ -60,10 +60,12 @@ done
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 timeout = 650
-command = {:argv, ["/bin/sh", "-c", notebook]}
 
 result =
   Server.with_owned([executable: tmux], fn server ->
+    script = Path.join(Path.dirname(server.socket), "notebook.sh")
+    File.write!(script, notebook)
+    command = {:argv, ["/bin/sh", script]}
     Server.new_session!(server, "notes", command: command)
     pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
     {:ok, pane} = Ref.from_observation(pane)
