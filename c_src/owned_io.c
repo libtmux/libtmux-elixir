@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <dirent.h>
@@ -365,9 +367,120 @@ static void exec_result(struct state *s) {
     else if (errno != EINTR && errno != EAGAIN) { close_fd(&s->exec_fd); fail(s, 2, errno); }
 }
 
+/* A tmux pane runs this launcher before it runs the application. The
+ * connected owner releases the child and can cancel it without using keys.
+ * The application's stdin, stdout and stderr remain the pane's PTY. */
+static int program_connect(const char *path) {
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    if (strlen(path) >= sizeof address.sun_path) return -1;
+    strcpy(address.sun_path, path);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd == -1) return -1;
+    if (connect(fd, (struct sockaddr *)&address, sizeof address) == -1) {
+        close(fd); return -1;
+    }
+    return fd;
+}
+
+static int program_command(int fd, int timeout) {
+    struct pollfd input = {fd, POLLIN, 0};
+    int ready = poll(&input, 1, timeout);
+    if (ready == 0 || (ready < 0 && errno == EINTR)) return 0;
+    unsigned char command;
+    if (ready > 0 && read(fd, &command, 1) == 1) return command;
+    return -1;
+}
+
+static void program_exec(char **argv, int exec_error) {
+    signal(SIGCHLD, SIG_DFL); signal(SIGTERM, SIG_DFL);
+    signal(SIGHUP, SIG_DFL); signal(SIGINT, SIG_DFL);
+    signal(SIGQUIT, SIG_DFL); signal(SIGPIPE, SIG_DFL);
+    if (child_fds(exec_error) == 0) execv(argv[0], argv);
+    int error = errno;
+    ssize_t result = write(exec_error, &error, sizeof error);
+    (void)result;
+    _exit(127);
+}
+
+static int program_wait(pid_t child, int fd, int *status) {
+    int64_t lifetime = now_ms() + 120000, escalate = 0, abandon = 0;
+    int command = 0;
+    for (;;) {
+        pid_t reaped = waitpid(child, status, WNOHANG);
+        if (reaped == child) return 0;
+        if (reaped < 0 && errno != EINTR) return -1;
+        if (escalate == 0 && (command != 0 || now_ms() >= lifetime)) {
+            (void)kill(child, SIGTERM);
+            escalate = now_ms() + 250;
+        } else if (escalate > 0 && abandon == 0 && now_ms() >= escalate) {
+            (void)kill(child, SIGKILL);
+            abandon = now_ms() + 750;
+        } else if (abandon > 0 && now_ms() >= abandon) {
+            return 1;
+        }
+        if (escalate != 0) (void)poll(NULL, 0, 10);
+        else command = program_command(fd, 10);
+    }
+}
+
+static int program_reap(void) {
+    int64_t deadline = now_ms() + 750;
+    do {
+        kill_adopted();
+        pid_t result;
+        do { result = waitpid(-1, NULL, WNOHANG); } while (result > 0);
+        if (result < 0 && errno == ECHILD) return 0;
+        (void)poll(NULL, 0, 10);
+    } while (now_ms() < deadline);
+    return -1;
+}
+
+static int program_pane(const char *path, char **argv) {
+    signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
+    signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1) return 122;
+    int fd = program_connect(path);
+    if (fd == -1) return 122;
+    if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
+        return 122;
+
+    int report[2];
+    if (pipe2(report, O_CLOEXEC) == -1) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    pid_t child = fork();
+    if (child < 0) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    if (child == 0) {
+        close(report[0]);
+        program_exec(argv, report[1]);
+    }
+    close(report[1]);
+    (void)dprintf(fd, "S %ld\n", (long)child);
+
+    int status;
+    int waited = program_wait(child, fd, &status);
+    int retired = program_reap();
+    if (waited != 0 || retired != 0) {
+        (void)dprintf(fd, "U\n"); return 122;
+    }
+    int exec_error;
+    ssize_t size;
+    do { size = read(report[0], &exec_error, sizeof exec_error); } while (size < 0 && errno == EINTR);
+    if (size == sizeof exec_error) (void)dprintf(fd, "X %d\n", exec_error);
+    else if (size != 0) (void)dprintf(fd, "U\n");
+    else if (WIFEXITED(status)) (void)dprintf(fd, "E %d\n", WEXITSTATUS(status));
+    else if (WIFSIGNALED(status)) (void)dprintf(fd, "K %d\n", WTERMSIG(status));
+    else (void)dprintf(fd, "U\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     /* tmux treats one command argument as shell text; preserve singleton argv. */
     if (argc != 1) {
+        if (argc >= 4 && strcmp(argv[1], "--program-pane") == 0 && argv[3][0] == '/')
+            return program_pane(argv[2], argv + 3);
         if (argc == 3 && strcmp(argv[1], "--exec-one") == 0 && argv[2][0] &&
             strnlen(argv[2], 65536) < 65536)
             execvp(argv[2], argv + 2);
