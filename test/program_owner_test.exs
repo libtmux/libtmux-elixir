@@ -1,0 +1,84 @@
+defmodule LibTmux.ProgramOwnerTest do
+  use ExUnit.Case, async: true
+
+  alias LibTmux.Deadline
+  alias LibTmux.Program.Owner
+
+  test "the gate opens under the monitored socket owner and creator death closes it" do
+    {listener, port} = listener()
+    parent = self()
+
+    {creator, creator_monitor} =
+      spawn_monitor(fn ->
+        {:ok, socket} = connect(port)
+        send(parent, {:socket, socket})
+        Owner.attach(socket, self(), parent, Deadline.new(2_000))
+      end)
+
+    {:ok, peer} = :gen_tcp.accept(listener, 1_000)
+    assert_receive {:socket, socket}
+    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert {:connected, owner} = Port.info(socket, :connected)
+    assert owner != creator
+    owner_monitor = Process.monitor(owner)
+
+    Process.exit(creator, :kill)
+    assert_receive {:DOWN, ^creator_monitor, :process, ^creator, :killed}
+    assert {:error, :closed} = :gen_tcp.recv(peer, 1, 1_000)
+    assert_receive {:DOWN, ^owner_monitor, :process, ^owner, :normal}
+  end
+
+  test "an expired fork handshake disposes the provisional owner" do
+    {listener, port} = listener()
+    parent = self()
+
+    creator =
+      Task.async(fn ->
+        {:ok, socket} = connect(port)
+        send(parent, {:socket, socket})
+        result = Owner.attach(socket, self(), parent, Deadline.new(500))
+
+        receive do
+          :result -> result
+        end
+      end)
+
+    {:ok, peer} = :gen_tcp.accept(listener, 1_000)
+    assert_receive {:socket, socket}
+    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert {:connected, owner} = Port.info(socket, :connected)
+    owner_monitor = Process.monitor(owner)
+
+    assert {:error, :closed} = :gen_tcp.recv(peer, 1, 1_000)
+    assert_receive {:DOWN, ^owner_monitor, :process, ^owner, :killed}
+    send(creator.pid, :result)
+    assert {:error, :timeout} = Task.await(creator, 1_000)
+  end
+
+  test "a pre-fork launcher failure keeps its errno" do
+    {listener, port} = listener()
+    parent = self()
+
+    creator =
+      Task.async(fn ->
+        {:ok, socket} = connect(port)
+        Owner.attach(socket, self(), parent, Deadline.new(2_000))
+      end)
+
+    {:ok, peer} = :gen_tcp.accept(listener, 1_000)
+    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert :ok = :gen_tcp.send(peer, "X 11\n")
+    assert {:error, {:launch_failed, 11}} = Task.await(creator)
+    assert {:error, :closed} = :gen_tcp.recv(peer, 1, 1_000)
+  end
+
+  defp listener do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
+    {:ok, port} = :inet.port(listener)
+    {listener, port}
+  end
+
+  defp connect(port) do
+    :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, packet: :line, active: false], 1_000)
+  end
+end

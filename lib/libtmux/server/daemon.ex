@@ -86,6 +86,22 @@ defmodule LibTmux.Server.Daemon do
     end
   end
 
+  @doc false
+  def owns(%Server{daemon: daemon} = server, timeout) when is_pid(daemon) do
+    if GenServer.call(daemon, {:owns, server}, timeout), do: :ok, else: not_owned()
+  catch
+    :exit, {:timeout, _} ->
+      {:error,
+       %Error{kind: :program_ownership_unavailable, phase: :validation, certainty: :no_write}}
+
+    :exit, _reason ->
+      not_owned()
+  end
+
+  def owns(%Server{}, _timeout), do: not_owned()
+
+  defp not_owned, do: {:error, %Error{kind: :not_owned, phase: :validation, certainty: :no_write}}
+
   # Validation
 
   defp keyword(options) do
@@ -187,6 +203,12 @@ defmodule LibTmux.Server.Daemon do
   end
 
   @impl true
+  def handle_call({:owns, server}, _from, state),
+    do:
+      {:reply,
+       state.phase == :running and state.spec.config_file == "/dev/null" and
+         server == state.server, state}
+
   def handle_call(:open, from, %{phase: :new} = state) do
     spec = state.spec
 

@@ -77,3 +77,23 @@ Server-owned tmux jobs are outside a borrowed client's ancestry. Tmux
 clients need `-N`. `LibTmux.Server.start/1` is the separate lifecycle for a
 server the program creates: it runs a foreground `tmux -D` as the persistent
 owned child.
+
+## Pane program concept
+
+In `--program-pane PATH ABSOLUTE_EXECUTABLE [ARG ...]` mode, the helper is
+launched as a tmux pane process. It connects to a private local stream
+socket. The conversation carries bounded ASCII records:
+
+- `R PID\n` reports the launcher PID. The owner compares the PID with
+  Linux `SO_PEERCRED` credentials and the accepted pane before sending `G`.
+- `S PID\n` observes the child fork. A close-on-exec pipe distinguishes
+  an exec failure from the program's own exit.
+- `Q` requests cancellation. A closed connection also requests retirement.
+- `E STATUS\n`, `K SIGNAL\n` or `X ERRNO\n` reports a normal exit, a
+  terminating signal or launch failure. `U\n` leaves cleanup unproved.
+
+The PTY stays with tmux. The control socket never carries program output.
+The owner records retirement evidence from the private launcher and observes
+the retained rendered pane separately. The
+[concept guide](../docs/owned-program-concept.md) describes the tested profile
+and qualification gaps.

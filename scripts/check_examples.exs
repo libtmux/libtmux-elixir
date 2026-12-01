@@ -95,6 +95,7 @@ defmodule LibTmux.ExampleCheck do
       "PASS: packed supervision recipe; stale handles, explicit recovery and unknown cleanup"
     )
 
+    check_program(context)
     singleton_argv(context)
     failure_paths(context)
     check_mix_recipes(context)
@@ -252,11 +253,32 @@ defmodule LibTmux.ExampleCheck do
   defp json_lines(output),
     do: output |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
 
-  defp example(context, example) do
+  defp example(context, example), do: context |> example_output(example) |> json_lines()
+
+  defp example_output(context, example) do
     {output, _sandbox} =
       program(context, ["-pa", context.ebin, "-e", context.code, "--", context.ebin, example])
 
-    json_lines(output)
+    output
+  end
+
+  defp check_program(context) do
+    example = Path.join(context.package, "examples/compare_program_files.exs")
+    true = File.regular?(example)
+    {version, 0} = System.cmd(context.executable, ["-V"])
+
+    if version == "tmux 3.8\n" do
+      digest =
+        :sha256
+        |> :crypto.hash("one complete file\n")
+        |> Base.encode16(case: :lower)
+
+      expected = "left exit=0 sha256=#{digest}\nright signal=15 cleanup=retired\n"
+      ^expected = example_output(context, example)
+      IO.puts("PASS: packed owned program comparator; observed exit, signal and teardown")
+    else
+      IO.puts("SKIP: packed owned program comparator requires tmux 3.8; source is present")
+    end
   end
 
   defp cases(context, script, example) do

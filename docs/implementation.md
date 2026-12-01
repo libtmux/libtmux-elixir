@@ -4,7 +4,9 @@ This page records the selected implementation boundaries. The implemented core
 includes capture/filtering, bounded one-shot execution, persistent retained
 and managed control, scoped connections and create/split/rename/input/capture actions.
 Query, Batch/Group/Plan, Observation/Tracker and the owned program runner
-remain planned. Their rows below are contracts for future work. See [design](design.md)
+remain planned. Their rows below are contracts for future work. The
+[owned program concept](owned-program-concept.md) covers an isolated
+tmux 3.8 experiment. See [design](design.md)
 for the observation and execution model.
 
 ## Packages and support
