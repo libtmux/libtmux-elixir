@@ -262,7 +262,7 @@ defmodule LibTmux.CaptureTest do
              OwnedTmux.close(fixture)
   end
 
-  test "default budgets capture ten windows and 200 panes with owned cleanup" do
+  test "response ceilings select different paths on the same 200-pane graph" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
     script = Path.join(Path.dirname(info.socket), "panes.conf")
@@ -298,9 +298,44 @@ defmodule LibTmux.CaptureTest do
                  OwnedTmux.command(fixture, ["select-pane", "-t", "%#{pane}", "-T", title])
       end
 
+      changed_ids = MapSet.new(0..5, &"%#{&1}")
+
+      expected_titles =
+        Map.new(snapshot.panes, fn {id, pane} ->
+          {id, if(id in changed_ids, do: title, else: pane.title)}
+        end)
+
       assert {:ok, large} = Server.snapshot(descriptor)
       assert map_size(large.panes) == 200
       assert Enum.all?(0..5, &(large.panes["%#{&1}"].title == title))
+
+      for cap <- [65_536, 131_072] do
+        assert {:ok, large, report} =
+                 Server.snapshot_with_diagnostics(descriptor,
+                   timeout: 60_000,
+                   max_response_bytes: cap
+                 )
+
+        assert Map.new(large.panes, fn {id, pane} -> {id, pane.title} end) == expected_titles
+
+        if cap == 65_536 do
+          assert %{
+                   commands: 213,
+                   fallbacks: [
+                     %{
+                       attempt: 1,
+                       entity: :pane,
+                       fields: [:current_command, :current_path, :title],
+                       response_limit: 65_536,
+                       bulk_bytes: 65_536,
+                       individual_commands: 200
+                     }
+                   ]
+                 } = report
+        else
+          assert %{commands: 13, fallbacks: []} = report
+        end
+      end
 
       assert {:error, %Error{kind: :resource_limit, details: %{reason: :commands}}} =
                Server.snapshot(descriptor, max_commands: 13)
@@ -314,6 +349,8 @@ defmodule LibTmux.CaptureTest do
                OwnedTmux.close(fixture)
 
       :ok = OwnedTmux.await_exit(watch)
+      refute File.exists?(info.socket)
+      refute File.exists?(Path.dirname(info.socket))
     end
   end
 
@@ -331,6 +368,37 @@ defmodule LibTmux.CaptureTest do
 
     assert {:error, %Error{kind: :resource_limit}} =
              Server.snapshot(server, max_response_bytes: 32_010)
+
+    assert {:error, %Error{kind: :resource_limit}, report} =
+             Server.snapshot_with_diagnostics(server, max_response_bytes: 32_010)
+
+    assert %{commands: commands, bytes: bytes, fallbacks: [fallback]} = report
+
+    assert %{
+             attempt: 1,
+             entity: :window,
+             fields: [:name, :layout],
+             reason: :stdout_bytes,
+             response_limit: 32_010,
+             bulk_command: bulk_command,
+             bulk_bytes: 32_010,
+             individual_commands: 1,
+             individual_bytes: 32_010
+           } = fallback
+
+    assert commands == bulk_command + 1
+    assert bytes > 64_020
+
+    assert {:error, %Error{kind: :resource_limit, details: %{reason: :commands}}, limited} =
+             Server.snapshot_with_diagnostics(server,
+               max_response_bytes: 32_010,
+               max_commands: bulk_command
+             )
+
+    assert %{
+             commands: ^bulk_command,
+             fallbacks: [%{individual_commands: 0, individual_bytes: 0}]
+           } = limited
 
     assert {:ok, %{server_exited: true, pane_exited: true}} =
              OwnedTmux.close(fixture)
