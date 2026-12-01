@@ -56,6 +56,7 @@ defmodule LibTmux.ExampleCheck do
           "choose_server",
           "filtering",
           "capture_and_filter",
+          "capture_diagnostics",
           "one_shot_actions",
           "window_membership",
           "managed_control",
@@ -439,6 +440,21 @@ defmodule LibTmux.ExampleCheck do
   defp check("capture_and_filter", %{"active_panes" => ["%0"]}), do: :ok
 
   defp check("window_membership", %{"shared_indexes" => [8]}), do: :ok
+
+  defp check("capture_diagnostics", %{
+         "narrow" => %{
+           "commands" => 15,
+           "fallbacks" => [
+             %{"entity" => "pane", "bulk_command" => cutoff, "individual_commands" => 2}
+           ]
+         },
+         "wide" => %{"commands" => 13, "fallbacks" => []},
+         "stopped" => %{
+           "commands" => cutoff,
+           "fallbacks" => [%{"entity" => "pane", "individual_commands" => 0}]
+         }
+       }),
+       do: :ok
 
   defp check("private_server", %{
          "session" => "$0",

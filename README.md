@@ -380,6 +380,9 @@ Actions return `{:ok, result}` only when the command completes; the bang forms
 raise instead. A command that times out may still have taken effect, so
 inspect it before you retry.
 
+See [diagnose capture work](docs/observations.md#diagnose-capture-work) for
+the commands and retained response bytes a snapshot used before it returned.
+
 More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## Guides

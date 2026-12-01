@@ -122,3 +122,44 @@ A capture records an observation, not a transaction:
   checks keep a check/use race.
 - Sending a snapshot between BEAM processes can copy terms, and keeping one
   keeps its graph.
+
+## Diagnose capture work
+
+`LibTmux.Server.snapshot_with_diagnostics/2` puts a work report in the third
+tuple element on success or error. Compare two response ceilings against the
+same graph:
+
+<!-- example: examples/capture_diagnostics.exs#ceilings -->
+
+```elixir
+{:ok, narrow, narrow_report} =
+  Server.snapshot_with_diagnostics(server, max_response_bytes: 1600)
+
+{:ok, wide, wide_report} =
+  Server.snapshot_with_diagnostics(server, max_response_bytes: 4096)
+
+```
+
+<!-- /example -->
+
+The runnable example creates a private server with two long-titled panes and
+checks that both captures return the same titles.
+
+```console
+$ mix run examples/capture_diagnostics.exs
+```
+
+One run on tmux 3.4 reported:
+
+| Capture | Commands | Retained bytes | Pane fallback reads |
+| --- | ---: | ---: | ---: |
+| 1600 bytes per response | 15 | 3948 | 2 |
+| 4096 bytes per response | 13 | 2360 | 0 |
+| Stopped at the overflowing listing | 7 | 1707 | 0 |
+
+The narrow listing overflowed even though each pane row fit. Its fallback
+record shows `:pane` and the fields `:current_command`, `:current_path` and
+`:title`. The byte count includes the retained prefix of that response.
+The last call uses a command limit to stop before any individual read and
+returns a capture error alongside the report. Log the report alone to leave
+out captured output that may be present in the error.
