@@ -6,6 +6,10 @@ Notable changes to `libtmux`.
 
 ### Added
 
+- Check native tmux prerequisites on the answering daemon with
+  `Server.capabilities/2` or `Control.capabilities/2`. Optional server
+  inventory reports native command names, aliases and usage for that daemon.
+  See [daemon capabilities](docs/capabilities.md). (#94)
 - Plan, apply and retire owned session layouts from versioned JSON on
   an explicit socket with the separate `libtmux_workspace` package. (#156)
 - Share a physical window at an exact session index with
