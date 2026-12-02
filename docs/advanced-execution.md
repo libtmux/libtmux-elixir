@@ -1,6 +1,6 @@
 # Advanced: inspect both transports and own a retained operation
 
-This example exposes retained operations and manual connection teardown. For
+This example inspects a retained operation before and after closing its connection. For
 routine work, start with [capture and filter](first-task.md), then choose
 [one-shot actions](one-shot-actions.md) or [managed control](managed-control.md).
 
@@ -10,6 +10,12 @@ a checkout, with tmux on `PATH`:
 ```console
 $ mix run examples/capture_and_read.exs
 ```
+
+The connect, submit, await, close and forget calls each get 5000 ms by
+default. Set `LIBTMUX_EXAMPLE_TIMEOUT_MS` to a value from 1 to 600000 to
+change their budgets. Scope cleanup has its own budget of at most 950 ms.
+A failure prints the stage and elapsed milliseconds. Cleanup reports elapsed
+time since entering the connection scope.
 
 To run the whole packed-example check against an isolated tmux server, from a
 source checkout:
@@ -32,18 +38,61 @@ $ MIX_ENV=test mix run scripts/check_package.exs --examples
 
 ## The complete program
 
-[Executable source](../examples/capture_and_read.exs) receives the absolute
-tmux executable, socket and existing session ID from the fixture. All its
-library calls use the public core.
+The [program](../examples/capture_and_read.exs) starts its own server, creates
+a session and uses the captured pane ID in both transports.
 
 <!-- example: examples/capture_and_read.exs -->
 
 ```elixir
+defmodule CaptureRead do
+  alias LibTmux.Control.ScopeFailure
+
+  def timeout!(value) do
+    case Integer.parse(value) do
+      {ms, ""} when ms in 1..600_000 -> ms
+      _ -> raise ArgumentError, "LIBTMUX_EXAMPLE_TIMEOUT_MS must be 1..600000"
+    end
+  end
+
+  def step!(stage, run) do
+    started = System.monotonic_time(:millisecond)
+
+    case run.() do
+      {:ok, value} ->
+        value
+
+      :ok ->
+        :ok
+
+      {:error, %ScopeFailure{primary: {:raise, kind, reason, stack}} = error} ->
+        report(:cleanup, started, error.cleanup)
+        :erlang.raise(kind, reason, stack)
+
+      {:error, %ScopeFailure{cleanup: error}} ->
+        report(:cleanup, started, error)
+        raise error
+
+      {:error, error} ->
+        report(stage, started, error)
+        raise error
+    end
+  end
+
+  defp report(stage, started, error) do
+    elapsed = System.monotonic_time(:millisecond) - started
+    message = Exception.message(error)
+    IO.puts(:stderr, "#{stage} after #{elapsed} ms: #{message}")
+  end
+end
+
 alias LibTmux.{Codec, Command, Control, Format, Operation}
 alias LibTmux.{Ref, Selection, Server, Snapshot}
 alias LibTmux.Control.Request
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+timeout = System.get_env("LIBTMUX_EXAMPLE_TIMEOUT_MS", "5000")
+timeout = CaptureRead.timeout!(timeout)
 
 Server.with_owned([executable: tmux], fn server ->
   {:ok, %{value: %{id: session_id}}} =
@@ -68,53 +117,53 @@ Server.with_owned([executable: tmux], fn server ->
   {:ok, one_shot_id} = Codec.decode_field(stdout, :string, escaped)
   true = one_shot_id == pane.id
 
-  {:ok, root, control} =
-    Control.start_link(
-      server: server,
-      session: {:existing, session.id},
-      lane: :host_qualified,
-      timeout: 800
-    )
+  options = [
+    server: server,
+    session: {:existing, session.id},
+    lane: :host_qualified,
+    timeout: timeout,
+    cleanup_timeout: min(timeout, 950)
+  ]
 
-  root_monitor = Process.monitor(root)
+  read = fn control ->
+    request = Request.field("pane_id", target)
+
+    operation =
+      CaptureRead.step!(:submit, fn ->
+        Control.submit(control, request, timeout: timeout)
+      end)
+
+    result =
+      CaptureRead.step!(:await, fn ->
+        Operation.await(operation, timeout: timeout)
+      end)
+
+    %{outcome: :completed, certainty: :acknowledged} = result
+    %{evidence: :command_reply, lines: [line]} = result
+    {:ok, %{phase: :ready}} = Control.status(control)
+    {:ok, %{result: %{outcome: :completed}}} = Operation.status(operation)
+    {:ok, id} = Codec.decode_field(line <> "\n", :string, escaped)
+    true = id == pane.id
+
+    CaptureRead.step!(:close, fn ->
+      Control.close(control, timeout: timeout)
+    end)
+
+    {:ok, %{phase: :retired, terminal: terminal}} = Control.status(control)
+    %{reason: :closure_requested} = terminal
+    {:ok, ^result} = Operation.result(operation)
+
+    CaptureRead.step!(:forget, fn ->
+      Operation.forget(operation, timeout: timeout)
+    end)
+
+    id
+  end
 
   control_id =
-    try do
-      request = Request.field("pane_id", target)
-      {:ok, operation} = Control.submit(control, request, timeout: 800)
-
-      {:ok,
-       %{
-         outcome: :completed,
-         certainty: :acknowledged,
-         evidence: :command_reply,
-         lines: [line]
-       }} = Operation.await(operation, timeout: 800)
-
-      {:ok, %{phase: :ready}} = Control.status(control)
-      {:ok, %{result: %{outcome: :completed}}} = Operation.status(operation)
-
-      {:ok, id} = Codec.decode_field(line <> "\n", :string, escaped)
-      true = id == pane.id
-      :ok = Control.close(control, timeout: 800)
-      {:ok, %{phase: :retired, terminal: terminal}} = Control.status(control)
-      %{reason: :closure_requested} = terminal
-      {:ok, %{outcome: :completed}} = Operation.result(operation)
-      :ok = Operation.forget(operation, timeout: 800)
-      id
-    after
-      try do
-        :ok = Control.close(control, timeout: 800)
-      after
-        :ok = Supervisor.stop(root, :normal, 800)
-
-        receive do
-          {:DOWN, ^root_monitor, :process, ^root, :normal} -> :ok
-        after
-          800 -> raise "connection supervisor did not exit"
-        end
-      end
-    end
+    CaptureRead.step!(:connect, fn ->
+      Control.with_connection(options, read)
+    end)
 
   IO.puts(
     JSON.encode!(%{
@@ -177,8 +226,9 @@ end)
   are values, including from bang functions. Inspect the retained operation
   instead of replaying an uncertain command. This example accepts only an
   acknowledged completed read.
-- The `after` block closes the connection and stops its enclosing supervisor.
-  The fixture harness runs owned teardown even when the example fails.
+- `Control.with_connection/2` retires the connection supervisor. If scope
+  cleanup also fails, the example reports that error and raises the original
+  failure with its stacktrace. The packed check audits the owned processes.
 
 See [the mental model](mental-model.md) and [ownership](ownership.md) for the
 different lifetimes and remaining limits.
