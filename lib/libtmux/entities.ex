@@ -498,6 +498,7 @@ defmodule LibTmux.Pane do
 
   - Capture: `capture/3`
   - Raise on failure: `capture!/3`
+  - Wait for literal text: `wait_for_text/4`, `wait_for_text!/4`
 
   **Killing.** Kill the pane through a Server. A Control connection returns
   `unsupported_transport`. Killing the last pane of a window removes the window.
@@ -567,6 +568,12 @@ defmodule LibTmux.Pane do
           | {:join_lines, boolean()}
           | {:max_bytes, 0..1_048_576}
           | {:verify, :preflight | :same_client}
+
+  @typedoc "Screen range and byte options plus the literal match and polling interval."
+  @type text_wait_option ::
+          capture_option()
+          | {:match, :substring | :line}
+          | {:interval, 1..600_000}
 
   @doc """
   Splits an exact pane and returns its ID and optional bound reference as `value`.
@@ -714,6 +721,45 @@ defmodule LibTmux.Pane do
           binary()
   def capture!(connection, ref, options \\ []),
     do: connection |> capture(ref, options) |> LibTmux.Action.unwrap()
+
+  @doc """
+  Polls an exact pane through one-shot capture and returns the first matching screen.
+
+  The result has the same bounded bytes and capture evidence as `capture/3`.
+  `text` is 1..1048576 literal bytes. The default `match: :substring` searches
+  the captured bytes. `match: :line` requires one whole newline-delimited
+  line and rejects newlines in `text`. A match can be on the first screen.
+  To wait for an application receipt, choose text that typed input cannot
+  echo. The result observes the screen and carries no program exit status.
+
+  Range and byte options follow `capture/3`. The default interval is 100ms
+  after a nonmatching capture. Identity checks, capture calls and intervals
+  share the original `timeout`, which defaults to 5000ms. Native retirement
+  can take its separate cleanup allowance. A Control connection returns
+  `unsupported_transport` before I/O.
+
+  An unmatched deadline returns `LibTmux.Error` with kind `:timeout` and phase
+  `:wait_for_text`. Its `details` include `expected`, `match`, `attempts`,
+  `elapsed_ms` and `last_screen`. The last screen is `nil` until a capture
+  completes. If a capture itself times out, its phase and transport evidence
+  remain in the error with the wait details under `details.text_wait`. Other
+  capture failures, including a missing pane, propagate with their evidence.
+
+  See the [worked receipt example](one-shot-actions.html).
+  """
+  @spec wait_for_text(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [text_wait_option()]) ::
+          {:ok, LibTmux.Action.result(binary())}
+          | {:error, LibTmux.Error.t() | LibTmux.Action.CompletionError.t()}
+  def wait_for_text(connection, ref, text, options \\ []),
+    do: LibTmux.Action.wait_for_text(connection, ref, text, options)
+
+  @doc "Returns matching screen bytes or raises the error from `wait_for_text/4`."
+  @spec wait_for_text!(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
+          text_wait_option()
+        ]) ::
+          binary()
+  def wait_for_text!(connection, ref, text, options \\ []),
+    do: connection |> wait_for_text(ref, text, options) |> LibTmux.Action.unwrap()
 
   @doc """
   Kills an exact pane through one-shot execution.

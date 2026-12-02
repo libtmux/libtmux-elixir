@@ -27,7 +27,7 @@ input and capture screen contents with the domain helpers.
 ## Run the example
 
 This program renames a session and window, splits a pane, sends literal text
-and a named key, then captures bounded screen bytes. It starts a private
+and a named key, then waits for the program's receipt on the screen. It starts a private
 server with [`Server.with_owned/2`](owned-server.md), which stops it afterward.
 From a checkout, with tmux on `PATH`:
 
@@ -41,6 +41,14 @@ $ mix run examples/one_shot_actions.exs
 alias LibTmux.{Pane, Ref, Selection, Server, Session, Snapshot, Window}
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+receipt_program = ~S"""
+stty -echo
+printf 'READY\n'
+IFS= read -r note || exit 1
+printf 'SAVED 1\n'
+exec /bin/cat
+"""
 
 Server.with_owned([executable: tmux], fn server ->
   {:ok, %{value: %{id: session_id}}} =
@@ -67,14 +75,21 @@ Server.with_owned([executable: tmux], fn server ->
       axis: :horizontal,
       size: {:percent, 30},
       session: session_ref,
-      command: {:argv, ["/bin/cat"]}
+      command: {:argv, ["/bin/sh", "-c", receipt_program]}
     )
 
   {:ok, fresh} = Server.snapshot(server)
   {:ok, created_ref} = Snapshot.fetch_ref(fresh, :pane, created_id)
-  Pane.send_text!(server, created_ref, "hello")
-  Pane.send_keys!(server, created_ref, ["Enter"])
-  screen = Pane.capture!(server, created_ref, max_bytes: 4096)
+  Pane.wait_for_text!(server, created_ref, "READY", match: :line)
+  :ok = Pane.send_text!(server, created_ref, "hello")
+  :ok = Pane.send_keys!(server, created_ref, ["Enter"])
+  receipt = "SAVED 1"
+
+  screen =
+    Pane.wait_for_text!(server, created_ref, receipt,
+      match: :line,
+      max_bytes: 4096
+    )
 
   {:ok, %{name: "work"}} = Snapshot.fetch(fresh, :session, session.id)
   {:ok, %{name: "editor"}} = Snapshot.fetch(fresh, :window, window.id)
@@ -84,7 +99,8 @@ Server.with_owned([executable: tmux], fn server ->
   IO.puts(
     JSON.encode!(%{
       created_pane: created_id,
-      captured_bytes: byte_size(screen)
+      captured_bytes: byte_size(screen),
+      receipt: receipt
     })
   )
 end)
@@ -98,9 +114,10 @@ end)
   original evidence.
 - Bang functions return the completed value or raise those errors. API and
   admitted execution errors keep their own types.
-- An acknowledgement does not prove that input was consumed, the screen
-  rendered or the program exited. The example prints the capture's byte
-  count, not its text.
+- The pane program disables terminal echo and prints `SAVED 1` after it reads
+  a full line. The example waits for that screen line after sending Enter.
+  A successful wait reports the screen as observed and the example prints its
+  byte count alongside the receipt.
 - [Return conventions](mental-model.md#return-conventions) compares this with
   `Control` and scoped callbacks.
 
@@ -112,6 +129,7 @@ end)
 | Literal input | `Pane.send_text/4`; 0..995 bytes, including NUL and invalid UTF-8. It never parses key names. More than 995 fails before any I/O. |
 | Named input | `Pane.send_keys/4`; 1..128 supported names. Unsupported spellings fail before dispatch. See the API for modifiers. |
 | Screen capture | `Pane.capture/3` reads visible lines by default, with a 64 KiB screen limit and negative offsets for history. `verify: :same_client` compares a bounded passive identity probe with the daemon identity on the client that checks the exact pane and reads the screen. Overflow returns an error. |
+| Screen wait | `Pane.wait_for_text/4`; poll the same bounded screen until it contains literal bytes. Use `match: :line` for a whole receipt line. A wait timeout includes the last completed screen. |
 
 All actions default to one 5000ms budget.
 

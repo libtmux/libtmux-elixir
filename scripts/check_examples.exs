@@ -522,7 +522,11 @@ defmodule LibTmux.ExampleCheck do
        }),
        do: :ok
 
-  defp check("one_shot_actions", %{"created_pane" => "%1", "captured_bytes" => bytes})
+  defp check("one_shot_actions", %{
+         "created_pane" => "%1",
+         "captured_bytes" => bytes,
+         "receipt" => "SAVED 1"
+       })
        when bytes in 0..4096, do: :ok
 
   defp check("managed_control", %{
