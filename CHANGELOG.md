@@ -23,6 +23,10 @@ Notable changes to `libtmux`.
 - Share a physical window at an exact session index with
   `LibTmux.Window.link/4` and remove an exact link with
   `LibTmux.WindowLink.unlink/3`. A link can also move an exact membership. (#146)
+- Ship a Linux escript with an embedded helper for a scoped private
+  server or a sidecar for longer-lived commands. See
+  [building and distribution](docs/ownership.md#building-and-distribution).
+  (#161)
 - Pass `verify: :same_client` to `LibTmux.Pane.capture/3` to bind a
   returned screen to the exact pane and daemon on one tmux client. (#163)
 - Use `Server.snapshot_with_diagnostics/2` to inspect overflow and work
@@ -52,6 +56,10 @@ Notable changes to `libtmux`.
   server has zero sessions. (#149)
 - Read oversized pane listings in bounded batches under the existing
   response limit. (#138)
+- Build the Linux helper with read-only dependency sources by using a
+  writable Mix build directory. (#161)
+- Regenerate a cached helper with missing execute bits and honor a forced
+  compile. (#161)
 
 ### Documentation
 
