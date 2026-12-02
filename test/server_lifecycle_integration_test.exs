@@ -53,6 +53,12 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
     assert Processes.await_exit(processes) == :ok
     assert File.ls!(c.root) == []
     assert :ok = Server.stop(server)
+
+    assert :ok = Task.await(Task.async(fn -> Server.stop(server) end))
+    borrowed = Server.new(executable: c.tmux, socket: server.socket)
+
+    assert {:error, %Error{kind: :not_owned, phase: :validation, certainty: :no_write}} =
+             Task.await(Task.async(fn -> Server.stop(borrowed) end))
   end
 
   test "the daemon gets a private TMUX_TMPDIR, the overlay and no tmux context", c do

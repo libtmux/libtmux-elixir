@@ -80,8 +80,9 @@ timeout. A failed start leaves no directory.
 - `with_owned/2` stops in an `after` step. A failing stop never replaces an
   exception from your function; when your function succeeds, a failing stop
   raises.
-- `stop/2` refuses a `Server` that `new/1` built, with kind `:not_owned`. It
-  never kills a server you only borrowed.
+- A second `stop/2` on a retired descriptor from `start/1` returns `:ok`,
+  including when another process holds the descriptor. A descriptor from
+  `new/1` returns `:not_owned`, even when it names the same socket.
 
 ## What qualifies the control lane
 
