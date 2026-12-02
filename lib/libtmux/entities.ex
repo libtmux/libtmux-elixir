@@ -255,6 +255,12 @@ defmodule LibTmux.Window do
   - Link: `link/5`
   - Raise on failure: `link!/5`
 
+  **Resizing.** Set this physical window's width or height in cells through
+  either transport. Read a fresh snapshot to observe the result.
+
+  - Resize: `resize/3`
+  - Raise on failure: `resize!/3`
+
   **Killing.** Kill the window, with its panes, in every session that links it,
   through a Server. A Control connection returns `unsupported_transport`.
 
@@ -376,6 +382,28 @@ defmodule LibTmux.Window do
     do: connection |> link(window, destination, index, options) |> LibTmux.Action.unwrap()
 
   @doc """
+  Requests an absolute width, height or both for an exact physical window.
+
+  Supply `width:` and `height:` in 1..10000 terminal cells. Omit either size
+  to preserve that dimension under tmux's layout rules. tmux sets the window
+  size policy to manual. An optional `session:` reference requires the window
+  to be linked to that session. Both transports return action completion
+  evidence. Capture again to observe the resulting geometry.
+
+  See the [worked example](one-shot-actions.html).
+  """
+  @spec resize(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def resize(connection, ref, options),
+    do: LibTmux.Action.run(:resize_window, connection, ref, nil, options)
+
+  @doc "Returns `:ok` for a completed window resize or raises the action error."
+  @spec resize!(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+          :ok
+  def resize!(connection, ref, options),
+    do: connection |> resize(ref, options) |> LibTmux.Action.unwrap()
+
+  @doc """
   Kills an exact window through one-shot execution.
 
   Returns `{:ok, result}` on command completion. Optional `session: session_ref` requires membership in that exact session and `timeout` defaults to 5000ms. Killing a window removes it from every session that links it. The reference is
@@ -482,6 +510,12 @@ defmodule LibTmux.Pane do
 
   - Split: `split/3`
   - Raise on failure: `split!/3`
+
+  **Resizing.** Request an exact pane width or height in cells through either
+  transport. tmux adjusts adjacent panes to fit the window.
+
+  - Resize: `resize/3`
+  - Raise on failure: `resize!/3`
 
   **Sending input.** Send literal bytes, up to 995 of them, without interpreting
   key names, or send named keys such as `"Enter"` and `"C-c"`. An unknown key
@@ -623,6 +657,28 @@ defmodule LibTmux.Pane do
           split_value()
   def split!(connection, ref, options \\ []),
     do: connection |> split(ref, options) |> LibTmux.Action.unwrap()
+
+  @doc """
+  Requests an absolute width, height or both for an exact pane.
+
+  Supply `width:` and `height:` in 1..10000 terminal cells. tmux unzooms the
+  window and constrains each requested dimension to the available layout.
+  Optional `session:` requires the pane's window to be linked to that
+  session. Both transports return action completion evidence. Capture
+  again to observe the resulting geometry.
+
+  See the [worked example](one-shot-actions.html).
+  """
+  @spec resize(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def resize(connection, ref, options),
+    do: LibTmux.Action.run(:resize_pane, connection, ref, nil, options)
+
+  @doc "Returns `:ok` for a completed pane resize or raises the action error."
+  @spec resize!(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+          :ok
+  def resize!(connection, ref, options),
+    do: connection |> resize(ref, options) |> LibTmux.Action.unwrap()
 
   @doc """
   Sends 0..995 literal bytes to an exact pane, without interpreting key names.

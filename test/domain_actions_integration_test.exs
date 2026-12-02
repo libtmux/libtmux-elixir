@@ -552,6 +552,64 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     end
   end
 
+  for lane <- [:one_shot, :control] do
+    @tag lane: lane
+    @tag :resize
+    test "resizes exact windows and panes through #{lane}", %{lane: lane} do
+      fixture = start_supervised!({OwnedTmux, []})
+      info = OwnedTmux.info(fixture)
+      server = server(info)
+
+      try do
+        before = Server.snapshot!(server)
+        {:ok, session} = Ref.from_observation(before.sessions["$0"])
+        {:ok, window} = Ref.from_observation(before.windows["@0"])
+        {:ok, pane} = Ref.from_observation(before.panes["%0"])
+
+        with_lane(lane, server, fn connection ->
+          assert {:ok, %{outcome: :completed, transport: ^lane, value: :ok}} =
+                   Window.resize(connection, window, width: 104, height: 32, session: session)
+
+          assert %{id: other} =
+                   Pane.split!(connection, pane,
+                     axis: :horizontal,
+                     command: {:argv, ["/bin/cat"]}
+                   )
+
+          assert :ok = Pane.resize!(connection, pane, width: 35, session: session)
+          assert :ok = Window.resize!(connection, window, height: 33)
+
+          assert %{id: below} = Pane.split!(connection, pane, command: {:argv, ["/bin/cat"]})
+          assert :ok = Pane.resize!(connection, pane, height: 12)
+
+          after_resize = Server.snapshot!(server)
+          assert %Window{width: 104, height: 33} = after_resize.windows[window.id]
+          assert %Pane{width: 35, height: 12} = after_resize.panes[pane.id]
+          assert %Pane{width: 68, height: 33} = after_resize.panes[other]
+          assert %Pane{width: 35, height: 20} = after_resize.panes[below]
+          assert before.windows[window.id].width != after_resize.windows[window.id].width
+
+          stale = %{pane | server_instance: "different-daemon"}
+
+          assert {:error, %{kind: :stale_target, certainty: :no_write}} =
+                   Pane.resize(connection, stale, width: 20)
+
+          assert {:error, %{kind: :invalid_target, certainty: :no_write}} =
+                   Window.resize(connection, pane, width: 20)
+
+          assert {:error, %{kind: :invalid_command, certainty: :no_write}} =
+                   Pane.resize(connection, pane, width: 0)
+
+          assert {:error, %{kind: :invalid_command, certainty: :no_write}} =
+                   Window.resize(connection, window, [])
+        end)
+      after
+        close_fixture(fixture, info)
+        refute File.exists?(Path.dirname(info.socket))
+      end
+    end
+  end
+
   @tag :window_membership
   test "links and unlinks exact indexes while keeping other memberships and panes" do
     fixture = start_supervised!({OwnedTmux, []})

@@ -29,6 +29,7 @@ Server.with_owned([executable: tmux], fn server ->
 
   Session.rename!(server, session_ref, "work")
   Window.rename!(server, window_ref, "editor", session: session_ref)
+  :ok = Window.resize!(server, window_ref, width: 80, height: 28)
 
   %{id: created_id, ref: nil} =
     Pane.split!(server, pane_ref,
@@ -38,6 +39,7 @@ Server.with_owned([executable: tmux], fn server ->
       command: {:argv, ["/bin/sh", "-c", receipt_program]}
     )
 
+  :ok = Pane.resize!(server, pane_ref, width: 40, session: session_ref)
   {:ok, fresh} = Server.snapshot(server)
   {:ok, created_ref} = Snapshot.fetch_ref(fresh, :pane, created_id)
   Pane.wait_for_text!(server, created_ref, "READY", match: :line)
@@ -52,7 +54,9 @@ Server.with_owned([executable: tmux], fn server ->
     )
 
   {:ok, %{name: "work"}} = Snapshot.fetch(fresh, :session, session.id)
-  {:ok, %{name: "editor"}} = Snapshot.fetch(fresh, :window, window.id)
+  {:ok, resized} = Snapshot.fetch(fresh, :window, window.id)
+  %{name: "editor", height: 28} = resized
+  {:ok, %{width: 40}} = Snapshot.fetch(fresh, :pane, pane.id)
   before_split = Snapshot.fetch_ref(snapshot, :pane, created_id)
   {:error, %{kind: :not_found}} = before_split
 

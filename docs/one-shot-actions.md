@@ -26,9 +26,10 @@ input and capture screen contents with the domain helpers.
 
 ## Run the example
 
-This program renames a session and window, splits a pane, sends literal text
-and a named key, then waits for the program's receipt on the screen. It starts a private
-server with [`Server.with_owned/2`](owned-server.md), which stops it afterward.
+This program renames a session and window, splits a pane, resizes the window
+and a pane, then sends input and waits for the program's receipt. It starts a
+private server with [`Server.with_owned/2`](owned-server.md), which stops it
+afterward.
 From a checkout, with tmux on `PATH`:
 
 ```console
@@ -69,6 +70,7 @@ Server.with_owned([executable: tmux], fn server ->
 
   Session.rename!(server, session_ref, "work")
   Window.rename!(server, window_ref, "editor", session: session_ref)
+  :ok = Window.resize!(server, window_ref, width: 80, height: 28)
 
   %{id: created_id, ref: nil} =
     Pane.split!(server, pane_ref,
@@ -78,6 +80,7 @@ Server.with_owned([executable: tmux], fn server ->
       command: {:argv, ["/bin/sh", "-c", receipt_program]}
     )
 
+  :ok = Pane.resize!(server, pane_ref, width: 40, session: session_ref)
   {:ok, fresh} = Server.snapshot(server)
   {:ok, created_ref} = Snapshot.fetch_ref(fresh, :pane, created_id)
   Pane.wait_for_text!(server, created_ref, "READY", match: :line)
@@ -92,7 +95,9 @@ Server.with_owned([executable: tmux], fn server ->
     )
 
   {:ok, %{name: "work"}} = Snapshot.fetch(fresh, :session, session.id)
-  {:ok, %{name: "editor"}} = Snapshot.fetch(fresh, :window, window.id)
+  {:ok, resized} = Snapshot.fetch(fresh, :window, window.id)
+  %{name: "editor", height: 28} = resized
+  {:ok, %{width: 40}} = Snapshot.fetch(fresh, :pane, pane.id)
   before_split = Snapshot.fetch_ref(snapshot, :pane, created_id)
   {:error, %{kind: :not_found}} = before_split
 
@@ -126,6 +131,7 @@ end)
 | Create | `Server.new_session/3` or `Session.new_window/4`; named, detached creation on an existing server. Duplicate session names fail; duplicate window names are allowed. |
 | Rename | `Session.rename/4` or `Window.rename/4`; 1..1024 UTF-8 bytes without Unicode control characters. tmux's name normalization remains version-dependent. |
 | Split | `Pane.split/3`; vertical, half size and detached by default. Horizontal places panes side by side. Percent sizes use `-l N%`. `value` contains the pane `id` and `ref: nil`. |
+| Resize | `Pane.resize/3` or `Window.resize/3`; request a width, height or both in cells. Read the resulting geometry from a fresh snapshot. |
 | Literal input | `Pane.send_text/4`; 0..995 bytes, including NUL and invalid UTF-8. It never parses key names. More than 995 fails before any I/O. |
 | Named input | `Pane.send_keys/4`; 1..128 supported names. Unsupported spellings fail before dispatch. See the API for modifiers. |
 | Screen capture | `Pane.capture/3` reads visible lines by default, with a 64 KiB screen limit and negative offsets for history. `verify: :same_client` compares a bounded passive identity probe with the daemon identity on the client that checks the exact pane and reads the screen. Overflow returns an error. |

@@ -59,6 +59,8 @@ defmodule LibTmux.Action do
   @type option :: {:timeout, 1..600_000} | {:session, Ref.t()}
   @typedoc "One deadline for an exact window membership action."
   @type membership_option :: {:timeout, 1..600_000}
+  @typedoc "Absolute cell dimensions for a pane or window resize. Supply a width, a height or both."
+  @type resize_option :: option() | {:width | :height, 1..10_000 | nil}
   @typedoc "Detached creation on an existing server; default command/shell and directory unless supplied."
   @type creation_option ::
           {:timeout, 1..600_000}
@@ -367,6 +369,9 @@ defmodule LibTmux.Action do
       verify: :preflight
     ]
 
+  defp defaults(kind) when kind in [:resize_pane, :resize_window],
+    do: [session: nil, width: nil, height: nil]
+
   defp defaults(kind) when kind in [:rename_session, :kill_server, :kill_session], do: []
 
   defp defaults(kind) when kind in [:link_window, :unlink_window], do: []
@@ -388,10 +393,17 @@ defmodule LibTmux.Action do
   defp target(kind, %Ref{entity: entity} = target, instance) do
     expected =
       case kind do
-        kind when kind in [:rename_session, :new_window, :kill_session] -> :session
-        kind when kind in [:rename_window, :link_window, :kill_window] -> :window
-        kind when kind in [:split, :send_text, :send_keys, :capture, :kill_pane] -> :pane
-        :unlink_window -> :window_link
+        kind when kind in [:rename_session, :new_window, :kill_session] ->
+          :session
+
+        kind when kind in [:rename_window, :resize_window, :link_window, :kill_window] ->
+          :window
+
+        kind when kind in [:split, :resize_pane, :send_text, :send_keys, :capture, :kill_pane] ->
+          :pane
+
+        :unlink_window ->
+          :window_link
       end
 
     if expected == entity, do: Ref.validate(target, instance), else: failure(:invalid_target)
@@ -539,6 +551,22 @@ defmodule LibTmux.Action do
       ] ++ flag(options[:join_lines], "-J", :join_lines)
 
     new_command!("capture-pane", args)
+  end
+
+  defp build(kind, target, _value, options) when kind in [:resize_pane, :resize_window] do
+    dimensions =
+      Enum.flat_map([width: "-x", height: "-y"], fn {field, flag} ->
+        case options[field] do
+          nil -> []
+          size when is_integer(size) and size in 1..10_000 -> [flag, Integer.to_string(size)]
+          _ -> invalid!([:options, field], "expected an integer size in 1..10000 cells")
+        end
+      end)
+
+    if dimensions == [], do: invalid!([:options], "expected a width, a height or both")
+
+    command = if kind == :resize_pane, do: "resize-pane", else: "resize-window"
+    new_command!(command, ["-t", target_string(target, options[:session]) | dimensions])
   end
 
   defp build(:link_window, source, {%Ref{entity: :session} = destination, index}, _options) do
