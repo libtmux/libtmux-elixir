@@ -41,6 +41,8 @@ Notable changes to `libtmux`.
 
 ### Documentation
 
+- Test an interactive program from the README by submitting a note and
+  checking its receipt. Omit Enter to see the screen on timeout. (#133)
 - List the supported Elixir and OTP patch floors and install Hex before
   compiling a development checkout. (#154)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
