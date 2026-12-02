@@ -83,6 +83,20 @@ IO.puts(JSON.encode!(%{query_values: "ok"}))
 
 <!-- /example -->
 
+### Choose a native release
+
+Find the tagged releases that declare a command or flag before choosing a
+minimum tmux version. Lettered releases appear in order. Use the reported
+commit and source file to inspect a command's behavior.
+
+```elixir
+alias LibTmux.ReleaseMap
+
+{:ok, ["3.8"]} = ReleaseMap.releases({:command, "switch-mode"})
+{:ok, flag} = ReleaseMap.lookup("3.8", {:flag, "resize-pane", "-D"})
+%{argument: :optional, source: "cmd-resize-pane.c"} = flag
+```
+
 ## Encoding and protocol
 
 - The deadline uses explicit local clock samples.
