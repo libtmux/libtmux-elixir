@@ -7,7 +7,8 @@ defmodule EscriptPane do
   def main([]) do
     directory = :escript.script_name() |> Path.expand() |> Path.dirname()
     tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-    options = [executable: tmux, native_helper: Path.join(directory, "libtmux_io")]
+    helper = Path.join(directory, "libtmux_io")
+    options = [executable: tmux, native_helper: helper]
 
     pane =
       Server.with_owned(options, fn server ->
