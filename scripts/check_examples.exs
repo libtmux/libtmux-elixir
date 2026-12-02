@@ -590,8 +590,6 @@ defmodule LibTmux.ExampleCheck do
             escript: [main_module: EscriptProbe, include_priv_for: [:libtmux]]
           ]
         end
-
-        def application, do: [extra_applications: [:crypto]]
       end
       """)
 
@@ -631,20 +629,24 @@ defmodule LibTmux.ExampleCheck do
       File.rename!(Path.join(project, "pane_demo"), Path.join(delivery, "pane_demo"))
       File.rename!(project, Path.join(sandbox.root, "moved-source"))
 
-      [metadata] = Path.wildcard(Path.join(delivery, "release/releases/*/pane_demo.rel"))
-      {:ok, [{:release, _, _, applications}]} = :file.consult(String.to_charlist(metadata))
-      true = List.keymember?(applications, :crypto, 0)
-
       [helper] =
         Path.wildcard(Path.join(delivery, "release/lib/libtmux-*/priv/native/*/libtmux_io"))
 
       {:ok, %{type: :regular}} = File.lstat(helper)
       options = Keyword.replace!(options, :cd, delivery)
 
-      {"%0\n", 0} =
-        System.cmd(Path.join(delivery, "release/bin/pane_demo"), ["eval", expression], options)
+      release = Path.join(delivery, "release/bin/pane_demo")
+      {output, status} = System.cmd(release, ["eval", expression], options)
+
+      unless {output, status} == {"%0\n", 0} do
+        raise "packed CLI release expected pane %0, exited #{status}\n#{output}"
+      end
 
       check_cleanup(sandbox.tmp)
+
+      [metadata] = Path.wildcard(Path.join(delivery, "release/releases/*/pane_demo.rel"))
+      {:ok, [{:release, _, _, applications}]} = :file.consult(String.to_charlist(metadata))
+      true = List.keymember?(applications, :crypto, 0)
 
       escript = Path.join(delivery, "pane_demo")
       {:ok, parts} = :escript.extract(String.to_charlist(escript), [])

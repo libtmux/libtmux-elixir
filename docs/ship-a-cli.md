@@ -22,9 +22,10 @@ $ unset TMUX TMUX_PANE LIBTMUX_SOCKET LIBTMUX_SOCKET_PATH && \
     mix new pane_demo && cd pane_demo
 ```
 
-Replace `mix.exs` with this project. The exact Hex version lets you repeat
-the smoke test with the same published dependency. Include OTP's `:crypto`
-application in the release so libtmux can name its private server directory.
+Replace `mix.exs` with this project. The guide pins Hex libtmux 0.1.3, which
+needs the consumer's `application/0` below to include OTP's `:crypto` in
+the release. If you build libtmux from this checkout, omit that function.
+The libtmux application includes `:crypto` in the release itself.
 
 ```elixir
 defmodule PaneDemo.MixProject do
