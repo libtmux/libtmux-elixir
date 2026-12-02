@@ -56,6 +56,8 @@ Notable changes to `libtmux`.
   server has zero sessions. (#149)
 - Read oversized pane listings in bounded batches under the existing
   response limit. (#138)
+- Coalesce control Router retirement notices to keep the Manager's pending
+  hints bounded across slot reuse. (#153)
 - Build the Linux helper with read-only dependency sources by using a
   writable Mix build directory. (#161)
 - Regenerate a cached helper with missing execute bits and honor a forced
@@ -86,6 +88,8 @@ Notable changes to `libtmux`.
 - Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.
   The contributor guide pins `mise-tmux` for the same releases locally.
   (#141)
+- Record when the Guardian sends and the test receives the suspended-router
+  timeout notice. (#153)
 - Signal the owned tmux client through a retained pidfd in queued-reply
   checks. Record TERM dispatch separately from prior retirement. (#157)
 - Drain control replies before closing owned observer clients in fixture
