@@ -6,6 +6,9 @@ Notable changes to `libtmux`.
 
 ### Development
 
+- Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.
+  The contributor guide pins `mise-tmux` for the same releases locally.
+  (#141)
 - Select the test and packed-example tmux executable through
   `LIBTMUX_TEST_TMUX` before falling back to `LIBTMUX_TMUX` and `PATH`,
   treating blank values as unset, and clear `LIBTMUX_SOCKET` and
