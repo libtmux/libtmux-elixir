@@ -20,6 +20,8 @@ Notable changes to `libtmux`.
 
 ### Documentation
 
+- List the supported Elixir and OTP patch floors and install Hex before
+  compiling a development checkout. (#154)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
   tmux 3.4 package with `libutempter`. (#152)
 
