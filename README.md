@@ -58,7 +58,8 @@ $ mix deps.get
 
 It needs:
 
-- Elixir 1.20 or newer, on OTP 29 or newer
+- Elixir 1.20.4 or later in the 1.20 line, compiled for OTP 29
+- OTP 29.1.2 or later in the 29 line
 - tmux 3.3 or newer
 - Linux and a C compiler, which builds a small helper
 - no third-party runtime packages and no NIF
