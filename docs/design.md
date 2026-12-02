@@ -82,6 +82,14 @@ does not prove that an already-dispatched command had no effect.
 
 ## Package and validation boundaries
 
+The workspace package in `packages/workspace/` uses the core to plan
+and apply session layouts on an explicit socket. It owns manifest loading
+and the journal projection for reporting outcomes. Consumers choose which
+paths and operations to admit. Workspace planning reads its own ownership
+markers and uses the core's indexed snapshot relationships for tmux layout.
+Workspace identity checks and guarded refusal replies use the public core
+probe. Listing commands keep their configured tmux hooks.
+
 Socket selection belongs to the core. A caller that names no socket gets
 `LIBTMUX_SOCKET_PATH`, else `LIBTMUX_SOCKET`, else no socket at all, so tmux
 chooses. An explicit option comes first.
