@@ -20,6 +20,8 @@ Notable changes to `libtmux`.
 
 ### Development
 
+- Exercise socket selection and one-shot output limits with a native test
+  child. A separate case measures a cold BEAM launch. (#151)
 - Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.
   The contributor guide pins `mise-tmux` for the same releases locally.
   (#141)
