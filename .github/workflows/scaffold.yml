@@ -210,11 +210,13 @@ jobs:
           install-rebar: false
       - name: Verify runtime and compiled OTP identity
         run: time elixir scripts/check_runtime/check_runtime.exs "$TOOLCHAIN_PROFILE"
+      # The prebuilt fails the argv and control-codec integration cases.
       - name: Build tmux
         id: tmux
         uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
           version: ${{ matrix.ref }}
+          compile: true
           add-to-path: false
       - name: Name the tmux binary
         env:

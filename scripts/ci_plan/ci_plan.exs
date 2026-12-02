@@ -186,7 +186,7 @@ defmodule CiPlan do
     end
   end
 
-  # libtmux/setup-tmux resolves and pins a ref; this only keeps a typo or an
+  # The setup-tmux action resolves and pins a ref; this only keeps a typo or an
   # option-shaped value from reaching it.
   defp check_ref(ref) do
     cond do
@@ -266,7 +266,7 @@ defmodule CiPlan do
       else: fail("os must be one of #{Enum.join(@runners, ", ")}, not #{inspect(image)}")
   end
 
-  # The ref is what libtmux/setup-tmux installs: a release it pins, or
+  # The ref is what the setup-tmux action builds: a release it pins, or
   # a tag, branch or commit it resolves.
   defp cell(ref, toolchain) do
     label =
