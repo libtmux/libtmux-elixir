@@ -393,6 +393,7 @@ defmodule LibTmux.Control do
   captured data, not a Program API or new mutation authority. The version read
   inherits the connection's host qualification for hooks, aliases and writers. See
   `LibTmux.Capabilities` for pure feature checks.
+  The native command inventory is available through `LibTmux.Server`.
   """
   @spec capabilities(t(), [LibTmux.Capabilities.option()]) ::
           {:ok, LibTmux.Capabilities.t()} | {:error, Error.t() | ExecutionError.t()}

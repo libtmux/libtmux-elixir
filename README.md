@@ -205,8 +205,8 @@ More: [Capture an existing server](docs/first-task.md).
 primitive or a refusal before dispatch. [`Control.capabilities/2`][control-capabilities]
 reads through an established control connection.
 
-Run the [owned program](examples/capabilities.exs) to check event-wait support;
-it prints `"available"` on tmux 3.8 and `"refused"` on tmux 3.3.
+Run the [capabilities example](examples/capabilities.exs) to check event-wait support.
+It prints `"available"` on tmux 3.8 and `"refused"` on tmux 3.3.
 
 More: [Check daemon features](docs/capabilities.md).
 
@@ -441,9 +441,9 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [snapshot-panes]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot-panes-1/
 [server-type]: https://libtmux.org/en/elixir/latest/reference/libtmux-server/
 [server-new]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-new-1/
-[server-capabilities]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-capabilities-2/
-[control-capabilities]: https://libtmux.org/en/elixir/latest/reference/libtmux-control-capabilities-2/
-[capabilities-require]: https://libtmux.org/en/elixir/latest/reference/libtmux-capabilities-require-2/
+[server-capabilities]: docs/capabilities.md#observe-the-server-and-connection
+[control-capabilities]: docs/capabilities.md#preserve-the-observation-boundary
+[capabilities-require]: docs/capabilities.md#check-a-named-primitive
 [where]: https://libtmux.org/en/elixir/latest/reference/libtmux-selection-where-2/
 [filter]: https://libtmux.org/en/elixir/latest/reference/libtmux-selection-filter-2/
 [filter-json]: https://libtmux.org/en/elixir/latest/reference/libtmux-filter-from_json-3/

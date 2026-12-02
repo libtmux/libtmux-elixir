@@ -52,7 +52,7 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
     [{:host, host}] = :ets.lookup(control.view, :host)
     persistent = monitor_actors([parent, root, host, endpoint.manager])
     original = track_epoch(endpoint)
-    assert {:ok, probe} = apply(module, :from_descriptor, [Map.from_struct(control)])
+    assert {:ok, ^control} = apply(module, :from_descriptor, [Map.from_struct(control)])
     observer = self()
     gate = make_ref()
 
@@ -63,7 +63,7 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
         result =
           try do
             apply(module, :submit, [
-              probe,
+              control,
               Request.set_user_option("@publisher_survival", "original"),
               [timeout: 400]
             ])
@@ -223,6 +223,8 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
     source =
       source
       |> replace_once!("defmodule LibTmux.Control do", "defmodule #{inspect(module)} do")
+      # The probe changes the publisher, while the descriptor still belongs to Control.
+      |> String.replace("%__MODULE__{", "%LibTmux.Control{")
       |> replace_once!("  @derive {Inspect, only: []}\n", "")
       |> replace_once!(binding, binding <> gate)
 

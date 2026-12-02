@@ -2,7 +2,7 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
   use ExUnit.Case, async: true
 
   alias LibTmux.{Capabilities, Command, Control, Error, ProcessIdentity, Server}
-  alias LibTmux.Test.CapabilityClient
+  alias LibTmux.Test.{CapabilityClient, Child}
 
   @moduletag :integration
   @moduletag reason:
@@ -20,6 +20,9 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
     {"tmux " <> version, 0} = System.cmd(executable(), ["-V"])
     String.trim(version)
   end
+
+  # Each probe starts the escript in a fresh VM. These cases check the reply.
+  defp fixture_timeout(probes), do: 1_000 + probes * Child.deadline(0)
 
   defp client(server) do
     case System.get_env("LIBTMUX_CAP_CLIENT") do
@@ -102,6 +105,59 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
     after
       File.rmdir!(directory)
     end
+  end
+
+  test "one-shot discovery can retain the answering daemon's native command inventory" do
+    Server.with_owned([executable: executable()], fn server ->
+      assert {:ok, report} = Server.capabilities(server, native_commands: true)
+      assert report.daemon_version == version()
+
+      [pid, started] =
+        server
+        |> output!("list-commands", ["-F", ~S"#{pid},#{start_time}", "list-sessions"])
+        |> String.trim()
+        |> String.split(",")
+        |> Enum.map(&String.to_integer/1)
+
+      assert %{pid: ^pid, started: ^started, instance: instance} = report.daemon_witness
+      assert instance == report.server_instance
+      assert Capabilities.same_daemon?(report.daemon_witness)
+
+      assert {:ok, %{name: "split-window", alias: "splitw", usage: usage}} =
+               apply(Capabilities, :command, [report, "split-window"])
+
+      assert usage =~ "target-pane"
+
+      assert {:error, %{kind: :unknown_native_command}} =
+               apply(Capabilities, :command, [report, "example-nonexistent-command"])
+
+      assert {:ok, ordinary} = Server.capabilities(server)
+      assert ordinary.server_instance == report.server_instance
+
+      assert {:error, %{kind: :native_commands_unobserved}} =
+               apply(Capabilities, :command, [ordinary, "split-window"])
+    end)
+  end
+
+  test "native inventory rejects duplicate command rows and a different daemon witness" do
+    Server.with_owned([executable: executable()], fn server ->
+      [pid, started] =
+        server
+        |> output!("list-commands", ["-F", ~S"#{pid},#{start_time}", "list-sessions"])
+        |> String.trim()
+        |> String.split(",")
+
+      for mode <- ["inventory-duplicate", "inventory-changed"] do
+        path = Path.join(Path.dirname(server.socket), mode)
+        client = CapabilityClient.build(path, %{pid: pid, started: started, mode: mode})
+
+        assert {:error, %Error{kind: :invalid_capability_reply}} =
+                 Server.capabilities(%{server | executable: client},
+                   native_commands: true,
+                   timeout: fixture_timeout(3)
+                 )
+      end
+    end)
   end
 
   test "one-shot discovery avoids aliased commands and configured after-hooks" do
@@ -206,7 +262,9 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
           ] do
         path = Path.join(Path.dirname(server.socket), "capability-client-#{mode}")
         executable = CapabilityClient.build(path, %{pid: pid, started: started, mode: mode})
-        result = Server.capabilities(%{server | executable: executable})
+
+        result =
+          Server.capabilities(%{server | executable: executable}, timeout: fixture_timeout(2))
 
         if kind do
           assert {:error, %Error{kind: ^kind} = error} = result

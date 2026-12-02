@@ -592,6 +592,8 @@ defmodule LibTmux.Server do
   The native `list-commands` bootstrap must remain unaliased throughout the
   call, without concurrent administrative changes. Discovery does not inspect
   or repair that prerequisite. An owned private server supplies it by default.
+  Pass `native_commands: true` to retain the daemon's advertised command
+  names, aliases and usage in the same observation budget.
   See `LibTmux.Capabilities` for pure checks and the native-primitive scope.
   """
   @spec capabilities(t(), [LibTmux.Capabilities.option()]) ::

@@ -75,6 +75,138 @@
           ]
         }
       ]
+    },
+    {
+      "id": "pane-split-with-id",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Split a pane with literal argv and report its ID.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-split-window.c",
+      "commands": [
+        {
+          "name": "split-window",
+          "flags": [
+            "-d",
+            "-t",
+            "-P",
+            "-F",
+            "-v"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-retain-on-exit",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Set the retained pane and exit-banner options on a pane.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/options-table.c",
+      "commands": [
+        {
+          "name": "set-option",
+          "flags": [
+            "-p",
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-identity-formats",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Read the pane ID, launcher PID, and dead-state fields.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-display-message.c",
+      "commands": [
+        {
+          "name": "display-message",
+          "flags": [
+            "-p",
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-screen-capture",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Capture the rendered screen and join wrapped lines.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-capture-pane.c",
+      "commands": [
+        {
+          "name": "capture-pane",
+          "flags": [
+            "-p",
+            "-J",
+            "-t",
+            "-S",
+            "-E"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-literal-keys",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Submit literal bytes or named keys to a pane.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-send-keys.c",
+      "commands": [
+        {
+          "name": "send-keys",
+          "flags": [
+            "-H",
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-kill",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Remove an exact pane.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-kill-pane.c",
+      "commands": [
+        {
+          "name": "kill-pane",
+          "flags": [
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-generation-fence",
+      "scope": "tmux_primitive",
+      "since": "3.8",
+      "handling": "refuse",
+      "summary": "Invalidate a pane marker when native pane-created announces a respawn, and guard a pane command in the same queue.",
+      "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/spawn.c",
+      "commands": [
+        {"name": "set-hook", "flags": ["-p", "-t"]},
+        {"name": "set-option", "flags": ["-p", "-u", "-t"]},
+        {"name": "if-shell", "flags": ["-F", "-t"]}
+      ]
+    },
+    {
+      "id": "pane-rendered-history",
+      "scope": "tmux_primitive",
+      "since": "3.8",
+      "handling": "refuse",
+      "summary": "Observe the retained and discarded terminal history alongside rendered pane capture.",
+      "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/format.c",
+      "commands": [
+        {"name": "display-message", "flags": ["-p", "-t"]},
+        {"name": "capture-pane", "flags": ["-p", "-J", "-S", "-E", "-t"]}
+      ]
     }
   ]
 }

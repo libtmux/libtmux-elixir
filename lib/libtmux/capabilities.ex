@@ -30,7 +30,15 @@ defmodule LibTmux.Capabilities do
   @profiles @registry["profiles"]
 
   @enforce_keys [:daemon_version, :server_instance, :source, :features]
-  defstruct [:daemon_version, :server_instance, :source, :epoch, :features]
+  defstruct [
+    :daemon_version,
+    :server_instance,
+    :source,
+    :epoch,
+    :features,
+    :native_commands,
+    :daemon_witness
+  ]
 
   @typedoc "A native primitive decision, independent of whether the library exposes that operation."
   @type decision :: %{
@@ -50,10 +58,37 @@ defmodule LibTmux.Capabilities do
           server_instance: String.t(),
           source: :one_shot | :control,
           epoch: reference() | nil,
-          features: %{String.t() => decision()}
+          features: %{String.t() => decision()},
+          native_commands: %{String.t() => native_command()} | nil,
+          daemon_witness: daemon_witness() | nil
         }
-  @typedoc "One 1..600000ms monotonic observation budget; default 1000ms."
-  @type option :: {:timeout, 1..600_000}
+
+  @typedoc "Canonical name, alias and usage advertised by the answering daemon."
+  @type native_command :: %{name: String.t(), alias: String.t() | nil, usage: String.t()}
+
+  @typedoc "The answering daemon's native PID and start time, bound to its OS incarnation."
+  @type daemon_witness :: %{pid: pos_integer(), started: pos_integer(), instance: String.t()}
+
+  @typedoc "One observation budget, default 1000 ms, and optional one-shot native command evidence."
+  @type option :: {:timeout, 1..600_000} | {:native_commands, boolean()}
+
+  @doc """
+  Looks up a canonical command in an observed native inventory.
+
+  Request `native_commands: true` with `LibTmux.Server.capabilities/2`. The
+  usage records flags advertised by that daemon. It does not establish when
+  a flag appeared or qualify the behavior of a command.
+  """
+  @spec command(t(), String.t()) :: {:ok, native_command()} | {:error, Error.t()}
+  def command(%__MODULE__{native_commands: nil}, _name),
+    do: failure(:native_commands_unobserved, :one_shot_inventory_required, :no_write)
+
+  def command(%__MODULE__{native_commands: inventory}, name) do
+    case Map.fetch(inventory, name) do
+      {:ok, command} -> {:ok, command}
+      :error -> failure(:unknown_native_command, :command_unadvertised, :no_write)
+    end
+  end
 
   @doc "Returns one registry decision without I/O; unknown IDs return an error."
   @spec status(t(), String.t()) :: {:ok, decision()} | {:error, Error.t()}
@@ -93,7 +128,10 @@ defmodule LibTmux.Capabilities do
 
   @doc false
   @spec from_observation(String.t(), map()) :: {:ok, t()} | {:error, Error.t()}
-  def from_observation(version, %{server_instance: instance, source: source, epoch: epoch})
+  def from_observation(
+        version,
+        %{server_instance: instance, source: source, epoch: epoch} = context
+      )
       when is_binary(instance) and byte_size(instance) in 1..256 and
              source in [:one_shot, :control] do
     with {:ok, _release} <- profile(version) do
@@ -103,7 +141,9 @@ defmodule LibTmux.Capabilities do
          server_instance: instance,
          source: source,
          epoch: epoch,
-         features: Map.new(@entries, fn {id, entry} -> {id, decision(entry, version)} end)
+         features: Map.new(@entries, fn {id, entry} -> {id, decision(entry, version)} end),
+         native_commands: context[:native_commands],
+         daemon_witness: context[:daemon_witness]
        }}
     end
   end
@@ -112,24 +152,29 @@ defmodule LibTmux.Capabilities do
   @spec observe(Server.t() | Control.t(), [option()]) ::
           {:ok, t()} | {:error, Error.t() | LibTmux.Control.ExecutionError.t()}
   def observe(connection, options) do
-    options = Keyword.validate!(options, timeout: 1000)
+    options = Keyword.validate!(options, timeout: 1000, native_commands: false)
     timeout = options[:timeout]
 
     unless is_integer(timeout) and timeout in 1..600_000 and
+             is_boolean(options[:native_commands]) and
              length(options) == map_size(Map.new(options)),
            do:
              raise(
                ArgumentError,
-               "capability timeout must be 1..600000ms without duplicate options"
+               "capability timeout must be 1..600000ms and native_commands must be a boolean without duplicate options"
              )
 
-    observe_deadline(connection, Deadline.new(timeout))
+    observe_deadline(connection, Deadline.new(timeout), options[:native_commands])
   end
 
-  defp observe_deadline(%Server{} = server, deadline) do
+  @doc false
+  @spec observe_deadline(Server.t() | Control.t(), Deadline.t(), boolean()) ::
+          {:ok, t()} | {:error, Error.t() | LibTmux.Control.ExecutionError.t()}
+  def observe_deadline(%Server{} = server, %Deadline{} = deadline, native_commands?) do
     with {:ok, first} <- probe(server, deadline),
          {:ok, _release} <- profile(first.version),
          {:ok, instance} <- ProcessIdentity.read(first.pid),
+         {:ok, commands} <- inventory(server, first, deadline, native_commands?),
          {:ok, second} <- probe(server, deadline),
          {:ok, after_instance} <- ProcessIdentity.read(first.pid) do
       if first == second and instance == after_instance do
@@ -138,7 +183,9 @@ defmodule LibTmux.Capabilities do
           %{
             server_instance: instance,
             source: :one_shot,
-            epoch: nil
+            epoch: nil,
+            native_commands: commands,
+            daemon_witness: %{pid: first.pid, started: first.started, instance: instance}
           },
           deadline
         )
@@ -148,7 +195,10 @@ defmodule LibTmux.Capabilities do
     end
   end
 
-  defp observe_deadline(%Control{} = control, deadline) do
+  def observe_deadline(%Control{}, %Deadline{}, true),
+    do: failure(:unsupported_transport, :one_shot_inventory_required, :no_write)
+
+  def observe_deadline(%Control{} = control, %Deadline{} = deadline, false) do
     with {:ok, before} <- ready(control),
          {:ok, result} <- Control.execute_deadline(control, Request.field("version"), deadline),
          {:ok, version} <- control_version(result),
@@ -169,6 +219,11 @@ defmodule LibTmux.Capabilities do
       end
     end
   end
+
+  @doc false
+  @spec same_daemon?(daemon_witness()) :: boolean()
+  def same_daemon?(%{pid: pid, instance: instance}),
+    do: ProcessIdentity.read(pid) == {:ok, instance}
 
   defp finish(version, context, deadline) do
     if Deadline.remaining(deadline) > 0,
@@ -251,6 +306,50 @@ defmodule LibTmux.Capabilities do
       _ -> failure(:invalid_capability_reply, :malformed_reply, :observed)
     end
   end
+
+  defp inventory(_server, _identity, _deadline, false), do: {:ok, nil}
+
+  defp inventory(server, identity, deadline, true) do
+    format =
+      ~S(#{pid},#{start_time},#{version}|#{command_list_name}|#{command_list_alias}|#{command_list_usage})
+
+    command = Command.new("list-commands", ["-F", format])
+
+    with {:ok, %{stdout: stdout, stderr: "", exit_status: 0, cleanup: :retired}} <-
+           Server.run(server, command,
+             deadline: deadline,
+             max_stdout_bytes: 65_536,
+             max_stderr_bytes: 256,
+             max_total_bytes: 65_792
+           ) do
+      parse_inventory(stdout, "#{identity.pid},#{identity.started},#{identity.version}")
+    else
+      {:error, _} = error -> error
+      {:ok, _} -> failure(:invalid_capability_reply, :unexpected_inventory_reply, :observed)
+    end
+  end
+
+  defp parse_inventory(stdout, witness) do
+    case stdout |> :binary.split("\n", [:global]) |> Enum.reverse() do
+      ["" | rows] when length(rows) in 1..256 ->
+        Enum.reduce_while(rows, {:ok, %{}}, fn row, {:ok, commands} ->
+          with [^witness, name, alternate, usage] <- String.split(row, "|", parts: 4),
+               true <- native_name?(name) and (alternate == "" or native_name?(alternate)),
+               true <- byte_size(usage) <= 512 and String.printable?(usage),
+               false <- Map.has_key?(commands, name) do
+            command = %{name: name, alias: if(alternate != "", do: alternate), usage: usage}
+            {:cont, {:ok, Map.put(commands, name, command)}}
+          else
+            _ -> {:halt, failure(:invalid_capability_reply, :invalid_inventory_row, :observed)}
+          end
+        end)
+
+      _ ->
+        failure(:invalid_capability_reply, :invalid_inventory_framing, :observed)
+    end
+  end
+
+  defp native_name?(name), do: Regex.match?(~r/\A[a-z][a-z0-9-]{0,63}\z/, name)
 
   defp decision(entry, version) do
     state =

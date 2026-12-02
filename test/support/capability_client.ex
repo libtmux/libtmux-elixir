@@ -36,6 +36,7 @@ defmodule LibTmux.Test.CapabilityClient do
       cond do
         mode == "unknown" -> "3.8a"
         mode == "changed" and count > 1 -> "3.7"
+        mode == "inventory-changed" and count == 2 -> "3.7"
         true -> "3.8"
       end
 
@@ -44,9 +45,12 @@ defmodule LibTmux.Test.CapabilityClient do
       |> String.replace(~S"#{pid}", if(mode == "invalid-pid", do: "0", else: context["pid"]))
       |> String.replace(~S"#{start_time}", context["started"])
       |> String.replace(~S"#{version}", version)
+      |> String.replace(~S"#{command_list_name}", "list-sessions")
+      |> String.replace(~S"#{command_list_alias}", "ls")
+      |> String.replace(~S"#{command_list_usage}", "[-F format]")
 
     if mode == "diagnostic", do: IO.puts(:stderr, "counterfeit diagnostic")
     IO.write(row <> if(mode == "truncated", do: "", else: "\n"))
-    if mode == "duplicate", do: IO.puts(row)
+    if mode == "duplicate" or (mode == "inventory-duplicate" and count == 2), do: IO.puts(row)
   end
 end

@@ -4,6 +4,8 @@ Call `Server.capabilities/2` for a server descriptor or `Control.capabilities/2`
 for an established control connection. The release comes from the daemon;
 a different client executable does not change the decision.
 
+## Observe the server and connection
+
 With tmux on `PATH`, run this program from the checkout:
 
 ```console
@@ -18,13 +20,14 @@ alias LibTmux.{Capabilities, Command, Control, Server}
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 
 Server.with_owned([executable: tmux], fn server ->
-  {:ok, report} = Server.capabilities(server)
+  {:ok, report} = Server.capabilities(server, native_commands: true)
+  {:ok, %{name: "split-window"}} = Capabilities.command(report, "split-window")
 
   event_wait =
     case Capabilities.require(report, "event-wait") do
       {:ok, %{scope: :tmux_primitive}} ->
-        {:ok, %{stdout: ""}} =
-          Server.run(server, Command.new("wait-for", ["-E", "-l", "pane-created"]))
+        command = Command.new("wait-for", ["-E", "-l", "pane-created"])
+        {:ok, %{stdout: ""}} = Server.run(server, command)
 
         "available"
 
@@ -40,7 +43,8 @@ Server.with_owned([executable: tmux], fn server ->
       [server: server, session: {:existing, id}, lane: :host_qualified],
       fn control ->
         {:ok, connected} = Control.capabilities(control)
-        connected.server_instance == report.server_instance and is_reference(connected.epoch)
+        same_daemon = connected.server_instance == report.server_instance
+        same_daemon and is_reference(connected.epoch)
       end
     )
 
@@ -75,12 +79,23 @@ three are pure. For unknown IDs, `status/2` and `require/2` return
 `unknown_feature`, and `supports?/2` returns `false`. An unsupported decision
 returns `unsupported_feature` with its required and observed versions.
 
-| Feature ID | Native prerequisite | First release |
+The `since` value is the first qualified tmux release within this project's
+supported range. An older tmux can already provide the primitive.
+
+| Feature ID | Native prerequisite | Supported floor |
 | --- | --- | --- |
 | `event-wait` | Event subscriptions with `wait-for -E` | 3.8 |
 | `event-wait-claim` | Consume a specific pending event waiter with `wait-for -E -w` | 3.8 |
 | `format-argument-quote` | Quote an argument token with the `q/a` format modifier | 3.7 |
 | `capture-trim-blank-cells` | Trim blank cells with `capture-pane -T` | 3.4 |
+| `pane-split-with-id` | Split a pane with literal argv and report its ID | 3.3 |
+| `pane-retain-on-exit` | Set retention and exit banner options on a pane | 3.3 |
+| `pane-identity-formats` | Read pane PID and dead-state formats | 3.3 |
+| `pane-screen-capture` | Capture a pane's rendered screen | 3.3 |
+| `pane-literal-keys` | Send literal text or named keys to a pane | 3.3 |
+| `pane-kill` | Remove an exact pane | 3.3 |
+| `pane-generation-fence` | Invalidate a per-pane marker on respawn and guard a same-queue action | 3.8 |
+| `pane-rendered-history` | Observe retained and discarded rows around rendered capture | 3.8 |
 
 Each decision includes a link to pinned tmux source. These are tmux primitives,
 not implemented Elixir Program operations. The registry covers known source
@@ -88,6 +103,19 @@ profiles from 3.3 through 3.8, including listed letter releases. Unknown patches
 prereleases and future releases return `unsupported_version` with the observed
 release and minimum. Parsed ordering does not establish support for an unknown
 profile. Runtime compatibility has its own [support cells](implementation.md).
+
+## Read a daemon's advertised commands
+
+Pass `native_commands: true` to `Server.capabilities/2`. Then use
+`Capabilities.command/2` with an exact canonical name. The returned map
+gives the canonical name, alias and native usage. The usage exposes tmux's
+advertised flags. It does not establish flag introduction, backport history
+or behavior for a particular build.
+
+The additional listing shares the observation deadline. Each row must
+match the daemon's release, PID and start time before the second identity
+check. Reports from a default or Control observation have no inventory.
+All command observations require the same native bootstrap described below.
 
 ## Preserve the observation boundary
 

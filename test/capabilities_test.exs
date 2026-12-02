@@ -22,6 +22,23 @@ defmodule LibTmux.CapabilitiesTest do
   end
 
   @tag :capability_release
+  test "the owned pane prerequisites are individually discoverable" do
+    assert {:ok, report} = LibTmux.Capabilities.from_observation("3.3", @context)
+
+    for {id, native} <- [
+          {"pane-split-with-id", "split-window"},
+          {"pane-retain-on-exit", "set-option"},
+          {"pane-identity-formats", "display-message"},
+          {"pane-screen-capture", "capture-pane"},
+          {"pane-literal-keys", "send-keys"},
+          {"pane-kill", "kill-pane"}
+        ] do
+      assert {:ok, %{since: "3.3", commands: [%{"name" => ^native}]}} =
+               LibTmux.Capabilities.require(report, id)
+    end
+  end
+
+  @tag :capability_release
   test "release patches do not promote a feature across its minor boundary" do
     assert Code.ensure_loaded?(@registry), "the named capability registry is missing"
 
