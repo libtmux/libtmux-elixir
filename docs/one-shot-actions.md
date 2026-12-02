@@ -3,6 +3,11 @@
 Create sessions and windows on an existing server, split panes, rename, send
 input and capture screen contents with the domain helpers.
 
+Use `LibTmux.Option` to set and read a named option on the server, a global
+option set or an observed session, window or pane. Read the local setting, the
+effective value or the inherited value explicitly. `LibTmux.Hook` sets a
+trusted tmux command on a built-in hook and shows the command array.
+
 - Pass a `LibTmux.Server` to choose one-shot execution.
 - An action with a target reference first checks its captured server
   incarnation. That check leaves a check/use race; use

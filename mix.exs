@@ -196,6 +196,8 @@ defmodule LibTmux.MixProject do
         Execute: [
           LibTmux.Action,
           LibTmux.Action.CompletionError,
+          LibTmux.Option,
+          LibTmux.Hook,
           LibTmux.Control,
           LibTmux.Control.Request,
           LibTmux.Operation,
@@ -211,6 +213,7 @@ defmodule LibTmux.MixProject do
           LibTmux.Codec,
           LibTmux.Protocol,
           LibTmux.Schema,
+          LibTmux.Settings,
           LibTmux.Wire,
           LibTmux.Transport.OneShot,
           LibTmux.Transport.Native
