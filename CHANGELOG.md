@@ -39,6 +39,8 @@ Notable changes to `libtmux`.
 - Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.
   The contributor guide pins `mise-tmux` for the same releases locally.
   (#141)
+- Signal the owned tmux client through a retained pidfd in queued-reply
+  checks. Record TERM dispatch separately from prior retirement. (#157)
 - Select the test and packed-example tmux executable through
   `LIBTMUX_TEST_TMUX` before falling back to `LIBTMUX_TMUX` and `PATH`,
   treating blank values as unset, and clear `LIBTMUX_SOCKET` and
