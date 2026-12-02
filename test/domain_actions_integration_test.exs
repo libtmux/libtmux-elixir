@@ -51,6 +51,47 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     end
   end
 
+  test "same-client capture binds the screen to its pane and respects the screen byte limit" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+
+    try do
+      server = server(info)
+      {:ok, instance} = ProcessIdentity.read(info.server_pid)
+      pane = ref(:pane, "%0", instance)
+      assert {:ok, %{value: bytes}} = Pane.capture(server, pane, start_line: 0, end_line: 0)
+      assert byte_size(bytes) > 0
+
+      assert {"", 0} =
+               OwnedTmux.command(fixture, [
+                 "set-hook",
+                 "-g",
+                 "after-display-message",
+                 "set-option -s @capture_display ran"
+               ])
+
+      options = [verify: :same_client, start_line: 0, end_line: 0, max_bytes: byte_size(bytes)]
+
+      assert {:ok, %{value: ^bytes, details: %{stdout: ^bytes}}} =
+               Pane.capture(server, pane, options)
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@capture_display"])
+
+      assert {:error, %{kind: :resource_limit}} =
+               Pane.capture(server, pane, Keyword.put(options, :max_bytes, 0))
+
+      assert {:error, %{kind: :stale_target, details: details}} =
+               Pane.capture(server, %{pane | server_instance: "different"}, options)
+
+      refute Map.has_key?(details, :stdout)
+
+      assert {:error, %{kind: :invalid_command, path: [:options, :verify]}} =
+               Pane.capture(server, pane, verify: :unknown)
+    after
+      close_fixture(fixture, info)
+    end
+  end
+
   @tag :creation
   test "named detached creation preserves command intent, names and no-start behavior" do
     fixture = start_supervised!({OwnedTmux, []})

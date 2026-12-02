@@ -111,7 +111,7 @@ end)
 | Split | `Pane.split/3`; vertical, half size and detached by default. Horizontal places panes side by side. Percent sizes use `-l N%`. `value` contains the pane `id` and `ref: nil`. |
 | Literal input | `Pane.send_text/4`; 0..995 bytes, including NUL and invalid UTF-8. It never parses key names. More than 995 fails before any I/O. |
 | Named input | `Pane.send_keys/4`; 1..128 supported names. Unsupported spellings fail before dispatch. See the API for modifiers. |
-| Screen capture | `Pane.capture/3`; visible lines by default, 64 KiB stdout, negative history offsets allowed. An overflow is an error. This reads rendered screen state, not original program stdout. |
+| Screen capture | `Pane.capture/3` reads visible lines by default, with a 64 KiB screen limit and negative offsets for history. Use `verify: :same_client` to check the pane and daemon on the client that returns the screen. Overflow returns an error. |
 
 All actions default to one 5000ms budget.
 
