@@ -217,10 +217,9 @@ defmodule LibTmux.NativeContractTest do
     try do
       true = Port.command(reader, with_header(HelperPeer.open_frame(Child.argv(@pause))))
 
-      # The reader takes the helper's first frame, which names the child, and
-      # closes while stdin stays open. Closing it earlier would end the helper
-      # before it starts a child.
-      assert_receive {^reader, {:data, {:eol, "reader " <> names}}}, Child.deadline(750)
+      # The reader and status wrapper both boot before the helper's first frame.
+      # That frame names the child, so the reader can close with stdin still open.
+      assert_receive {^reader, {:data, {:eol, "reader " <> names}}}, Child.deadline(750, 2)
       names = names |> Base.decode16!() |> :erlang.binary_to_term()
 
       assert Processes.await_exit(names) == :ok
@@ -250,9 +249,9 @@ defmodule LibTmux.NativeContractTest do
 
       assert_receive {^reader, {:data, {:eol, "started"}}}, Child.deadline(750)
 
-      # The descendant writes its pid once it ignores SIGTERM, so it is in
-      # place before the reader goes. The helper's stdin stays open.
-      descendant = pid_file |> await_pid() |> Processes.identity!()
+      # The helper's first frame reports exec. Both child VMs still have to
+      # boot before the descendant ignores SIGTERM and writes its pid.
+      descendant = pid_file |> await_pid(Child.deadline(1500, 2)) |> Processes.identity!()
       Process.put(:reader_closes_descendant, elem(descendant, 0))
       kill(reader_pid)
 
@@ -320,8 +319,8 @@ defmodule LibTmux.NativeContractTest do
     do: System.cmd("kill", ["-KILL", Integer.to_string(pid)], stderr_to_stdout: true)
 
   # The pid the file holds once its writer has finished, or a failed assertion.
-  defp await_pid(path) do
-    deadline = System.monotonic_time(:millisecond) + Child.deadline(1500)
+  defp await_pid(path, milliseconds) do
+    deadline = System.monotonic_time(:millisecond) + milliseconds
     await_pid(path, deadline, 1)
   end
 
@@ -363,7 +362,7 @@ defmodule LibTmux.NativeContractTest do
   defp detached do
     peer = HelperPeer.start(Child.argv(@detached), timeout: 0)
     HelperPeer.grant(peer, 1)
-    <<?D, 1, text::binary>> = HelperPeer.receive_frame(peer)
+    <<?D, 1, text::binary>> = HelperPeer.receive_frame(peer, Child.deadline(750, 2))
     {peer, Processes.identity!(text |> String.trim() |> String.to_integer())}
   end
 

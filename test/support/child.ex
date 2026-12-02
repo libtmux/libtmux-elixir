@@ -41,25 +41,39 @@ defmodule LibTmux.Test.Child do
 
   @start_key {__MODULE__, :start_ms}
   @flood_bytes 8192
+  @fixture_vm ~w(+S 1:1 +A 1 +SDcpu 1 +SDio 1)
 
   @doc """
   The command line of a VM that runs `steps`. It starts `erlexec` directly:
   the `erl` script needs `dirname` on PATH and, without it, loops forever in any
   directory but `/`, and a child may run with an empty environment.
+  Fixture VMs start one scheduler. Pass an empty list to observe the host defaults.
   """
-  def argv(steps) do
+  def argv(steps, vm_flags \\ @fixture_vm) do
+    vm_argv(__MODULE__, :main, [encode(steps)], vm_flags ++ ~w(-noshell -noinput))
+  end
+
+  @doc "The fixture VM command line for an exported entry point and its plain arguments."
+  def vm_argv(module, function, arguments) do
+    vm_argv(module, function, arguments, @fixture_vm ++ ["-noshell"])
+  end
+
+  defp vm_argv(module, function, arguments, vm_flags) do
     root = to_string(:code.root_dir())
     bindir = Path.join([root, "erts-" <> to_string(:erlang.system_info(:version)), "bin"])
     env = System.find_executable("env") || raise "env is not on PATH"
 
-    [env, "ROOTDIR=" <> root, "BINDIR=" <> bindir, "EMU=beam", "PROGNAME=erl"] ++
-      [Path.join(bindir, "erlexec"), "-noshell", "-noinput", "-boot", "no_dot_erlang"] ++
+    # The calibration process can inherit VM flags that the owned child never sees.
+    [env, "-u", "ERL_AFLAGS", "-u", "ERL_FLAGS", "-u", "ERL_ZFLAGS"] ++
+      ["ROOTDIR=" <> root, "BINDIR=" <> bindir, "EMU=beam", "PROGNAME=erl"] ++
+      [Path.join(bindir, "erlexec")] ++
+      vm_flags ++
+      ~w(-boot no_dot_erlang) ++
       code_paths() ++
-      ["-run", Atom.to_string(__MODULE__), "main", "-extra", encode(steps)]
+      ["-run", Atom.to_string(module), Atom.to_string(function), "-extra" | arguments]
   end
 
-  @doc "The `-pa` flags that make this module and the Elixir standard library loadable."
-  def code_paths do
+  defp code_paths do
     [
       "-pa",
       Path.dirname(to_string(:code.which(__MODULE__))),
@@ -69,11 +83,10 @@ defmodule LibTmux.Test.Child do
   end
 
   @doc """
-  A deadline of `milliseconds` for a child that must start first: the slowest
-  of three measured VM starts, twice, plus the interval itself. A measured
-  start is one sample and a loaded host can double it.
+  Adds startup time to `milliseconds` for VM boots on the path to a fixture
+  milestone. Each serial boot gets twice the slowest of three measured starts.
   """
-  def deadline(milliseconds), do: milliseconds + 2 * start_ms()
+  def deadline(milliseconds, cold_starts \\ 1), do: milliseconds + 2 * cold_starts * start_ms()
 
   @doc "The slowest of three runs of a VM that starts and exits, in milliseconds."
   def start_ms do
@@ -139,6 +152,13 @@ defmodule LibTmux.Test.Child do
 
   defp step({:stdout, bytes}), do: write(:stdout, bytes)
   defp step({:stderr, bytes}), do: write(:stderr, bytes)
+
+  defp step(:scheduler_info) do
+    [_, cpus] = Regex.run(~r/^Cpus_allowed_list:\s*([^\n]+)/m, File.read!("/proc/self/status"))
+    schedulers = :erlang.system_info(:schedulers_online)
+    write(:stderr, "schedulers_online=#{schedulers} cpus_allowed=#{cpus}\n")
+  end
+
   defp step(:pid), do: write(:stdout, System.pid() <> "\n")
   defp step(:ignore_term), do: :ok = :os.set_signal(:sigterm, :ignore)
   defp step(:default_term), do: :ok = :os.set_signal(:sigterm, :default)

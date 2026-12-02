@@ -1,14 +1,12 @@
 defmodule LibTmux.NativeOwnershipTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.Test.{Child, Processes}
+  alias LibTmux.Test.{Child, IoVm, Processes}
   alias LibTmux.Transport.Native
 
   @moduletag :integration
   @moduletag reason:
                "Qualifies native protocol faults, blocked I/O and Linux process-tree retirement"
-
-  @vm_flags ~c"+S 1:1 +A 1 +SDcpu 1 +SDio 1"
 
   # A grandchild that ignores SIGTERM and prints its pid as its first output.
   @detached [{:detach, [:ignore_term, :pid, :hold]}, :hold]
@@ -25,30 +23,30 @@ defmodule LibTmux.NativeOwnershipTest do
       {:os_pid, unrelated_pid} = Port.info(unrelated, :os_pid)
       unrelated_identity = Processes.identity!(unrelated_pid)
 
-      wait = Child.deadline(750)
+      ready_wait = Child.deadline(750, 2)
+      retirement_wait = Child.deadline(750)
 
       arguments = [
         unquote(mode),
-        Integer.to_string(wait),
+        Integer.to_string(ready_wait),
+        Integer.to_string(retirement_wait),
         Native.executable() | Child.argv(@detached)
       ]
 
+      [executable | argv] = Child.vm_argv(IoVm, :run, arguments)
+
       vm =
-        Port.open({:spawn_executable, System.find_executable("erl")}, [
+        Port.open({:spawn_executable, executable}, [
           :binary,
           :exit_status,
           {:line, 256},
-          {:env, [{~c"ERL_FLAGS", @vm_flags}]},
-          {:args,
-           ["-noshell"] ++
-             Child.code_paths() ++
-             ["-s", "Elixir.LibTmux.Test.IoVm", "run", "-extra" | arguments]}
+          {:args, argv}
         ])
 
       {:os_pid, vm_pid} = Port.info(vm, :os_pid)
 
       try do
-        assert_receive {^vm, {:data, {:eol, line}}}, Child.deadline(950)
+        assert_receive {^vm, {:data, {:eol, line}}}, Child.deadline(950, 3)
 
         processes =
           line |> String.split() |> Enum.map(&Processes.identity!(String.to_integer(&1)))
@@ -58,16 +56,16 @@ defmodule LibTmux.NativeOwnershipTest do
         case unquote(mode) do
           "owner" ->
             true = Port.command(vm, "kill\n")
-            assert_receive {^vm, {:data, {:eol, "owner-down"}}}, wait
+            assert_receive {^vm, {:data, {:eol, "owner-down"}}}, retirement_wait
             assert Port.info(vm), "the VM died during the owner-only test"
 
           "vm" ->
             {_, 0} = System.cmd("kill", ["-KILL", Integer.to_string(vm_pid)])
-            assert_receive {^vm, {:exit_status, status}}, wait
+            assert_receive {^vm, {:exit_status, status}}, retirement_wait
             assert status == 137
         end
 
-        assert Processes.await_exit(processes, wait) == :ok,
+        assert Processes.await_exit(processes, retirement_wait) == :ok,
                "owned processes survived owner or VM death"
 
         assert Processes.alive?(unrelated_identity), "an unrelated process was killed"
