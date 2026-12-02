@@ -4,6 +4,18 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Share a physical window at an exact session index with
+  `LibTmux.Window.link/4` and remove an exact link with
+  `LibTmux.WindowLink.unlink/3`. A link can also move an exact membership. (#146)
+
+### Fixed
+
+- Check the daemon incarnation for targeted one-shot actions and snapshots
+  without running `after-display-message`. Native listing and mutation
+  commands keep their configured hooks. (#146)
+
 ### Development
 
 - Select the test and packed-example tmux executable through
