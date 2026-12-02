@@ -33,9 +33,11 @@ to let clients apply returned plans. Supply IDs from the catalogue and
 copy the complete references returned by observations, including the
 opaque `token`.
 
-`capture_pane` verifies the pane and daemon on the tmux client
-that supplies the screen. It uses the native `if-shell`, `list-commands`
-and `capture-pane` commands and requires hooks that preserve framing.
+Both `capture_pane` and pane streams verify the pane and daemon on the tmux
+client that supplies the screen. They require the native `if-shell`,
+`list-commands` and `capture-pane` commands and hooks that preserve their
+reply framing. Set `allow_pane_streams` to `true` to allow retained observations.
+`list_servers` shows the configured permission.
 
 Replace the policy file atomically to update authority. Each tool
 admission uses the current policy. Admitted work can finish under its
@@ -87,10 +89,10 @@ writes startup and transport diagnostics to stderr.
   STDIO connection for 60 seconds after issuance. Observe the target
   again after expiry, a server or connection restart, or a change to
   the server's executable or socket.
-- Up to 16 cursor, plan and operation entries are retained in the
+- Up to 16 cursor, plan, operation and stream entries are retained in the
   connection. Each entry is limited to 64 KiB of encoded term data.
   Tokens expire after 60 seconds, measured from the last page issued,
-  plan creation or operation completion. A restart
+  plan creation, operation completion or stream opening. A restart
   clears them. An operation whose journal exceeds the retention limit
   keeps its outcome and reports `journal_error`.
 - Read operations have a five-second core budget. Workspace planning
@@ -106,6 +108,38 @@ pending response and leaves admitted work running. EOF finishes the
 bounded work and retires the transport. The configured tmux servers
 remain owned by their host. This STDIO contract sends complete tool
 responses.
+
+## Follow a pane's screen
+
+Call `pane_stream_open` with `server_id` and a returned `pane_ref` to
+sample the screen. Keep the returned `stream_id` and `sequence`. Each
+`pane_stream_read` takes the same server and stream IDs plus
+`after_sequence`, the last sequence the caller has consumed. The stream
+samples the screen through one tmux client and checks the daemon and pane
+identity from that client before exposing the bytes.
+
+- A changed screen advances the sequence. A read with the current
+  sequence and an unchanged screen returns `sample: null`. A sample
+  holds up to 8 KiB with `utf8` or `base64` encoding.
+- If an older cursor has skipped observed sequences, `gap` gives their
+  inclusive `first` and `last` numbers. The response still carries the
+  latest complete sample. A future sequence returns
+  `stream_cursor_invalid`.
+- The adapter observes screens only at open and on admitted reads.
+  Transient changes between captures can be missed. A gap counts only
+  samples the adapter actually observed.
+- One read per stream can run at a time and uses one of the four worker
+  slots. Cancellation drops a pending response. A completed observation
+  remains available to the same cursor. Bytes already sent can still arrive.
+- `pane_stream_close` discards the record. Its `read_in_flight` flag reports
+  whether an already admitted read still owns a worker. Such a read
+  finishes within its budget and cannot publish another sample for the
+  closed stream. EOF clears the records and drains admitted native work.
+- A stream stays bound to its approved server and pane for 60 seconds
+  from opening. Reads do not extend that lifetime. A disappeared or
+  replaced source, failed capture or worker deadline ends the stream with
+  `stream_lost` and a cause. An expired, closed or pre-restart token returns
+  `stream_unavailable`. Start again from a fresh pane reference.
 
 ## Checks
 

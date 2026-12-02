@@ -3,7 +3,7 @@ defmodule LibTmuxMcp.Tools do
 
   alias LibTmux.{Error, Pane, Ref, Server, Snapshot}
   alias LibTmux.Action.CompletionError
-  alias LibTmuxMcp.{Config, Message, Reference}
+  alias LibTmuxMcp.{Config, Message, PaneStream, Reference}
   alias LibTmuxWorkspace, as: Workspace
   alias LibTmuxWorkspace.Plan
 
@@ -14,6 +14,7 @@ defmodule LibTmuxMcp.Tools do
   def catalogue do
     id = %{type: "string"}
     server = %{server_id: id}
+    stream = Map.put(server, :stream_id, %{type: "string", minLength: 32, maxLength: 32})
 
     reference = %{
       type: "object",
@@ -41,6 +42,17 @@ defmodule LibTmuxMcp.Tools do
         Map.put(server, :cursor, id),
         true
       ),
+      tool(
+        "pane_stream_open",
+        "Sample the current screen and open a 60-second stream for a returned pane reference.",
+        Map.put(server, :pane_ref, reference)
+      ),
+      tool(
+        "pane_stream_read",
+        "Sample the current screen after a stream sequence. Changes between reads can be missed.",
+        Map.put(stream, :after_sequence, %{type: "integer", minimum: 0})
+      ),
+      tool("pane_stream_close", "Discard a retained pane stream.", stream),
       tool(
         "workspace_plan",
         "Plan a host-approved workspace on its assigned server.",
@@ -70,6 +82,7 @@ defmodule LibTmuxMcp.Tools do
         %{
           id: id,
           allow_workspace_apply: Config.may_apply?(spec),
+          allow_pane_streams: Config.may_stream?(spec),
           workspaces: workspaces
         }
       end
@@ -124,6 +137,48 @@ defmodule LibTmuxMcp.Tools do
   end
 
   def prepare(
+        "pane_stream_open",
+        %{"server_id" => id, "pane_ref" => reference} = args,
+        config,
+        key
+      )
+      when map_size(args) == 2 do
+    with {:ok, server, binding} <- stream_server(config, id),
+         {:ok, ref} <- Reference.verify(key, {id, binding}, :pane, reference) do
+      {:stream_open,
+       fn ->
+         with {:ok, screen} <- capture(server, ref) do
+           {:retain_stream, PaneStream.new(id, binding, ref, screen)}
+         end
+       end}
+    end
+  end
+
+  def prepare(
+        "pane_stream_read",
+        %{"server_id" => id, "stream_id" => token, "after_sequence" => after_sequence} = args,
+        config,
+        _key
+      )
+      when map_size(args) == 3 and byte_size(token) == 32 and is_integer(after_sequence) and
+             after_sequence >= 0 do
+    with {:ok, server, binding} <- stream_server(config, id) do
+      {:stream_read, id, binding, server, token, after_sequence}
+    end
+  end
+
+  def prepare(
+        "pane_stream_close",
+        %{"server_id" => id, "stream_id" => token} = args,
+        config,
+        _key
+      )
+      when map_size(args) == 2 and byte_size(token) == 32 do
+    with {:ok, _server, binding} <- stream_server(config, id),
+         do: {:stream_close, id, binding, token}
+  end
+
+  def prepare(
         "workspace_plan",
         %{"server_id" => id, "workspace_id" => workspace} = args,
         config,
@@ -173,7 +228,7 @@ defmodule LibTmuxMcp.Tools do
 
   def prepare(_, _, _, _), do: {:error, :invalid_tool_or_arguments}
 
-  defp capture(server, ref) do
+  def capture(server, ref) do
     with {:ok, %{value: screen}} <-
            Pane.capture(server, ref, verify: :same_client, timeout: 5000, max_bytes: 8192),
          do: {:ok, screen}
@@ -236,6 +291,14 @@ defmodule LibTmuxMcp.Tools do
   end
 
   defp server_binding(spec), do: {spec["executable"], spec["socket"]}
+
+  defp stream_server(config, id) do
+    with {:ok, server, spec} <- Config.server(config, id) do
+      if Config.may_stream?(spec),
+        do: {:ok, server, server_binding(spec)},
+        else: {:error, :stream_not_allowed}
+    end
+  end
 
   defp session(value) do
     %{name: display(value.name), ref: reference(value)}

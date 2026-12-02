@@ -1,7 +1,7 @@
 defmodule LibTmuxMcp.Session do
   @moduledoc false
 
-  alias LibTmuxMcp.{Config, Message, Reference, Stdio, Tools}
+  alias LibTmuxMcp.{Config, Message, PaneStream, Reference, Stdio, Tools}
 
   @max_work 4
   @max_queue 8
@@ -230,6 +230,40 @@ defmodule LibTmuxMcp.Session do
     end
   end
 
+  defp admit(state, id, {:stream_open, work}) do
+    cond do
+      map_size(state.jobs) >= @max_work ->
+        tool_reply(state, id, {:error, :busy})
+
+      map_size(state.retained) >= @max_retained ->
+        tool_reply(state, id, {:error, :retention_limit})
+
+      true ->
+        start_job(state, id, nil, work)
+    end
+  end
+
+  defp admit(state, id, {:stream_read, server, binding, descriptor, token, after_sequence}) do
+    case Map.get(state.retained, token) do
+      %{kind: :stream, server_id: ^server, binding: ^binding} = stream ->
+        read_stream(state, id, stream, token, after_sequence, descriptor)
+
+      _ ->
+        tool_reply(state, id, {:error, :stream_unavailable})
+    end
+  end
+
+  defp admit(state, id, {:stream_close, server, binding, token}) do
+    case Map.get(state.retained, token) do
+      %{kind: :stream, server_id: ^server, binding: ^binding} ->
+        state = %{state | retained: Map.delete(state.retained, token)}
+        tool_reply(state, id, {:ok, %{state: :closed, read_in_flight: reading?(state, token)}})
+
+      _ ->
+        tool_reply(state, id, {:error, :stream_unavailable})
+    end
+  end
+
   defp admit(state, id, {:operation, server, binding, operation}) do
     case Map.get(state.retained, operation) do
       %{kind: :operation, server_id: ^server, binding: ^binding, result: nil} ->
@@ -253,6 +287,30 @@ defmodule LibTmuxMcp.Session do
     else
       apply_plan(state, id, {server, binding}, plan_id, descriptor, digest)
     end
+  end
+
+  defp read_stream(state, id, stream, token, after_sequence, descriptor) do
+    cond do
+      after_sequence > stream.sequence ->
+        tool_reply(state, id, {:error, :stream_cursor_invalid})
+
+      stream.failure != nil ->
+        tool_reply(state, id, PaneStream.reply(stream, token, after_sequence))
+
+      map_size(state.jobs) >= @max_work or reading?(state, token) ->
+        tool_reply(state, id, {:error, :busy})
+
+      true ->
+        ref = stream.ref
+
+        start_job(state, id, {:stream_read, token, after_sequence}, fn ->
+          Tools.capture(descriptor, ref)
+        end)
+    end
+  end
+
+  defp reading?(state, token) do
+    Enum.any?(state.jobs, fn {_, job} -> match?({:stream_read, ^token, _}, job.purpose) end)
   end
 
   defp apply_plan(state, id, {server, binding}, plan_id, descriptor, digest) do
@@ -338,6 +396,26 @@ defmodule LibTmuxMcp.Session do
 
   defp complete(%{closing: closing} = state, _job, _result) when not is_nil(closing), do: state
 
+  defp complete(state, %{purpose: {:stream_read, token, after_sequence}} = job, result) do
+    {state, reply} =
+      case Map.get(state.retained, token) do
+        %{kind: :stream} = stream ->
+          entry = PaneStream.record(stream, result)
+
+          entry =
+            if fits_retained?(token, entry),
+              do: entry,
+              else: PaneStream.record(stream, {:error, :retention_limit})
+
+          {put_retained(state, token, entry), PaneStream.reply(entry, token, after_sequence)}
+
+        _ ->
+          {state, {:error, :stream_unavailable}}
+      end
+
+    if job.cancelled, do: state, else: tool_reply(state, job.request_id, reply)
+  end
+
   defp complete(state, %{cancelled: true}, _), do: state
   defp complete(state, %{request_id: nil}, _), do: state
 
@@ -351,6 +429,12 @@ defmodule LibTmuxMcp.Session do
       plan_id: token,
       actions: description
     })
+  end
+
+  defp complete(state, %{request_id: id}, {:retain_stream, stream}) do
+    token = token()
+    {:ok, reply} = PaneStream.reply(stream, token, 0)
+    retain(state, id, token, stream, reply)
   end
 
   defp complete(state, %{request_id: id}, result), do: tool_reply(state, id, result)
@@ -453,7 +537,8 @@ defmodule LibTmuxMcp.Session do
       Process.demonitor(authorization.monitor, [:flush])
     end
 
-    %{state | closing: result, authorization: nil, replies: :queue.new()}
+    retained = Map.reject(state.retained, fn {_, entry} -> entry.kind == :stream end)
+    %{state | closing: result, authorization: nil, retained: retained, replies: :queue.new()}
   end
 
   defp close(state, _result), do: state

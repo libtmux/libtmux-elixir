@@ -18,7 +18,7 @@ defmodule LibTmuxMcp.StdioTest do
       assert %{"result" => %{"tools" => tools}} =
                request(client, "tools/list", %{"_meta" => %{}})
 
-      assert length(tools) == 8
+      assert length(tools) == 11
 
       assert %{"error" => %{"code" => -32602}} =
                request(client, "tools/list", %{"cursor" => "unissued"})
@@ -105,7 +105,10 @@ defmodule LibTmuxMcp.StdioTest do
   end
 
   test "bounded observation pages are bound to one authorized server", %{tmp_dir: tmp} do
-    service(tmp, fn server, client, _path, _config ->
+    service(tmp, fn server, client, path, config ->
+      publish_config(path, put_in(config, ["servers", "sample", "allow_pane_streams"], true))
+      pane = exact_pane(client)
+
       for index <- 1..16 do
         Server.new_session!(server, "later-#{index}", command: {:argv, ["/bin/cat"]})
       end
@@ -117,16 +120,180 @@ defmodule LibTmuxMcp.StdioTest do
       assert %{"error" => "cursor_unavailable"} = tool(client, "next_page", args)
 
       [cursor | _] =
-        for _ <- 1..16 do
+        for _ <- 1..15 do
           assert %{"next_cursor" => fresh} = sessions(client)
           assert is_binary(fresh)
           fresh
         end
 
+      open = %{"server_id" => "sample", "pane_ref" => pane}
+      assert %{"stream_id" => stream} = tool(client, "pane_stream_open", open)
+      assert %{"error" => "retention_limit"} = tool(client, "pane_stream_open", open)
       assert %{"error" => "retention_limit"} = sessions(client)
       assert %{"items" => [_]} = tool(client, "next_page", %{args | "cursor" => cursor})
       assert %{"next_cursor" => fresh} = sessions(client)
       assert is_binary(fresh)
+
+      assert %{"state" => "closed"} =
+               tool(client, "pane_stream_close", %{"server_id" => "sample", "stream_id" => stream})
+
+      assert %{"stream_id" => another} = tool(client, "pane_stream_open", open)
+      refute another == stream
+    end)
+  end
+
+  test "a cancelled stream read records its observed sample and close fences a late read", %{
+    tmp_dir: tmp
+  } do
+    service(tmp, fn server, client, path, config ->
+      publish_config(path, put_in(config, ["servers", "sample", "allow_pane_streams"], true))
+      pane = exact_pane(client)
+      read = open_stream(client, pane)
+
+      put_text(server, pane, "CANCELLED_SAMPLE")
+      expect_screen(server, pane, "CANCELLED_SAMPLE")
+      gated_read(server, client, read, 71, "mcp-cancelled")
+
+      assert %{"error" => "busy"} = tool(client, "pane_stream_read", read)
+      notify(client, "notifications/cancelled", %{"requestId" => 71})
+      assert %{"result" => %{}} = request(client, "ping", %{})
+
+      release_capture_hook(server)
+      put_text(server, pane, "AFTER_CANCEL")
+      expect_screen(server, pane, "AFTER_CANCEL")
+      release_read(server, "mcp-cancelled")
+
+      assert %{
+               "sequence" => 3,
+               "sample" => %{"screen" => screen},
+               "gap" => %{"first" => 2, "last" => 2}
+             } = wait_sample(client, read, 3)
+
+      assert screen =~ "AFTER_CANCEL"
+
+      current = %{read | "after_sequence" => 3}
+      gated_read(server, client, current, 72, "mcp-closed")
+
+      assert %{"state" => "closed", "read_in_flight" => true} =
+               tool(client, "pane_stream_close", Map.delete(read, "after_sequence"))
+
+      release_capture_hook(server)
+      release_read(server, "mcp-closed")
+      assert %{"error" => "stream_unavailable"} = read_tool(client, 72)
+      assert %{"error" => "stream_unavailable"} = tool(client, "pane_stream_read", current)
+      assert %{"stream_id" => _} = open_stream(client, pane)
+    end)
+  end
+
+  test "a stream checks current authority, server binding and daemon incarnation", %{tmp_dir: tmp} do
+    service(tmp, fn server, client, path, config ->
+      socket = Path.join(tmp, "stream.sock")
+      File.ln_s!(server.socket, socket)
+
+      spec =
+        config["servers"]["sample"]
+        |> Map.merge(%{"socket" => socket, "allow_pane_streams" => true})
+
+      approved = put_in(config, ["servers"], %{"sample" => spec, "other" => spec})
+      publish_config(path, approved)
+
+      pane = exact_pane(client)
+      read = open_stream(client, pane)
+
+      assert %{"error" => "stream_unavailable"} =
+               tool(client, "pane_stream_read", %{read | "server_id" => "other"})
+
+      publish_config(path, put_in(approved, ["servers", "sample", "allow_pane_streams"], false))
+      assert %{"error" => "stream_not_allowed"} = tool(client, "pane_stream_read", read)
+
+      Server.with_owned([executable: server.executable], fn replacement ->
+        Server.new_session!(replacement, "replacement", command: {:argv, ["/bin/cat"]})
+        rebound = put_in(approved, ["servers", "sample", "socket"], replacement.socket)
+        publish_config(path, rebound)
+        assert %{"error" => "stream_unavailable"} = tool(client, "pane_stream_read", read)
+
+        publish_config(path, approved)
+        File.ln_s!(replacement.socket, socket <> ".next")
+        File.rename!(socket <> ".next", socket)
+
+        assert %{"error" => "stream_lost", "cause" => "stale_target", "sequence" => 1} =
+                 tool(client, "pane_stream_read", read)
+
+        assert %{"error" => "stale_target"} =
+                 tool(client, "pane_stream_open", %{"server_id" => "sample", "pane_ref" => pane})
+
+        with_client(path, fn restarted ->
+          assert %{"error" => "stream_unavailable"} = tool(restarted, "pane_stream_read", read)
+        end)
+      end)
+    end)
+  end
+
+  test "an approved pane stream retains native samples and reports a skipped sequence", %{
+    tmp_dir: tmp
+  } do
+    service(tmp, fn server, client, path, config ->
+      pane = exact_pane(client)
+      target = %{"server_id" => "sample", "pane_ref" => pane}
+
+      assert %{"error" => "stream_not_allowed"} = tool(client, "pane_stream_open", target)
+
+      approved = put_in(config, ["servers", "sample", "allow_pane_streams"], true)
+      publish_config(path, approved)
+
+      assert %{
+               "stream_id" => stream,
+               "sequence" => 1,
+               "sample" => %{"encoding" => "utf8"},
+               "gap" => nil
+             } = tool(client, "pane_stream_open", target)
+
+      read = %{"server_id" => "sample", "stream_id" => stream, "after_sequence" => 1}
+
+      assert %{"sequence" => 1, "sample" => nil, "gap" => nil} =
+               tool(client, "pane_stream_read", read)
+
+      put_text(server, pane, "TRANSIENT_SCREEN")
+      expect_screen(server, pane, "TRANSIENT_SCREEN")
+
+      assert {:ok, _} =
+               Server.run(server, Command.new("send-keys", ["-t", pane["id"], "C-u"]))
+
+      expect_screen(server, pane, "TRANSIENT_SCREEN", false)
+
+      assert %{"sequence" => 1, "sample" => nil, "gap" => nil} =
+               tool(client, "pane_stream_read", read)
+
+      put_text(server, pane, "SAMPLE_ONE")
+
+      assert %{"sequence" => 2, "sample" => %{"screen" => first}, "gap" => nil} =
+               wait_sample(client, read, 2)
+
+      assert first =~ "SAMPLE_ONE"
+
+      put_text(server, pane, "SAMPLE_TWO")
+
+      assert %{"sequence" => 3, "sample" => %{"screen" => latest}, "gap" => nil} =
+               wait_sample(client, %{read | "after_sequence" => 2}, 3)
+
+      assert latest =~ "SAMPLE_TWO"
+
+      assert %{
+               "sequence" => 3,
+               "sample" => %{"screen" => ^latest},
+               "gap" => %{"first" => 2, "last" => 2}
+             } =
+               tool(client, "pane_stream_read", read)
+
+      assert %{"error" => "stream_cursor_invalid"} =
+               tool(client, "pane_stream_read", %{read | "after_sequence" => 4})
+
+      close = Map.delete(read, "after_sequence")
+
+      assert %{"state" => "closed", "read_in_flight" => false} =
+               tool(client, "pane_stream_close", close)
+
+      assert %{"error" => "stream_unavailable"} = tool(client, "pane_stream_read", read)
     end)
   end
 
@@ -220,6 +387,90 @@ defmodule LibTmuxMcp.StdioTest do
   end
 
   defp sessions(client), do: tool(client, "list_sessions", %{"server_id" => "sample"})
+
+  defp exact_pane(client) do
+    assert %{"items" => [%{"ref" => session} | _]} = sessions(client)
+
+    assert %{"items" => [%{"ref" => pane} | _]} =
+             tool(client, "list_panes", %{"server_id" => "sample", "session_ref" => session})
+
+    pane
+  end
+
+  defp put_text(server, pane, literal) do
+    assert {:ok, _} =
+             Server.run(server, Command.new("send-keys", ["-l", "-t", pane["id"], literal]))
+  end
+
+  defp open_stream(client, pane) do
+    assert %{"stream_id" => stream, "sequence" => 1} =
+             tool(client, "pane_stream_open", %{"server_id" => "sample", "pane_ref" => pane})
+
+    %{"server_id" => "sample", "stream_id" => stream, "after_sequence" => 1}
+  end
+
+  defp expect_screen(server, pane, text, present \\ true) do
+    deadline = System.monotonic_time(:millisecond) + 2000
+    expect_screen(server, pane["id"], text, present, deadline)
+  end
+
+  defp expect_screen(server, pane, text, present, deadline) do
+    assert {:ok, %{stdout: screen}} =
+             Server.run(server, Command.new("capture-pane", ["-p", "-t", pane]))
+
+    unless String.contains?(screen, text) == present do
+      assert System.monotonic_time(:millisecond) < deadline, "pane did not reach expected screen"
+      Process.sleep(10)
+      expect_screen(server, pane, text, present, deadline)
+    end
+  end
+
+  defp gated_read(server, client, read, id, channel) do
+    hook = "wait-for -S #{channel}-seen ; wait-for #{channel}-release"
+
+    assert {:ok, _} =
+             Server.run(server, Command.new("set-hook", ["-g", "after-capture-pane", hook]))
+
+    send_call(client, id, "pane_stream_read", read)
+
+    assert {:ok, _} =
+             Server.run(server, Command.new("wait-for", [channel <> "-seen"]), timeout: 2000)
+  end
+
+  defp release_capture_hook(server) do
+    assert {:ok, _} = Server.run(server, Command.new("set-hook", ["-gu", "after-capture-pane"]))
+  end
+
+  defp release_read(server, channel) do
+    assert {:ok, _} = Server.run(server, Command.new("wait-for", ["-S", channel <> "-release"]))
+  end
+
+  defp wait_sample(client, read, sequence, timeout \\ 2000) do
+    deadline = System.monotonic_time(:millisecond) + timeout
+    read_sample(client, read, sequence, deadline)
+  end
+
+  defp read_sample(client, read, sequence, deadline) do
+    case tool(client, "pane_stream_read", read) do
+      %{"sequence" => ^sequence} = result ->
+        result
+
+      %{"sequence" => earlier} when earlier < sequence ->
+        retry_sample(client, read, sequence, deadline)
+
+      %{"error" => "busy"} ->
+        retry_sample(client, read, sequence, deadline)
+
+      result ->
+        flunk("unexpected sample: #{inspect(result)}")
+    end
+  end
+
+  defp retry_sample(client, read, sequence, deadline) do
+    assert System.monotonic_time(:millisecond) < deadline, "pane sample did not advance"
+    Process.sleep(10)
+    read_sample(client, read, sequence, deadline)
+  end
 
   defp tool(client, name, arguments) do
     id = System.unique_integer([:positive])

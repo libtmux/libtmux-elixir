@@ -61,6 +61,7 @@ defmodule LibTmuxMcp.Config do
   end
 
   def may_apply?(spec), do: spec["allow_workspace_apply"] == true
+  def may_stream?(spec), do: spec["allow_pane_streams"] == true
 
   defp descriptor(%{"executable" => executable, "socket" => socket}) do
     Server.new(executable: executable, socket: socket, env: %{})
@@ -75,10 +76,11 @@ defmodule LibTmuxMcp.Config do
   defp validate_entries(_, _), do: :error
 
   defp server?(%{"executable" => executable, "socket" => socket} = entry) do
-    Map.keys(entry) -- ["executable", "socket", "allow_workspace_apply"] ==
+    Map.keys(entry) -- ["executable", "socket", "allow_workspace_apply", "allow_pane_streams"] ==
       [] and
       absolute?(executable) and absolute?(socket) and
-      is_boolean(Map.get(entry, "allow_workspace_apply", false))
+      is_boolean(Map.get(entry, "allow_workspace_apply", false)) and
+      is_boolean(Map.get(entry, "allow_pane_streams", false))
   end
 
   defp server?(_), do: false
