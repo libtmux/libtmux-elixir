@@ -100,9 +100,9 @@ index or active membership flag.
   bytes, 64 KiB per response and 5000 ms.
 - Stdout and stderr both consume the byte budget, including failed-command
   output. Overload returns an error, not a truncated success.
-- Topology checks and retries also consume work. An overflowing text listing
-  can fall back to individual reads, as [capture rows](encoding.md#capture-rows)
-  describes, and that work stays charged to the original budgets.
+- Topology checks and retries also consume work. An overflowing pane listing
+  can fall back to smaller listings or individual reads. That work stays
+  charged to the original budgets. See [capture rows](encoding.md#capture-rows).
 - One-shot retirement has a separate allowance; see [ownership](ownership.md).
 
 Encoding:
@@ -133,33 +133,33 @@ same graph:
 
 ```elixir
 {:ok, narrow, narrow_report} =
-  Server.snapshot_with_diagnostics(server, max_response_bytes: 1600)
+  Server.snapshot_with_diagnostics(server, max_response_bytes: 2500)
 
 {:ok, wide, wide_report} =
-  Server.snapshot_with_diagnostics(server, max_response_bytes: 4096)
+  Server.snapshot_with_diagnostics(server, max_response_bytes: 8192)
 
 ```
 
 <!-- /example -->
 
-The runnable example creates a private server with two long-titled panes and
-checks that both captures return the same titles.
+The runnable example creates a private server with four panes and checks
+that both captures return the same long titles.
 
 ```console
 $ mix run examples/capture_diagnostics.exs
 ```
 
-One run on tmux 3.4 reported:
-
-| Capture | Commands | Retained bytes | Pane fallback reads |
+| Capture | Commands | Pane batch reads | Individual reads |
 | --- | ---: | ---: | ---: |
-| 1600 bytes per response | 15 | 3948 | 2 |
-| 4096 bytes per response | 13 | 2360 | 0 |
-| Stopped at the overflowing listing | 7 | 1707 | 0 |
+| 2500 bytes per response | 15 | 2 | 0 |
+| 8192 bytes per response | 13 | 0 | 0 |
 
-The narrow listing overflowed even though each pane row fit. Its fallback
-record shows `:pane` and the fields `:current_command`, `:current_path` and
-`:title`. The byte count includes the retained prefix of that response.
-The last call uses a command limit to stop before any individual read and
-returns a capture error alongside the report. Log the report alone to leave
-out captured output that may be present in the error.
+At 2500 bytes the full pane listing overflows. The fallback record names
+`:pane` and counts two batch reads, one per ID range. The byte count
+includes the retained prefix of the overflowing response. The last call
+sets a command limit to stop before either batch and returns a capture
+error with the report.
+
+Use `max_response_bytes` to fit a known large row or listing. `max_bytes`
+and `timeout` still bound the entire capture, including every fallback. Log
+the report alone to leave out captured output that may be present in the error.

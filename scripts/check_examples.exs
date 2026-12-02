@@ -445,13 +445,20 @@ defmodule LibTmux.ExampleCheck do
          "narrow" => %{
            "commands" => 15,
            "fallbacks" => [
-             %{"entity" => "pane", "bulk_command" => cutoff, "individual_commands" => 2}
+             %{
+               "entity" => "pane",
+               "bulk_command" => cutoff,
+               "batch_commands" => 2,
+               "individual_commands" => 0
+             }
            ]
          },
          "wide" => %{"commands" => 13, "fallbacks" => []},
          "stopped" => %{
            "commands" => cutoff,
-           "fallbacks" => [%{"entity" => "pane", "individual_commands" => 0}]
+           "fallbacks" => [
+             %{"entity" => "pane", "batch_commands" => 0, "individual_commands" => 0}
+           ]
          }
        }),
        do: :ok

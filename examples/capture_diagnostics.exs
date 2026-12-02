@@ -4,7 +4,11 @@ tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 
 Server.with_owned([executable: tmux], fn server ->
   {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
-  {:ok, _} = Server.run(server, Command.new("split-window", ["-d", "/bin/cat"]))
+
+  for _ <- 1..3 do
+    split = Command.new("split-window", ["-d", "/bin/cat"])
+    {:ok, _} = Server.run(server, split)
+  end
 
   title = String.duplicate("demo", 250)
   panes = Server.snapshot!(server).panes
@@ -16,15 +20,15 @@ Server.with_owned([executable: tmux], fn server ->
 
   # docs:begin ceilings
   {:ok, narrow, narrow_report} =
-    Server.snapshot_with_diagnostics(server, max_response_bytes: 1600)
+    Server.snapshot_with_diagnostics(server, max_response_bytes: 2500)
 
   {:ok, wide, wide_report} =
-    Server.snapshot_with_diagnostics(server, max_response_bytes: 4096)
+    Server.snapshot_with_diagnostics(server, max_response_bytes: 8192)
 
   # docs:end ceilings
 
   assert_titles = fn snapshot ->
-    true = map_size(snapshot.panes) == 2
+    true = map_size(snapshot.panes) == 4
     true = Enum.all?(snapshot.panes, fn {_id, pane} -> pane.title == title end)
   end
 
@@ -35,7 +39,7 @@ Server.with_owned([executable: tmux], fn server ->
 
   {:error, %Error{kind: :resource_limit}, stopped_report} =
     Server.snapshot_with_diagnostics(server,
-      max_response_bytes: 1600,
+      max_response_bytes: 2500,
       max_commands: cutoff
     )
 

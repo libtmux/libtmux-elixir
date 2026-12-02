@@ -309,36 +309,38 @@ defmodule LibTmux.CaptureTest do
       assert map_size(large.panes) == 200
       assert Enum.all?(0..5, &(large.panes["%#{&1}"].title == title))
 
-      for cap <- [65_536, 131_072] do
-        assert {:ok, large, report} =
-                 Server.snapshot_with_diagnostics(descriptor,
-                   timeout: 60_000,
-                   max_response_bytes: cap
-                 )
+      assert {:ok, narrow, narrow_report} = Server.snapshot_with_diagnostics(descriptor)
 
-        assert Map.new(large.panes, fn {id, pane} -> {id, pane.title} end) == expected_titles
+      assert {:ok, wide, %{commands: 13, fallbacks: []}} =
+               Server.snapshot_with_diagnostics(descriptor, max_response_bytes: 131_072)
 
-        if cap == 65_536 do
-          assert %{
-                   commands: 213,
-                   fallbacks: [
-                     %{
-                       attempt: 1,
-                       entity: :pane,
-                       fields: [:current_command, :current_path, :title],
-                       response_limit: 65_536,
-                       bulk_bytes: 65_536,
-                       individual_commands: 200
-                     }
-                   ]
-                 } = report
-        else
-          assert %{commands: 13, fallbacks: []} = report
-        end
-      end
+      assert Map.new(narrow.panes, fn {id, pane} -> {id, pane.title} end) == expected_titles
+      timestamps = [:id, :captured_from, :captured_until]
+      assert Map.drop(narrow, timestamps) == Map.drop(wide, timestamps)
 
-      assert {:error, %Error{kind: :resource_limit, details: %{reason: :commands}}} =
-               Server.snapshot(descriptor, max_commands: 13)
+      assert %{
+               commands: 15,
+               fallbacks: [
+                 %{
+                   attempt: 1,
+                   entity: :pane,
+                   fields: [:current_command, :current_path, :title],
+                   response_limit: 65_536,
+                   bulk_command: cutoff,
+                   bulk_bytes: 65_536,
+                   batch_commands: 2,
+                   individual_commands: 0
+                 }
+               ]
+             } = narrow_report
+
+      assert {:error, %Error{kind: :resource_limit, details: %{reason: :commands}}, stopped} =
+               Server.snapshot_with_diagnostics(descriptor, max_commands: cutoff)
+
+      assert %{
+               commands: ^cutoff,
+               fallbacks: [%{batch_commands: 0, batch_bytes: 0, individual_commands: 0}]
+             } = stopped
 
       assert {:error, %Error{kind: :resource_limit}} =
                Server.snapshot(descriptor, max_bytes: 90_000)
@@ -350,6 +352,49 @@ defmodule LibTmux.CaptureTest do
 
       :ok = OwnedTmux.await_exit(watch)
       refute File.exists?(info.socket)
+      refute File.exists?(Path.dirname(info.socket))
+    end
+  end
+
+  test "oversized linked pane batches split and preserve each title" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+
+    for _ <- 1..5 do
+      assert {_, 0} =
+               OwnedTmux.command(fixture, ["split-window", "-d", "-l", "2", "/bin/cat", "--"])
+    end
+
+    assert {_, 0} = OwnedTmux.command(fixture, ["link-window", "-s", "@0", "-t", "$0:5"])
+    title_suffix = String.duplicate("long", 190) <> ~S( λ #{pid} "$HOME" \ )
+
+    for index <- 0..5 do
+      id = "%#{index}"
+      title = Format.literal("pane #{id} " <> title_suffix)
+      assert {_, 0} = OwnedTmux.command(fixture, ["select-pane", "-t", id, "-T", title])
+    end
+
+    assert {pid_text, 0} = OwnedTmux.command(fixture, ["list-panes", "-a", "-F", ~S"#{pane_pid}"])
+    pids = pid_text |> String.split() |> Enum.map(&String.to_integer/1) |> Enum.uniq()
+
+    try do
+      server = server(info)
+      assert {:ok, wide} = Server.snapshot(server)
+
+      assert {:ok, snapshot, report} =
+               Server.snapshot_with_diagnostics(server, max_response_bytes: 3072)
+
+      assert %{fallbacks: [%{entity: :pane, batch_commands: 4, individual_commands: reads}]} =
+               report
+
+      assert reads >= 2
+      assert report.commands == 13 + 4 + reads
+      assert map_size(snapshot.window_links) == 2
+      assert snapshot.panes == wide.panes
+    after
+      watch = OwnedTmux.watch_processes([info.server_pid, info.helper_pid | pids])
+      assert {:ok, %{server_exited: true, pane_exited: true}} = OwnedTmux.close(fixture)
+      assert :ok = OwnedTmux.await_exit(watch)
       refute File.exists?(Path.dirname(info.socket))
     end
   end

@@ -622,8 +622,9 @@ defmodule LibTmux.Server do
   another call is made.
 
   Each fallback names the entity and text fields of the oversized listing,
-  its effective response ceiling, and the individual reads attempted after
-  the listing retired. There are at most three records per capture attempt.
+  its effective response ceiling, and the batch and individual reads
+  attempted after the listing retired. These counts include failed reads.
+  There are at most three records per capture attempt.
   The diagnostics contain counts and field names. Capture errors keep their
   original details, which may include captured output.
 

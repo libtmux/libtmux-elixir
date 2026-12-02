@@ -11,11 +11,14 @@ defmodule LibTmux.Capture do
   64 KiB per response and 5000 ms. Exhausted capture-wide budgets return an
   error, never a partial success. Both topology scans count contextual linked rows.
   With no sessions, a second empty session listing and the same server
-  identity establish an empty graph. Populated captures use one encoded
-  text listing per entity kind and take 13 commands when they fit. After a listing
-  exceeds the response ceiling and its client retires, capture reads that
-  kind's physical entities individually. The failed listing still consumes
-  commands, bytes and time. Duplicate linked text rows consume bytes.
+  identity establish an empty graph.
+
+  Populated captures use one encoded listing per entity kind. One successful
+  attempt uses 13 commands when the three free-form listings fit. After a listing
+  exceeds the response ceiling and its client retires, capture splits pane
+  listings into smaller ID ranges and can read a pane individually. Session
+  and window listings fall back to individual reads. Every response consumes
+  the original budgets, including duplicate linked rows and failed listings.
   Capture adds no control attachment. Hooks configured on list commands can
   still have effects; retries do not replay application mutations.
   """
@@ -38,7 +41,7 @@ defmodule LibTmux.Capture do
           | {:attempts, 1..3}
           | {:max_entities | :max_commands | :max_bytes | :max_response_bytes, pos_integer()}
 
-  @typedoc "A retired oversized text listing and the work spent on its individual reads."
+  @typedoc "A retired oversized text listing and the batch and individual reads it triggered."
   @type fallback :: %{
           attempt: 1..3,
           entity: :session | :window | :pane,
@@ -47,6 +50,8 @@ defmodule LibTmux.Capture do
           response_limit: pos_integer(),
           bulk_command: pos_integer(),
           bulk_bytes: non_neg_integer(),
+          batch_commands: non_neg_integer(),
+          batch_bytes: non_neg_integer(),
           individual_commands: non_neg_integer(),
           individual_bytes: non_neg_integer()
         }
@@ -314,18 +319,13 @@ defmodule LibTmux.Capture do
   defp text_fields(rows, state, attempt) do
     Enum.reduce(@strings, {rows, state}, fn {entity, fields}, {rows, state} ->
       {by_id, state} =
-        try do
-          bulk_text_fields(entity, fields, state)
-        catch
-          {:capture_error,
-           %Error{
-             kind: :resource_limit,
-             phase: :capture,
-             details: %{reason: reason, cleanup: :retired}
-           }, failed_state}
-          when reason in [:stdout_bytes, :total_bytes] ->
+        case list_text_fields(entity, fields, [], state, :other) do
+          {:ok, by_id, state} ->
+            {by_id, state}
+
+          {:overflow, reason, failed_state} ->
             state = record_fallback(state, failed_state, attempt, entity, fields, reason)
-            individual_text_fields(rows[entity], entity, fields, state)
+            fallback_text_fields(rows[entity], entity, fields, state)
         end
 
       unless MapSet.new(Map.keys(by_id)) == MapSet.new(rows[entity], & &1.id),
@@ -354,6 +354,8 @@ defmodule LibTmux.Capture do
       response_limit: response_limit(state),
       bulk_command: failed_state.commands,
       bulk_bytes: failed_state.bytes - state.bytes,
+      batch_commands: 0,
+      batch_bytes: 0,
       individual_commands: 0,
       individual_bytes: 0
     }
@@ -361,7 +363,7 @@ defmodule LibTmux.Capture do
     %{failed_state | fallbacks: [fallback | state.fallbacks]}
   end
 
-  defp bulk_text_fields(entity, fields, state) do
+  defp list_text_fields(entity, fields, selection, state, source) do
     {command, arguments} =
       case entity do
         :session -> {"list-sessions", []}
@@ -370,7 +372,7 @@ defmodule LibTmux.Capture do
       end
 
     expression = Row.format(Enum.map([:id | fields], &Schema.field(entity, &1).format))
-    {output, state} = read(state, command, arguments ++ ["-F", expression])
+    {output, state} = read(state, command, arguments ++ selection ++ ["-F", expression], source)
     unless output == "" or :binary.last(output) == 10, do: stop(state, :codec_error)
 
     lines =
@@ -386,20 +388,64 @@ defmodule LibTmux.Capture do
         Map.put(found, id, values)
       end)
 
-    {by_id, state}
+    {:ok, by_id, state}
+  catch
+    {:capture_error,
+     %Error{
+       kind: :resource_limit,
+       phase: :capture,
+       details: %{reason: reason, cleanup: :retired}
+     }, state}
+    when reason in [:stdout_bytes, :total_bytes] ->
+      {:overflow, reason, state}
   end
 
-  defp individual_text_fields(rows, entity, fields, state) do
+  defp fallback_text_fields(rows, entity, fields, state) do
+    ids = rows |> Enum.map(& &1.id) |> Enum.uniq()
+
+    case entity do
+      :pane -> split_pane_text_fields(Enum.sort(ids), fields, state)
+      _ -> individual_text_fields(ids, entity, fields, state)
+    end
+  end
+
+  defp split_pane_text_fields(ids, fields, state) when length(ids) <= 2,
+    do: individual_text_fields(ids, :pane, fields, state)
+
+  defp split_pane_text_fields(ids, fields, state) do
+    {left, right} = Enum.split(ids, div(length(ids), 2))
+    {left_values, state} = pane_text_batch(left, fields, state)
+    {right_values, state} = pane_text_batch(right, fields, state)
+    {Map.merge(left_values, right_values), state}
+  end
+
+  defp pane_text_batch([id], fields, state),
+    do: individual_text_fields([id], :pane, fields, state)
+
+  defp pane_text_batch([first | _] = ids, fields, state) do
+    # tmux compares these ASCII IDs as strings, matching the order of the split.
+    last = List.last(ids)
+    filter = ~S"#{&&:#{>=:#{pane_id}," <> first <> ~S"},#{<=:#{pane_id}," <> last <> "}}"
+
+    case list_text_fields(:pane, fields, ["-f", filter], state, :batch) do
+      {:ok, values, state} ->
+        unless MapSet.new(Map.keys(values)) == MapSet.new(ids), do: stop(state, :topology_changed)
+        {values, state}
+
+      {:overflow, _reason, state} ->
+        split_pane_text_fields(ids, fields, state)
+    end
+  end
+
+  defp individual_text_fields(ids, entity, fields, state) do
     expression = Row.format(Enum.map(fields, &Schema.field(entity, &1).format))
 
     {values, state} =
-      rows
-      |> Enum.uniq_by(& &1.id)
-      |> Enum.map_reduce(state, fn row, state ->
+      Enum.map_reduce(ids, state, fn id, state ->
         {output, state} =
-          read(state, "display-message", ["-p", "-t", row.id, expression], :individual)
+          read(state, "display-message", ["-p", "-t", id, expression], :individual)
 
-        {{row.id, decode_text_fields(output, entity, fields, state)}, state}
+        {{id, decode_text_fields(output, entity, fields, state)}, state}
       end)
 
     {Map.new(values), state}
@@ -488,6 +534,16 @@ defmodule LibTmux.Capture do
       {:error, error} ->
         throw({:capture_error, error, state})
     end
+  end
+
+  defp record_read(%{fallbacks: [fallback | earlier]} = state, :batch, bytes) do
+    fallback = %{
+      fallback
+      | batch_commands: fallback.batch_commands + 1,
+        batch_bytes: fallback.batch_bytes + bytes
+    }
+
+    %{state | fallbacks: [fallback | earlier]}
   end
 
   defp record_read(%{fallbacks: [fallback | earlier]} = state, :individual, bytes) do

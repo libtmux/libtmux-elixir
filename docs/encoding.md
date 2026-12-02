@@ -50,24 +50,25 @@ checks the version, field count and schema. Invalid UTF-8 remains an error
 for text fields. Missing identities or conflicting linked rows trigger the
 existing finite reconciliation retry.
 
-The default response ceiling remains 64 KiB, including markers and separators.
-If a combined listing exceeds it and the client has retired, capture reuses
-individual reads for that entity kind. Each individual row contains its text
-fields without the extra ID column. A row that still exceeds the ceiling
-fails; no partial graph is returned. Timeout, decoding, stderr-limit and
-uncertain-cleanup failures do not trigger this fallback.
+The default response ceiling is 64 KiB, including markers and separators.
+After a pane listing exceeds it and its client has retired, capture divides
+the pane IDs into smaller ranges and reads each range with the same row
+format. Each range must return the expected IDs. An oversized range can
+split again, down to an individual pane read. Session and window overflow
+use individual reads directly. An individual response carries the text fields
+only and still has to fit. Timeout, decoding, stderr-limit and unclear cleanup
+failures end the read without triggering this fallback.
 
 A successful attempt uses 13 commands when all three text listings fit.
-Fallback adds one command per physical entity of the overflowing kind.
+Fallback adds commands for each narrower listing and each individual read.
 Every command launches one owned helper and one tmux client. Linked text rows
 can repeat in a listing; identical values are deduplicated after decoding.
 Both topology scans count contextual rows against `max_entities`. Text
 responses are bounded by the command and byte budgets.
 
 All reads, including an overflowing listing, consume the same command, byte
-and deadline budgets. Compared with earlier alpha captures, callers using
-tightly sized budgets may need more allowance for ID framing, duplicated
-linked text or fallback work. The individually accepted row size is unchanged.
+and deadline budgets. Tightly sized budgets may run out during narrower
+listings, especially if linked text repeats or many rows are large.
 Reuse a snapshot for several local queries and capture again when fresh state
 is needed. This encoding does not qualify arbitrary pane output or hook output
 for a shared control lane.
