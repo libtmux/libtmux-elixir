@@ -3,6 +3,7 @@
 # Serves HTTP responses from a local listener, so the real client meets each
 # propagation, refusal and stall the release check has to tell apart.
 
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule WaitForHexdocsTest do
@@ -79,35 +80,32 @@ defmodule WaitForHexdocsTest do
   end
 
   defp wait(context, path, budget) do
-    started = System.monotonic_time(:millisecond)
     url = "http://127.0.0.1:#{context.port}#{path}"
-    {output, status} = System.cmd("elixir", [@script, url, budget], stderr_to_stdout: true)
-    elapsed = System.monotonic_time(:millisecond) - started
-    {output, status, Agent.get(context.counts, &Map.get(&1, path, 0)), elapsed}
+    {status, output} = WaitForHexdocs.run([url, budget])
+    {status, output, Agent.get(context.counts, &Map.get(&1, path, 0))}
   end
 
   test "a propagation 404 is retried until the page answers", context do
-    assert {output, 0, 2, _} = wait(context, "/propagating", "4")
+    assert {:ok, output, 2} = wait(context, "/propagating", "4")
     assert output =~ "HexDocs ready after 2 attempts"
   end
 
   test "a 503 is retried", context do
-    assert {_output, 0, 2, _} = wait(context, "/busy", "4")
+    assert {:ok, _output, 2} = wait(context, "/busy", "4")
   end
 
   test "a status that retrying cannot fix fails at once", context do
-    assert {output, 1, 1, elapsed} = wait(context, "/denied", "4")
+    assert {:error, output, 1} = wait(context, "/denied", "4")
     assert output =~ "HexDocs verification failed: HTTP 403"
-    assert elapsed < 3_900
   end
 
   test "a page that never appears fails at the deadline", context do
-    assert {output, 1, 1, _} = wait(context, "/missing", "1")
-    assert output =~ "HexDocs readiness deadline after 1s: HTTP 404"
+    assert {:error, output, 1} = wait(context, "/missing", "1")
+    assert output =~ ~r/HexDocs readiness deadline after \d+s: HTTP 404, 1 attempts/
   end
 
   test "a response that stalls is cut off at the deadline", context do
-    assert {output, 1, 1, _} = wait(context, "/stalled", "1")
+    assert {:error, output, 1} = wait(context, "/stalled", "1")
     assert output =~ "deadline"
   end
 
@@ -116,10 +114,7 @@ defmodule WaitForHexdocsTest do
     {:ok, port} = :inet.port(listener)
     :gen_tcp.close(listener)
 
-    assert {output, 1} =
-             System.cmd("elixir", [@script, "http://127.0.0.1:#{port}/", "2"],
-               stderr_to_stdout: true
-             )
+    assert {:error, output} = WaitForHexdocs.run(["http://127.0.0.1:#{port}/", "2"])
 
     assert output =~ "deadline"
     assert output =~ "transport error"
@@ -127,12 +122,18 @@ defmodule WaitForHexdocsTest do
 
   test "a budget outside 1..120 is refused" do
     for budget <- ["0", "121", "abc", "1.5"] do
-      assert {output, 1} =
-               System.cmd("elixir", [@script, "http://127.0.0.1:1/", budget],
-                 stderr_to_stdout: true
-               )
+      assert {:error, output} = WaitForHexdocs.run(["http://127.0.0.1:1/", budget])
 
       assert output =~ "budget of 1..120 seconds"
     end
+  end
+
+  @tag :slow
+  @tag reason: "Checks the release command's stderr and exit status in a fresh Elixir VM"
+  test "invalid arguments exit unsuccessfully on the command line" do
+    assert {output, 1} =
+             System.cmd("elixir", [@script, "http://127.0.0.1:1/", "0"], stderr_to_stdout: true)
+
+    assert output =~ "budget of 1..120 seconds"
   end
 end

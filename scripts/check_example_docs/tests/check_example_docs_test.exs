@@ -3,11 +3,14 @@
 # Builds a small repository of examples and guides, then drifts it each way the
 # check must notice.
 
-Code.require_file("../check_example_docs.exs", __DIR__)
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule CheckExampleDocsTest do
   use ExUnit.Case, async: true
+
+  @moduletag :slow
+  @moduletag reason: "Checks the command-line exit status in fresh Elixir VMs"
 
   @script Path.expand("../check_example_docs.exs", __DIR__)
 

@@ -435,7 +435,7 @@ defmodule LibTmux.ExampleCheck do
       program(context, [
         "-pa",
         context.ebin,
-        Path.expand("../test/support/#{script}", __DIR__),
+        Path.expand("../../test/support/#{script}", __DIR__),
         example
       ])
 
@@ -447,7 +447,7 @@ defmodule LibTmux.ExampleCheck do
       program(context, [
         "-pa",
         context.ebin,
-        Path.expand("../test/support/split_argv_lifetime.exs", __DIR__),
+        Path.expand("../../test/support/split_argv_lifetime.exs", __DIR__),
         context.elixir,
         context.ebin,
         context.package

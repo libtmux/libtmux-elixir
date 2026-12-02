@@ -3,7 +3,7 @@
 # Proves the plan picks what each event should run, and that it refuses what it
 # must. Every refusal has a test, so a planner that accepted everything fails.
 
-Code.require_file("../ci_plan.exs", __DIR__)
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule CiPlanTest do

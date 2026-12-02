@@ -5,7 +5,7 @@
 # has no YAML parser. Each rule has a mutation that has to be reported, so a
 # check that stopped looking would fail here.
 
-Code.require_file("../ci_plan.exs", __DIR__)
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule CiWorkflowTest do

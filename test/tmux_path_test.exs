@@ -1,5 +1,5 @@
 Code.ensure_loaded?(LibTmux.ExampleCheck) ||
-  Code.require_file("../scripts/check_examples.exs", __DIR__)
+  Code.require_file("../scripts/check_examples/check.exs", __DIR__)
 
 defmodule LibTmux.TmuxPathTest do
   use ExUnit.Case, async: true

@@ -4,7 +4,7 @@
 # contributor guide state the support table. Each must agree with the manifest,
 # and a document that drifts has to be reported.
 
-Code.require_file("../ci_plan.exs", __DIR__)
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule CiDocsTest do

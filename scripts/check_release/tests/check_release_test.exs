@@ -11,6 +11,9 @@ ExUnit.start()
 defmodule CheckReleaseTest do
   use ExUnit.Case, async: true
 
+  @moduletag :slow
+  @moduletag reason: "Checks release metadata in a fresh process for each temporary source tree"
+
   @root Path.expand("../../..", __DIR__)
   @script Path.expand("../check_release.exs", __DIR__)
   @version ~r/version: "([^"]+)"/
