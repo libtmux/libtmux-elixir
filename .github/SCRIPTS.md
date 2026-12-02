@@ -32,6 +32,11 @@ uses for the library. Do not add shell or Python script files.
   one file with a usage header.
 - Scripts pass the same formatter, linter, type checker and test runner as the
   library, in CI.
+- Run all maintainer script tests from the repository root with
+  `elixir scripts/test.exs`. It discovers `scripts/*/tests/*_test.exs`.
+- Keep entry scripts as launchers. `LibTmux.Script.run!/3` checks each
+  launcher and implementation before dispatch. The aggregate suite
+  checks all launchers with dispatch disabled.
 - Use current language and tool idioms; no shims below the project's floor.
 - Before a new or rewritten script merges, a reviewer who did not write it
   checks it against [WRITING.md](WRITING.md) and

@@ -3,10 +3,13 @@
 # The runtime check names the profiles it accepts, and the custom one asserts
 # nothing.
 
+Code.require_file("../../support/test.exs", __DIR__)
 ExUnit.start()
 
 defmodule CheckRuntimeTest do
   use ExUnit.Case, async: true
+
+  alias LibTmux.ScriptTest
 
   @root Path.expand("../../..", __DIR__)
   @script Path.expand("../check_runtime.exs", __DIR__)
@@ -40,7 +43,51 @@ defmodule CheckRuntimeTest do
   end
 
   test "a missing profile is refused" do
-    assert {_output, status} = check([])
+    assert {output, status} = check([])
     assert status != 0
+    assert output =~ "expected reference, tracking or custom"
+  end
+
+  test "the shared loader and launcher refuse warnings before dispatch" do
+    root = ScriptTest.scratch!()
+    entry = ScriptTest.copy_script!(root, "check_runtime")
+    scripts = Path.join(root, "scripts")
+    runner = Path.join(scripts, "test.exs")
+    File.cp!(ScriptTest.script("test"), runner)
+    suite = Path.join(scripts, "probe/tests/probe_test.exs")
+    File.mkdir_p!(Path.dirname(suite))
+
+    File.write!(suite, """
+    defmodule ScriptRegistrationFixture do
+      use ExUnit.Case
+      test "registers a case", do: assert(true)
+    end
+    """)
+
+    for source <- [Path.join(scripts, "support/script.exs"), entry] do
+      original = File.read!(source)
+
+      File.write!(
+        source,
+        """
+        defmodule RuntimeEntryWarningFixture do
+          defp unused_entry, do: :warning
+        end
+        """,
+        [:append]
+      )
+
+      assert {message, 1} = ScriptTest.run("elixir", [entry, "custom"])
+      assert message =~ "function unused_entry/0 is unused"
+      assert message =~ "script compilation produced warnings"
+      refute message =~ ~s|"profile":"custom"|
+
+      assert {message, 1} = ScriptTest.run("elixir", [runner])
+      assert message =~ "function unused_entry/0 is unused"
+      assert message =~ "script compilation produced warnings"
+      refute message =~ "Result: 1 passed"
+
+      File.write!(source, original)
+    end
   end
 end

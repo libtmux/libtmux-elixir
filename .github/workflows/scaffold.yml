@@ -95,22 +95,8 @@ jobs:
         uses: libtmux/.github/actions/check-example-width@bd3bae79572512da032287202d74c8da03b5967b
       - name: Check executable documentation drift
         run: time elixir scripts/check_example_docs/check_example_docs.exs
-      - name: Test the documentation drift check
-        run: time elixir scripts/check_example_docs/tests/check_example_docs_test.exs
-      - name: Check publication readiness handling
-        run: time elixir scripts/wait_for_hexdocs/tests/wait_for_hexdocs_test.exs
-      - name: Test the CI plan
-        run: time elixir scripts/ci_plan/tests/ci_plan_test.exs
-      - name: Check that the workflows follow the plan
-        run: time elixir scripts/ci_plan/tests/ci_workflow_test.exs
-      - name: Check that the documents agree with the support manifest
-        run: time elixir scripts/ci_plan/tests/ci_docs_test.exs
-      - name: Test the release check
-        run: time elixir scripts/check_release/tests/check_release_test.exs
-      - name: Test the runtime check
-        run: time elixir scripts/check_runtime/tests/check_runtime_test.exs
-      - name: Test the docs preview cleanup
-        run: time elixir scripts/docs_preview_cleanup/tests/docs_preview_cleanup_test.exs
+      - name: Test maintainer scripts
+        run: time elixir scripts/test.exs
       - name: Compile core
         run: time mix compile --warnings-as-errors
       - name: Check generated schema reference
@@ -127,8 +113,6 @@ jobs:
         run: time mix docs --warnings-as-errors
       - name: Check rendered documentation links
         run: time elixir scripts/check_docs_links/check_docs_links.exs
-      - name: Test the documentation link check
-        run: time elixir scripts/check_docs_links/tests/check_docs_links_test.exs
       - name: Build local package
         run: time mix hex.build --output "${RUNNER_TEMP}/libtmux.tar"
       - name: List packaged files
