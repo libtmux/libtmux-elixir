@@ -48,7 +48,7 @@ defmodule LibTmux.Action do
   See `LibTmux.Pane.split/3`, `LibTmux.Pane.send_text/4` and
   `LibTmux.Window.rename/4` for caller examples.
   """
-  alias LibTmux.{Command, Control, Deadline, Error, Format, ProcessIdentity, Ref, Server}
+  alias LibTmux.{Codec, Command, Control, Deadline, Error, Format, ProcessIdentity, Ref, Server}
   alias LibTmux.Control.Request
   alias LibTmux.Server.Probe
   alias LibTmux.Transport.Native
@@ -208,6 +208,21 @@ defmodule LibTmux.Action do
     error in Error -> {:error, error}
   end
 
+  @doc false
+  def split_with_process(%Ref{} = target, options),
+    do: command(:split, target, :with_process, options, target.server_instance, :one_shot)
+
+  @doc false
+  def decode_split_process(output, instance) do
+    with [id, pid] <- :binary.split(output, ":"),
+         {:ok, pane} <- Ref.new(:pane, id, instance),
+         {:ok, pid} <- Codec.decode_field(pid, :integer, min: 1, max: 2_147_483_647) do
+      {:ok, pane, pid}
+    else
+      _ -> invalid_reply()
+    end
+  end
+
   defp options!(options, defaults \\ nil) do
     unless Keyword.keyword?(options), do: invalid!([:options], "expected a keyword list")
 
@@ -337,7 +352,7 @@ defmodule LibTmux.Action do
     )
   end
 
-  defp build(:split, target, _value, options) do
+  defp build(:split, target, evidence, options) do
     axis =
       case options[:axis] do
         :horizontal -> "-h"
@@ -354,9 +369,10 @@ defmodule LibTmux.Action do
       end
 
     argv = pane_command!(options[:command])
+    format = if evidence == :with_process, do: ~S"#{pane_id}:#{pane_pid}", else: ~S"#{pane_id}"
 
     args =
-      ["-t", target_string(target, options[:session]), "-P", "-F", ~S"#{pane_id}", axis] ++
+      ["-t", target_string(target, options[:session]), "-P", "-F", format, axis] ++
         flag(options[:detached], "-d", :detached) ++
         flag(options[:before], "-b", :before) ++ size ++ cwd_args(options[:cwd]) ++ ["--" | argv]
 

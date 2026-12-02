@@ -3,11 +3,10 @@
 This page records the selected implementation boundaries. The implemented core
 includes capture/filtering, bounded one-shot execution, persistent retained
 and managed control, scoped connections and create/split/rename/input/capture actions.
-Query, Batch/Group/Plan, Observation/Tracker and the owned program runner
-remain planned. Their rows below are contracts for future work. The
-[owned program concept](owned-program-concept.md) covers an isolated
-tmux 3.8 experiment. See [design](design.md)
-for the observation and execution model.
+Query, Batch/Group/Plan and Observation/Tracker remain planned. The
+[owned program concept](owned-program-concept.md) runs applications on an
+exclusive Linux tmux 3.8 daemon. See [design](design.md) for the observation
+and execution model.
 
 ## Packages and support
 
@@ -72,7 +71,7 @@ qualification. Neither call inspects or repairs those prerequisites. See
 | `Operation` | Bounded admission and retained inspection, one caller settlement, one final node classification and separate wire retirement. |
 | `Observation` | Explicit registration before action, bounded retention/demand and cursor/gap semantics. Capture is separate screen state. |
 | `Tracker` | Optional owner of the same Snapshot graph. Retained reads expose status and never refresh or wait for readiness. |
-| Owned runner | Explicit argv/cwd/environment, gated execution and private completion channel; no inferred program exit from interactive pane text. |
+| `Program` | Private tmux 3.8 pane, literal argv, gated application release, guarded input and capture, direct exit evidence and owned cancellation. |
 
 Future server/session/window/pane/client operations extend to options, hooks
 and formats. The current domain surface covers detached session/window creation

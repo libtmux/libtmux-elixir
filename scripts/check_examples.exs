@@ -263,8 +263,10 @@ defmodule LibTmux.ExampleCheck do
   end
 
   defp check_program(context) do
-    example = Path.join(context.package, "examples/compare_program_files.exs")
-    true = File.regular?(example)
+    comparator = Path.join(context.package, "examples/compare_program_files.exs")
+    run_to_exit = Path.join(context.package, "examples/run_application.exs")
+    interactive = Path.join(context.package, "examples/interact_with_application.exs")
+    true = Enum.all?([comparator, run_to_exit, interactive], &File.regular?/1)
     {version, 0} = System.cmd(context.executable, ["-V"])
 
     if version == "tmux 3.8\n" do
@@ -274,10 +276,18 @@ defmodule LibTmux.ExampleCheck do
         |> Base.encode16(case: :lower)
 
       expected = "left exit=0 sha256=#{digest}\nright signal=15 cleanup=retired\n"
-      ^expected = example_output(context, example)
+      ^expected = example_output(context, comparator)
       IO.puts("PASS: packed owned program comparator; observed exit, signal and teardown")
+
+      "exit=0 screen=application complete pane=removed\n" =
+        example_output(context, run_to_exit)
+
+      IO.puts("PASS: packed owning application run; observed exit, screen and pane removal")
+
+      "exit=0 input_bytes=5 pane=removed\n" = example_output(context, interactive)
+      IO.puts("PASS: packed interactive application; observed PTY input and pane removal")
     else
-      IO.puts("SKIP: packed owned program comparator requires tmux 3.8; source is present")
+      IO.puts("SKIP: packed owned program examples require tmux 3.8; sources are present")
     end
   end
 

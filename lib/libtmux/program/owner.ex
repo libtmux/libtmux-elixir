@@ -6,10 +6,10 @@ defmodule LibTmux.Program.Owner do
 
   defstruct [:socket, :monitors, :release_from, :deadline, result: :provisional, cancelled: false]
 
-  def attach(socket, creator, daemon, deadline) do
+  def attach(socket, lifetime, daemon, deadline) do
     with {:ok, remaining} <- remaining(deadline),
          {:ok, owner} <-
-           GenServer.start(__MODULE__, {socket, creator, daemon}, timeout: remaining) do
+           GenServer.start(__MODULE__, {socket, lifetime, daemon}, timeout: remaining) do
       case release(owner, socket, deadline) do
         {:ok, child} ->
           {:ok, owner, child}
@@ -32,9 +32,9 @@ defmodule LibTmux.Program.Owner do
   end
 
   @impl true
-  def init({socket, creator, daemon}) do
+  def init({socket, lifetime, daemon}) do
     {:ok,
-     %__MODULE__{socket: socket, monitors: [Process.monitor(creator), Process.monitor(daemon)]}}
+     %__MODULE__{socket: socket, monitors: [Process.monitor(lifetime), Process.monitor(daemon)]}}
   end
 
   @impl true
@@ -125,6 +125,7 @@ defmodule LibTmux.Program.Owner do
   defp decode(<<"E ", number::binary>>), do: number(number, :status, 0..255)
   defp decode(<<"K ", number::binary>>), do: number(number, :signal, 1..64)
   defp decode(<<"X ", number::binary>>), do: number(number, :launch_failed, 1..4095)
+  defp decode("J\n"), do: {:error, {:exit_unproved, :retired}}
   defp decode(_), do: {:error, :unknown_cleanup}
 
   defp number(number, type, range) do

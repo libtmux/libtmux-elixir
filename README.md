@@ -389,8 +389,8 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
   screen capture.
 - [Managed control](docs/managed-control.md): one connection, many commands.
 - [Daemon features](docs/capabilities.md): release decisions and observation boundaries.
-- [Owned programs in tmux panes](docs/owned-program-concept.md): a tmux 3.8
-  concept that runs two file jobs and verifies cancellation of one worker.
+- [Owned programs in tmux panes](docs/owned-program-concept.md). Run, wait
+  for and cancel an application on tmux 3.8.
 - [Mental model](docs/mental-model.md): snapshots, references and results.
 - [API reference](https://libtmux.org/en/elixir/latest/reference/): functions
   and types.

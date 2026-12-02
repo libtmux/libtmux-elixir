@@ -391,18 +391,37 @@ static int program_command(int fd, int timeout) {
     return -1;
 }
 
-static void program_exec(char **argv, int exec_error) {
+static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
+                         pid_t supervisor, int exec_error) {
+    int error;
     signal(SIGCHLD, SIG_DFL); signal(SIGTERM, SIG_DFL);
     signal(SIGHUP, SIG_DFL); signal(SIGINT, SIG_DFL);
     signal(SIGQUIT, SIG_DFL); signal(SIGPIPE, SIG_DFL);
-    if (child_fds(exec_error) == 0) execv(argv[0], argv);
-    int error = errno;
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) == -1) goto failed;
+    if (getppid() != supervisor) _exit(122);
+    if (child_fds(exec_error) == -1) goto failed;
+    if (*cwd != '\0' && (chdir(cwd) == -1 || setenv("PWD", cwd, 1) == -1)) goto failed;
+    for (size_t i = 0; i < env_count; i++)
+        if (putenv(env[i]) == -1) goto failed;
+    execv(argv[0], argv);
+failed:
+    error = errno;
     ssize_t result = write(exec_error, &error, sizeof error);
     (void)result;
     _exit(127);
 }
 
-static int program_wait(pid_t child, int fd, int *status) {
+static int program_interrupted(int socket_fd, int launcher_fd) {
+    struct pollfd inputs[] = {
+        {socket_fd, POLLIN, 0}, {launcher_fd, POLLIN, 0}, {STDIN_FILENO, 0, 0}
+    };
+    int ready = poll(inputs, 3, 10);
+    if (ready == -1) return errno != EINTR;
+    if (inputs[1].revents || inputs[2].revents) return 1;
+    return inputs[0].revents && program_command(socket_fd, 0) != 0;
+}
+
+static int program_wait(pid_t child, int socket_fd, int launcher_fd, int *status) {
     int64_t lifetime = now_ms() + 120000, escalate = 0, abandon = 0;
     int command = 0;
     for (;;) {
@@ -419,7 +438,7 @@ static int program_wait(pid_t child, int fd, int *status) {
             return 1;
         }
         if (escalate != 0) (void)poll(NULL, 0, 10);
-        else command = program_command(fd, 10);
+        else command = program_interrupted(socket_fd, launcher_fd);
     }
 }
 
@@ -435,7 +454,41 @@ static int program_reap(void) {
     return -1;
 }
 
-static int program_pane(const char *path, char **argv) {
+static int program_supervise(int fd, int launcher, const char *cwd,
+                             char **env, size_t env_count, char **argv) {
+    int report[2];
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1 || pipe2(report, O_CLOEXEC) == -1) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    pid_t supervisor = getpid();
+    pid_t child = fork();
+    if (child < 0) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    if (child == 0) {
+        close(report[0]);
+        program_exec(argv, cwd, env, env_count, supervisor, report[1]);
+    }
+    close(report[1]);
+    (void)dprintf(fd, "S %ld\n", (long)child);
+
+    int status;
+    int waited = program_wait(child, fd, launcher, &status);
+    int retired = program_reap();
+    if (waited != 0 || retired != 0) return 122;
+    int exec_error;
+    ssize_t size;
+    do { size = read(report[0], &exec_error, sizeof exec_error); } while (size < 0 && errno == EINTR);
+    if (size == sizeof exec_error) (void)dprintf(fd, "X %d\n", exec_error);
+    else if (size != 0) return 122;
+    else if (WIFEXITED(status)) (void)dprintf(fd, "E %d\n", WEXITSTATUS(status));
+    else if (WIFSIGNALED(status)) (void)dprintf(fd, "K %d\n", WTERMSIG(status));
+    else return 122;
+    return 0;
+}
+
+static int program_pane(const char *path, const char *cwd, char **env,
+                        size_t env_count, char **argv) {
     signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
     if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1) return 122;
@@ -444,43 +497,42 @@ static int program_pane(const char *path, char **argv) {
     if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
         return 122;
 
-    int report[2];
-    if (pipe2(report, O_CLOEXEC) == -1) {
+    /* Keep the application subreaper alive if tmux loses its pane process. */
+    int lifetime[2];
+    if (pipe2(lifetime, O_CLOEXEC) == -1) {
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
-    pid_t child = fork();
-    if (child < 0) {
+    pid_t supervisor = fork();
+    if (supervisor == -1) {
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
-    if (child == 0) {
-        close(report[0]);
-        program_exec(argv, report[1]);
+    if (supervisor == 0) {
+        close(lifetime[1]);
+        return program_supervise(fd, lifetime[0], cwd, env, env_count, argv);
     }
-    close(report[1]);
-    (void)dprintf(fd, "S %ld\n", (long)child);
+    close(lifetime[0]);
 
     int status;
-    int waited = program_wait(child, fd, &status);
-    int retired = program_reap();
-    if (waited != 0 || retired != 0) {
-        (void)dprintf(fd, "U\n"); return 122;
-    }
-    int exec_error;
-    ssize_t size;
-    do { size = read(report[0], &exec_error, sizeof exec_error); } while (size < 0 && errno == EINTR);
-    if (size == sizeof exec_error) (void)dprintf(fd, "X %d\n", exec_error);
-    else if (size != 0) (void)dprintf(fd, "U\n");
-    else if (WIFEXITED(status)) (void)dprintf(fd, "E %d\n", WEXITSTATUS(status));
-    else if (WIFSIGNALED(status)) (void)dprintf(fd, "K %d\n", WTERMSIG(status));
-    else (void)dprintf(fd, "U\n");
-    return 0;
+    pid_t result;
+    do { result = waitpid(supervisor, &status, 0); } while (result == -1 && errno == EINTR);
+    close(lifetime[1]);
+    if (result == supervisor && WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+
+    /* A lost supervisor can leave an exit status unknown even after its tree is gone. */
+    (void)dprintf(fd, program_reap() == 0 ? "J\n" : "U\n");
+    return 122;
 }
 
 int main(int argc, char **argv) {
     /* tmux treats one command argument as shell text; preserve singleton argv. */
     if (argc != 1) {
-        if (argc >= 4 && strcmp(argv[1], "--program-pane") == 0 && argv[3][0] == '/')
-            return program_pane(argv[2], argv + 3);
+        if (argc >= 6 && strcmp(argv[1], "--program-pane") == 0) {
+            char *end;
+            unsigned long count = strtoul(argv[4], &end, 10);
+            if (end != argv[4] && *end == '\0' && count <= 16 &&
+                count < (unsigned long)argc - 5 && argv[5 + count][0] == '/')
+                return program_pane(argv[2], argv[3], argv + 5, count, argv + 5 + count);
+        }
         if (argc == 3 && strcmp(argv[1], "--exec-one") == 0 && argv[2][0] &&
             strnlen(argv[2], 65536) < 65536)
             execvp(argv[2], argv + 2);

@@ -10,22 +10,50 @@ defmodule LibTmux.Program do
   The caller that starts a Program owns its handle and its private channel.
   """
 
-  alias LibTmux.{Action, Command, Deadline, Error, Pane, ProcessIdentity, Ref, Server}
-  alias LibTmux.Program.Owner
+  alias LibTmux.{Action, Capabilities, Deadline, Error, ProcessIdentity, Ref, Server}
+  alias LibTmux.Program.{Lifetime, Owner, Pane}
   alias LibTmux.Server.Daemon
-  alias LibTmux.Transport.Native
 
   @open_ms 5_000
   @poll_ms 10
-  @screen_limit 65_536
-  @version ~S(#{version}:#{pid})
-  @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead})
+  @cleanup_ms 2_000
+  @start_defaults [timeout: @open_ms, axis: :vertical, size: nil, cwd: nil, env: %{}]
+  @run_defaults [cleanup_timeout: @cleanup_ms] ++ @start_defaults
+  @qualified_release "3.8"
+  @primitives ~w(pane-split-with-id pane-retain-on-exit pane-identity-formats
+                 pane-screen-capture pane-literal-keys pane-kill pane-generation-fence
+                 pane-rendered-history)
   @linux_socket 1
   @peer_credentials 17
   @credential_bytes 12
 
-  @enforce_keys [:server, :pane, :owner, :pid, :launcher]
-  defstruct [:server, :pane, :owner, :pid, :launcher]
+  @enforce_keys [:server, :pane, :owner, :pid, :launcher, :generation, :lease, :daemon_witness]
+  defstruct @enforce_keys
+
+  defmodule Startup do
+    @moduledoc false
+    @enforce_keys [
+      :server,
+      :pane,
+      :launcher,
+      :generation,
+      :launcher_instance,
+      :lease,
+      :daemon_witness
+    ]
+    defstruct @enforce_keys
+  end
+
+  @typedoc "Recovery handle for a split that was acknowledged before startup failed."
+  @opaque startup :: %Startup{
+            server: Server.t(),
+            pane: Ref.t(),
+            launcher: pos_integer(),
+            generation: String.t(),
+            launcher_instance: String.t() | nil,
+            lease: Lifetime.lease(),
+            daemon_witness: Capabilities.daemon_witness()
+          }
 
   @typedoc "Handle for one application and its retained tmux pane."
   @opaque t :: %__MODULE__{
@@ -33,15 +61,56 @@ defmodule LibTmux.Program do
             pane: Ref.t(),
             owner: pid(),
             pid: pos_integer(),
-            launcher: pos_integer()
+            launcher: pos_integer(),
+            generation: String.t(),
+            lease: Lifetime.lease(),
+            daemon_witness: Capabilities.daemon_witness()
           }
 
   @typedoc "Observed application exit or exec failure, plus separate screen evidence."
   @type result :: %{
+          optional(:pane_cleanup) => :removed,
           exit: {:status, 0..255} | {:signal, pos_integer()} | {:launch_failed, pos_integer()},
           cleanup: :retired,
-          screen: binary() | {:error, Error.t()}
+          screen: binary() | {:error, Error.t()},
+          history: %{retained: non_neg_integer(), discarded: non_neg_integer()} | :unavailable
         }
+
+  @doc "Returns the native capability IDs required by the owned program launcher."
+  @spec required_primitives() :: [String.t()]
+  def required_primitives, do: @primitives
+
+  @doc """
+  Checks the owned daemon and an exact pane reference before launch.
+
+  The report is bound to the observed daemon incarnation. Admission
+  requires tmux 3.8 and each entry in `required_primitives/0`.
+  """
+  @spec capabilities(Server.t(), Ref.t(), 1..600_000) ::
+          {:ok, Capabilities.t()} | {:error, Error.t()}
+  def capabilities(server, target, timeout \\ @open_ms)
+
+  def capabilities(%Server{} = server, %Ref{entity: :pane} = target, timeout)
+      when timeout in 1..600_000 do
+    admit(server, target, Deadline.new(timeout))
+  end
+
+  def capabilities(%Server{}, %Ref{entity: :pane}, _timeout),
+    do: error(:invalid_argument, :validation, :no_write)
+
+  def capabilities(%Server{}, %Ref{}, _timeout),
+    do: error(:invalid_program_target, :validation, :no_write)
+
+  @typedoc """
+  Startup budget, split geometry, and absolute working directory or
+  environment overrides. The environment otherwise comes from tmux.
+  """
+  @type option ::
+          {:timeout, 1..600_000}
+          | {:axis, :vertical | :horizontal}
+          | {:size, nil | {:cells, 1..32_767} | {:percent, 1..99}}
+          | {:cwd, binary() | nil}
+          | {:env, %{String.t() => binary()}}
 
   @doc """
   Splits an exact pane and starts literal argv in the new pane.
@@ -49,22 +118,108 @@ defmodule LibTmux.Program do
   Pass nonempty literal argv beginning with an absolute executable. The
   launcher establishes private observation before releasing the child.
   Startup acknowledges the fork. Await the result for exec and exit evidence.
+  The default startup budget is 5,000 ms. After an acknowledged split,
+  failed startup has a separate 2,000 ms pane-removal budget.
+  Starting, active and retained programs share 16 slots per application.
+  Close a handle to free its slot after confirming pane removal.
   """
-  @spec start(Server.t(), Ref.t(), nonempty_list(binary())) ::
+  @spec start(Server.t(), Ref.t(), nonempty_list(binary()), [option()]) ::
           {:ok, t()} | {:error, Action.error()}
-  def start(%Server{} = server, %Ref{entity: :pane} = target, argv) do
-    deadline = Deadline.new(@open_ms)
+  def start(server, target, argv, options \\ [])
 
-    with :ok <- validate_argv(argv),
-         {:ok, remaining} <- remaining(deadline, :validation),
-         :ok <- Daemon.owns(server, remaining),
-         :ok <- profile(server, target, deadline) do
-      start_listener(server, target, argv, deadline)
+  def start(%Server{} = server, %Ref{entity: :pane} = target, argv, options) do
+    entered = System.monotonic_time(:millisecond)
+
+    with {:ok, options} <- validate_options(options, @start_defaults) do
+      launch(server, target, argv, options, Deadline.new(options[:timeout], now: entered))
     end
   end
 
-  def start(%Server{}, %Ref{}, _argv),
+  def start(%Server{}, %Ref{}, _argv, _options),
     do: error(:invalid_program_target, :validation, :no_write)
+
+  @doc """
+  Starts an owned application, waits for its result and removes its pane.
+
+  The timeout covers startup, the application wait and final screen capture.
+  The optional cleanup budget defaults to 2,000 ms and covers cancellation,
+  verified application retirement and pane removal. A timed-out run keeps
+  its primary error and includes the cleanup result in its details. If
+  cleanup is incomplete, the error also retains the accepted handle.
+  """
+  @spec run(Server.t(), Ref.t(), nonempty_list(binary()), [
+          option() | {:cleanup_timeout, 1..600_000}
+        ]) ::
+          {:ok, result()} | {:error, Action.error()}
+  def run(server, target, argv, options \\ [])
+
+  def run(%Server{} = server, %Ref{entity: :pane} = target, argv, options) do
+    entered = System.monotonic_time(:millisecond)
+
+    with {:ok, options} <- validate_options(options, @run_defaults),
+         deadline = Deadline.new(options[:timeout], now: entered),
+         {:ok, program} <- launch(server, target, argv, options, deadline) do
+      case collect(program, deadline, :run) do
+        {:ok, result} ->
+          remove(program, result, Deadline.new(options[:cleanup_timeout]))
+
+        {:error, %Error{} = primary} ->
+          cleanup = close(program, options[:cleanup_timeout])
+          details = Map.put(primary.details, :cleanup, cleanup)
+
+          details =
+            if cleanup_finished?(cleanup), do: details, else: Map.put(details, :handle, program)
+
+          {:error, %{primary | details: details}}
+      end
+    end
+  end
+
+  def run(%Server{}, %Ref{}, _argv, _options),
+    do: error(:invalid_program_target, :validation, :no_write)
+
+  @doc """
+  Cancels or joins the application and removes the accepted pane.
+
+  This operation consumes the handle after removal. A replacement pane is
+  left in place. If removal cannot be proved, the error keeps the observed
+  application result and the handle for recovery. Pass the startup handle
+  in a failed start's details to retry removal without inferring an exit.
+  """
+  @spec close(t() | startup(), 1..600_000) ::
+          {:ok, result() | %{pane_cleanup: :removed, application: :unproved}}
+          | {:error, Error.t()}
+  def close(%__MODULE__{} = program, timeout) when timeout in 1..600_000 do
+    deadline = Deadline.new(timeout)
+
+    case cancel_deadline(program, deadline) do
+      {:ok, result} ->
+        remove(program, result, deadline)
+
+      {:error, %Error{details: %{cleanup: :retired}} = error} ->
+        close_retired(program, error, deadline)
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  def close(%Startup{} = pending, timeout) when timeout in 1..600_000 do
+    deadline = Deadline.new(timeout)
+
+    case Pane.remove_startup(pending, deadline) do
+      {:ok, _} ->
+        finish_close(
+          pending.lease,
+          nil,
+          %{pane_cleanup: :removed, application: :unproved},
+          deadline
+        )
+
+      {:error, %Error{} = error} ->
+        {:error, %{error | details: Map.put(error.details, :handle, pending)}}
+    end
+  end
 
   @doc """
   Writes literal bytes through the pane's terminal line discipline.
@@ -74,13 +229,33 @@ defmodule LibTmux.Program do
   """
   @spec send_text(t(), binary()) :: :ok | {:error, LibTmux.Action.error()}
   def send_text(%__MODULE__{} = program, bytes) do
-    input(program, bytes, &Pane.send_text/4)
+    input(program, :send_text, bytes)
   end
 
   @doc "Sends supported named terminal keys to the application pane."
   @spec send_keys(t(), [String.t()]) :: :ok | {:error, LibTmux.Action.error()}
   def send_keys(%__MODULE__{} = program, keys) do
-    input(program, keys, &Pane.send_keys/4)
+    input(program, :send_keys, keys)
+  end
+
+  @doc """
+  Reads the current rendered screen of this application pane.
+
+  The result excludes retained history. Its counters describe how many
+  history rows tmux retains and how many it has discarded.
+  """
+  @spec screen(t(), 1..600_000) ::
+          {:ok,
+           %{
+             screen: binary(),
+             history: %{retained: non_neg_integer(), discarded: non_neg_integer()}
+           }}
+          | {:error, Error.t()}
+  def screen(program, timeout \\ @open_ms)
+
+  def screen(%__MODULE__{} = program, timeout) when timeout in 1..600_000 do
+    with {:ok, screen, history} <- Pane.capture_current(program, Deadline.new(timeout)),
+         do: {:ok, %{screen: screen, history: history}}
   end
 
   @doc """
@@ -105,8 +280,10 @@ defmodule LibTmux.Program do
   """
   @spec cancel(t(), 1..600_000) :: {:ok, result()} | {:error, Error.t()}
   def cancel(%__MODULE__{} = program, timeout) when timeout in 1..600_000 do
-    deadline = Deadline.new(timeout)
+    cancel_deadline(program, Deadline.new(timeout))
+  end
 
+  defp cancel_deadline(program, deadline) do
     case owner_call(program, {:cancel, deadline}, deadline, :cancel) do
       :ok -> collect(program, deadline, :cancel)
       {:error, %Error{}} = error -> error
@@ -115,130 +292,201 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp validate_argv([executable | _] = argv)
-       when is_binary(executable) and is_list(argv) and length(argv) <= 61 do
-    if String.starts_with?(executable, "/") and
-         Enum.all?(argv, &(is_binary(&1) and :binary.match(&1, <<0>>) == :nomatch)) and
-         IO.iodata_length(argv) <= 16_000 do
-      :ok
+  defp validate_options(options, defaults) do
+    with true <- Keyword.keyword?(options),
+         true <- length(options) == map_size(Map.new(options)),
+         {:ok, options} <- Keyword.validate(options, defaults),
+         true <- options[:timeout] in 1..600_000,
+         true <- Keyword.get(options, :cleanup_timeout, @cleanup_ms) in 1..600_000 do
+      {:ok, options}
     else
-      error(:invalid_program_argv, :validation, :no_write)
+      _ -> error(:invalid_program_options, :validation, :no_write)
     end
   end
 
-  defp validate_argv(_), do: error(:invalid_program_argv, :validation, :no_write)
+  defp launch(server, target, argv, options, deadline) do
+    generation = Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false)
 
-  defp profile(server, target, deadline) do
-    with {:ok, %{stdout: row}} <- command(server, "display-message", ["-p", @version], deadline),
-         {:ok, pid} <- profile_pid(row),
-         {:ok, instance} <- ProcessIdentity.read(pid) do
-      Ref.validate(target, instance)
+    with {:ok, arguments} <- launch_arguments(argv, options[:cwd], options[:env]),
+         true <- is_binary(server.socket),
+         true <- is_pid(server.daemon),
+         path = Path.join(Path.dirname(server.socket), "p-" <> generation),
+         args = [Server.native_helper(server), "--program-pane", path | arguments],
+         split_options = [command: {:argv, args}] ++ Keyword.take(options, [:axis, :size]),
+         {:ok, command} <- Action.split_with_process(target, split_options) do
+      cleanup_timeout = Keyword.get(options, :cleanup_timeout, @cleanup_ms)
+
+      Lifetime.start(path, server.daemon, deadline, cleanup_timeout, fn lease ->
+        start_pane(server, target, command, generation, lease, deadline, cleanup_timeout)
+      end)
+    else
+      false -> error(:not_owned, :validation, :no_write)
+      {:error, _} = error -> error
     end
   end
 
-  defp profile_pid(row) do
-    case :binary.split(row, ":") do
-      ["3.8", pid] ->
-        case Integer.parse(pid) do
-          {pid, "\n"} when pid in 1..2_147_483_647 -> {:ok, pid}
-          _ -> error(:identity_unavailable, :validation, :no_write)
-        end
+  defp launch_arguments([<<"/", _::binary>> | _] = argv, cwd, env)
+       when is_list(argv) and length(argv) <= 59 do
+    cond do
+      not Enum.all?(argv, &argument?/1) or IO.iodata_length(argv) > 16_000 ->
+        error(:invalid_program_argv, :validation, :no_write)
 
-      [version, _pid] when version != "" ->
-        error(:unsupported_program_profile, :validation, :no_write)
+      not is_nil(cwd) and (not argument?(cwd) or not String.starts_with?(cwd, "/")) ->
+        error(:invalid_program_directory, :validation, :no_write)
 
-      _ ->
-        error(:program_profile_unavailable, :validation, :no_write)
+      not is_map(env) or map_size(env) > 16 or
+        not Enum.all?(env, &environment?/1) or length(argv) + map_size(env) > 59 ->
+        error(:invalid_program_environment, :validation, :no_write)
+
+      true ->
+        encoded = Enum.map(env, fn {key, value} -> key <> "=" <> value end)
+        {:ok, [cwd || "", Integer.to_string(map_size(env)) | encoded ++ argv]}
     end
   end
 
-  defp start_listener(server, target, argv, deadline) do
-    name = "p-" <> Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
-    path = Path.join(Path.dirname(server.socket), name)
+  defp launch_arguments(_argv, _cwd, _env),
+    do: error(:invalid_program_argv, :validation, :no_write)
 
-    options = [
-      :binary,
-      :local,
-      ip: {:local, path},
-      active: false,
-      packet: :line,
-      packet_size: 48,
-      send_timeout: 50
-    ]
+  defp argument?(value),
+    do:
+      is_binary(value) and byte_size(value) <= 16_000 and :binary.match(value, <<0>>) == :nomatch
 
-    case :gen_tcp.listen(0, options) do
-      {:ok, listener} ->
-        try do
-          start_in_pane(server, target, argv, deadline, listener, path)
-        after
-          :gen_tcp.close(listener)
-          File.rm(path)
-        end
+  defp environment?({key, value}),
+    do:
+      is_binary(key) and byte_size(key) in 1..128 and
+        Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, key) and argument?(value) and
+        byte_size(value) <= 1024
 
-      {:error, _reason} ->
-        error(:program_channel, :start, :no_write)
+  defp admit(server, target, deadline) do
+    with :ok <- Ref.validate(target, target.server_instance),
+         {:ok, budget} <- remaining(deadline, :validation),
+         :ok <- Daemon.owns(server, budget),
+         {:ok, _} <- remaining(deadline, :capabilities),
+         {:ok, report} <- Capabilities.observe_deadline(server, deadline, true),
+         :ok <- require_release(report.daemon_version),
+         :ok <- Ref.validate(target, report.server_instance),
+         :ok <- require_primitives(report) do
+      {:ok, report}
     end
   end
 
-  defp start_in_pane(server, target, argv, deadline, listener, path) do
-    with {:ok, remaining} <- remaining(deadline, :split),
-         {:ok, %{outcome: :completed, value: %{id: pane_id}}} <-
-           Pane.split(server, target,
-             command: {:argv, [Native.executable(), "--program-pane", path | argv]},
-             timeout: remaining
-           ),
-         {:ok, pane} <- Ref.new(:pane, pane_id, target.server_instance) do
-      open_pane(server, pane, listener, deadline)
+  defp require_release(@qualified_release), do: :ok
+
+  defp require_release(_release),
+    do: error(:unsupported_program_profile, :validation, :no_write)
+
+  defp require_primitives(report) do
+    Enum.reduce_while(@primitives, :ok, fn id, :ok ->
+      with {:ok, %{commands: commands}} <- Capabilities.require(report, id),
+           :ok <- require_commands(report, commands) do
+        {:cont, :ok}
+      else
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp require_commands(report, commands) do
+    Enum.reduce_while(commands, :ok, fn %{"name" => name}, :ok ->
+      case Capabilities.command(report, name) do
+        {:ok, _} -> {:cont, :ok}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp start_pane(server, target, command, generation, lease, deadline, cleanup_timeout) do
+    with {:ok, report} <- admit(server, target, deadline),
+         daemon_witness = report.daemon_witness,
+         {:ok, command} <- Pane.bind_split(target, daemon_witness, command),
+         {:ok, _} <- Server.prepare_command(server, command),
+         {:ok, _} <- remaining(deadline, :start),
+         {:ok, listener} <- Lifetime.listen(lease, deadline),
+         {:ok, pane, launcher} <- Pane.split(server, target, daemon_witness, command, deadline) do
+      pending = startup(server, pane, launcher, generation, lease, daemon_witness)
+      Lifetime.split(lease, pending)
+      open_pane(pending, listener, deadline, cleanup_timeout)
     end
   end
 
-  defp open_pane(server, pane, listener, deadline) do
-    result =
-      with :ok <- setup(retain_screen(server, pane, deadline), :retain_screen),
-           {:ok, remaining} <- remaining(deadline, :accept),
-           {:ok, socket} <- channel(:gen_tcp.accept(listener, remaining), :accept) do
-        case bind(server, pane, socket, deadline) do
-          {:ok, _program} = result ->
-            result
-
-          {:error, _cause} = error ->
-            :gen_tcp.close(socket)
-            error
-        end
+  defp startup(server, pane, launcher, generation, lease, daemon_witness) do
+    instance =
+      case ProcessIdentity.read(launcher) do
+        {:ok, instance} -> instance
+        {:error, _} -> nil
       end
 
-    case result do
-      {:ok, _program} = result ->
-        result
+    %Startup{
+      server: server,
+      pane: pane,
+      launcher: launcher,
+      generation: generation,
+      launcher_instance: instance,
+      lease: lease,
+      daemon_witness: daemon_witness
+    }
+  end
 
-      {:error, %Error{} = cause} ->
-        cleanup =
-          with {:ok, remaining} <- remaining(deadline, :cleanup),
-               {:ok, %{outcome: :completed}} <- Pane.kill(server, pane, timeout: remaining) do
-            :pane_removed
-          else
-            {:error, removal_error} -> {:pane_removal_unproved, removal_error}
+  defp open_pane(pending, listener, deadline, cleanup_timeout) do
+    with {:ok, remaining} <- remaining(deadline, :accept),
+         {:ok, socket} <- channel(:gen_tcp.accept(listener, remaining), :accept) do
+      case bind(pending, socket, deadline) do
+        {:ok, %__MODULE__{}} = result ->
+          result
+
+        {:error, %Error{} = cause} ->
+          try do
+            failed_start(cause, pending, cleanup_timeout)
+          after
+            :gen_tcp.close(socket)
           end
-
-        {:error,
-         %{cause | details: Map.merge(cause.details, %{pane_id: pane.id, cleanup: cleanup})}}
+      end
+    else
+      {:error, %Error{} = cause} ->
+        failed_start(cause, pending, cleanup_timeout)
     end
   end
 
-  defp bind(server, pane, socket, deadline) do
+  defp failed_start(cause, pending, cleanup_timeout) do
+    details = Map.put(cause.details, :pane_id, pending.pane.id)
+
+    details =
+      case Pane.remove_startup(pending, Deadline.new(cleanup_timeout)) do
+        {:ok, _} ->
+          Map.put(details, :cleanup, :pane_removed)
+
+        {:error, error} ->
+          Map.merge(details, %{cleanup: {:pane_removal_unproved, error}, handle: pending})
+      end
+
+    {:error, %{cause | details: details}}
+  end
+
+  defp bind(pending, socket, deadline) do
+    {lifetime, _ticket} = pending.lease
+    launcher = pending.launcher
+
     with {:ok, remaining} <- remaining(deadline, :authenticate),
          {:ok, frame} <- channel(:gen_tcp.recv(socket, 0, remaining), :authenticate),
-         {:ok, launcher} <- launcher_pid(frame),
+         {:ok, ^launcher} <- launcher_pid(frame),
          :ok <- peer(socket, launcher),
-         {:ok, %{stdout: identity}} <-
-           setup(
-             command(server, "display-message", ["-p", "-t", pane.id, @pane_state], deadline),
-             :authenticate
-           ),
-         :ok <- validate_launcher(identity, pane.id, launcher),
+         {:ok, _} <- setup(Pane.setup(pending, deadline), :retain_screen),
          {:ok, owner, child} <-
-           channel(Owner.attach(socket, self(), server.daemon, deadline), :release) do
-      {:ok, %__MODULE__{server: server, pane: pane, owner: owner, pid: child, launcher: launcher}}
+           channel(Owner.attach(socket, lifetime, pending.server.daemon, deadline), :release) do
+      {:ok,
+       %__MODULE__{
+         server: pending.server,
+         pane: pending.pane,
+         owner: owner,
+         pid: child,
+         launcher: launcher,
+         generation: pending.generation,
+         lease: pending.lease,
+         daemon_witness: pending.daemon_witness
+       }}
+    else
+      {:ok, _other_launcher} -> error(:program_launcher_unproved, :authenticate)
+      {:error, _} = error -> error
     end
   end
 
@@ -249,12 +497,6 @@ defmodule LibTmux.Program do
     else
       _ -> error(:program_launcher_unproved, :authenticate)
     end
-  end
-
-  defp validate_launcher(identity, pane, launcher) do
-    if identity == "#{pane}:#{launcher}:0\n",
-      do: :ok,
-      else: error(:program_launcher_unproved, :authenticate)
   end
 
   defp setup({:error, %Error{} = cause}, phase),
@@ -285,59 +527,25 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp retain_screen(server, pane, deadline) do
-    with {:ok, _} <-
-           command(server, "set-option", ["-p", "-t", pane.id, "remain-on-exit", "on"], deadline),
-         {:ok, _} <-
-           command(
-             server,
-             "set-option",
-             ["-p", "-t", pane.id, "remain-on-exit-format", ""],
-             deadline
-           ),
-         do: :ok
-  end
-
-  defp input(program, value, send_input) do
-    deadline = Deadline.new(@open_ms)
-
-    with :ok <- running(program, deadline),
-         {:ok, remaining} <- remaining(deadline, :input),
-         {:ok, _result} <- send_input.(program.server, program.pane, value, timeout: remaining),
-         do: :ok
-  end
-
-  defp running(program, deadline) do
+  defp input(program, kind, value, deadline \\ Deadline.new(@open_ms)) do
     case owner_call(program, :result, deadline, :input) do
-      :running ->
-        current = "#{program.pane.id}:#{program.launcher}:0\n"
-
-        case command(
-               program.server,
-               "display-message",
-               ["-p", "-t", program.pane.id, @pane_state],
-               deadline
-             ) do
-          {:ok, %{stdout: ^current}} -> :ok
-          {:error, _error} = error -> error
-          _ -> error(:program_pane_unavailable, :input, :no_write)
-        end
-
-      {:error, %Error{}} = error ->
-        error
-
-      {:error, _reason} ->
-        error(:program_result_unproved, :input, :no_write)
-
-      _ ->
-        error(:program_finished, :input, :no_write)
+      :running -> Pane.input(program, kind, value, deadline)
+      {:error, %Error{}} = error -> error
+      {:error, _reason} -> error(:program_result_unproved, :input, :no_write)
+      _ -> error(:program_finished, :input, :no_write)
     end
   end
 
   defp collect(program, deadline, phase) do
     case owner_call(program, :result, deadline, phase) do
       {:ok, exit} ->
-        {:ok, %{exit: exit, cleanup: :retired, screen: screen(program, deadline)}}
+        {screen, history} =
+          case Pane.capture(program, deadline) do
+            {:ok, screen, history} -> {screen, history}
+            {:error, _} = error -> {error, :unavailable}
+          end
+
+        {:ok, %{exit: exit, cleanup: :retired, screen: screen, history: history}}
 
       :running ->
         Process.sleep(min(@poll_ms, Deadline.remaining(deadline)))
@@ -346,40 +554,65 @@ defmodule LibTmux.Program do
       {:error, %Error{} = error} ->
         {:error, error}
 
+      {:error, {:exit_unproved, :retired}} ->
+        {:error,
+         %Error{kind: :program_result_unproved, phase: phase, details: %{cleanup: :retired}}}
+
       {:error, reason} ->
         {:error, %Error{kind: :program_result_unproved, phase: phase, details: %{reason: reason}}}
     end
   end
 
-  defp screen(program, deadline) do
-    %__MODULE__{server: server, pane: pane} = program
-    dead = "#{pane.id}::1\n"
+  defp remove(program, result, deadline) do
+    with {:ok, _} <- Pane.remove_retired(program, deadline) do
+      removed = Map.put(result, :pane_cleanup, :removed)
+      finish_close(program.lease, program.owner, removed, deadline)
+    else
+      {:error, %Error{} = error} ->
+        details = Map.merge(error.details, %{application: result, handle: program})
+        {:error, %{error | details: details}}
+    end
+  end
 
-    case command(server, "display-message", ["-p", "-t", pane.id, @pane_state], deadline) do
-      {:ok, %{stdout: ^dead}} ->
-        with {:ok, remaining} <- remaining(deadline, :capture),
-             {:ok, %{value: screen}} <-
-               Pane.capture(server, pane,
-                 max_bytes: @screen_limit,
-                 join_lines: true,
-                 timeout: remaining
-               ) do
-          screen
-        else
-          {:error, %Action.CompletionError{}} -> error(:program_screen_unavailable, :capture)
-          {:error, %Error{}} = error -> error
-        end
+  defp finish_close(lease, owner, removed, deadline) do
+    with :ok <- Lifetime.release(lease, deadline),
+         :ok <- stop_owner(owner, deadline) do
+      {:ok, removed}
+    else
+      {:error, %Error{} = error} ->
+        {:error, %{error | details: %{application: removed, pane_cleanup: :removed}}}
+    end
+  end
 
-      {:ok, %{stdout: row}} ->
-        if String.starts_with?(row, pane.id <> ":") do
-          Process.sleep(min(@poll_ms, Deadline.remaining(deadline)))
-          screen(program, deadline)
-        else
-          error(:program_screen_unavailable, :capture)
-        end
+  defp close_retired(program, error, deadline) do
+    _ = Pane.capture(program, deadline)
 
-      {:error, _error} = error ->
-        error
+    case remove(program, %{cleanup: :retired}, deadline) do
+      {:ok, %{pane_cleanup: :removed}} ->
+        {:error, %{error | details: Map.put(error.details, :pane_cleanup, :removed)}}
+
+      {:error, removal_error} ->
+        details = Map.merge(error.details, %{pane_cleanup: removal_error, handle: program})
+        {:error, %{error | details: details}}
+    end
+  end
+
+  defp cleanup_finished?({:ok, _}), do: true
+  defp cleanup_finished?({:error, %Error{details: %{pane_cleanup: :removed}}}), do: true
+  defp cleanup_finished?({:error, _}), do: false
+
+  defp stop_owner(nil, _deadline), do: :ok
+
+  defp stop_owner(owner, deadline) do
+    monitor = Process.monitor(owner)
+    Process.exit(owner, :kill)
+
+    receive do
+      {:DOWN, ^monitor, :process, ^owner, _reason} -> :ok
+    after
+      Deadline.remaining(deadline) ->
+        Process.demonitor(monitor, [:flush])
+        error(:program_timeout, :owner_retirement)
     end
   end
 
@@ -391,16 +624,6 @@ defmodule LibTmux.Program do
   catch
     :exit, {:timeout, _} -> error(:program_timeout, phase)
     :exit, _reason -> error(:program_result_unproved, phase)
-  end
-
-  defp command(server, name, args, deadline) do
-    case Deadline.remaining(deadline) do
-      0 ->
-        error(:program_timeout, :command)
-
-      _remaining ->
-        Server.run(server, Command.new(name, args), deadline: deadline, max_total_bytes: 256)
-    end
   end
 
   defp remaining(deadline, phase) do

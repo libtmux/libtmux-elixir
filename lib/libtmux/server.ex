@@ -542,6 +542,10 @@ defmodule LibTmux.Server do
   end
 
   @doc false
+  @spec native_helper(t()) :: Path.t()
+  def native_helper(%__MODULE__{}), do: LibTmux.Transport.Native.executable()
+
+  @doc false
   def prepare_command(%__MODULE__{} = server, %Command{} = command) do
     LibTmux.Transport.Native.Protocol.prepare_process(
       server.executable,

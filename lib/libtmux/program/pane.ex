@@ -1,0 +1,207 @@
+defmodule LibTmux.Program.Pane do
+  @moduledoc false
+
+  alias LibTmux.{Action, Capabilities, Command, Deadline, Error, ProcessIdentity, Server}
+
+  @generation_option "@libtmux_program_generation"
+  @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead}:#{@libtmux_program_generation})
+  @accepted "libtmux-program "
+  @screen_limit 65_536
+  @poll_ms 10
+
+  def split(server, target, daemon_witness, command, deadline) do
+    state = %{server: server, daemon_witness: daemon_witness}
+
+    with {:ok, <<"\n", output::binary>>} <- response(state, command, deadline, :split, 256) do
+      Action.decode_split_process(output, target.server_instance)
+    else
+      {:error, _} = error -> error
+      _ -> failure(:invalid_reply, :split, :acknowledged)
+    end
+  end
+
+  def bind_split(target, daemon_witness, command) do
+    condition = matches(daemon_witness, ~S(#{pane_id}), target.id)
+    {:ok, guarded_command(target, condition, [command], "")}
+  rescue
+    ArgumentError -> failure(:invalid_program_argv, :validation, :no_write)
+  end
+
+  def setup(pending, deadline) do
+    id = pending.pane.id
+    clear = Command.new("set-option", ["-p", "-u", "-t", id, @generation_option])
+    hook = Command.new("set-hook", ["-p", "-t", id, "pane-created", Command.render(clear)])
+
+    commands = [
+      hook,
+      Command.new("set-option", ["-p", "-t", id, @generation_option, pending.generation]),
+      Command.new("set-option", ["-p", "-t", id, "remain-on-exit", "on"]),
+      Command.new("set-option", ["-p", "-t", id, "remain-on-exit-format", ""])
+    ]
+
+    guard(pending, live(pending, ""), commands, "", deadline, :retain_screen)
+  end
+
+  def remove_startup(pending, deadline) do
+    %{launcher: launcher, generation: generation, launcher_instance: instance} = pending
+    retired = dead(pending)
+
+    condition =
+      if is_binary(instance) and ProcessIdentity.read(launcher) == {:ok, instance} do
+        # A failed setup may leave the original launcher before or after assigning its mark.
+        active = either(live(pending, ""), live(pending, generation))
+        either(active, retired)
+      else
+        retired
+      end
+
+    case remove(pending, condition, deadline) do
+      {:error, %Error{kind: :program_pane_unavailable}} = error ->
+        retry_if_draining(pending, error, deadline)
+
+      outcome ->
+        outcome
+    end
+  end
+
+  defp retry_if_draining(pending, error, deadline) do
+    command = Command.new("display-message", ["-p", "-t", pending.pane.id, @pane_state])
+    draining = "#{pending.pane.id}::0:#{pending.generation}\n"
+
+    case native(pending, command, deadline) do
+      {:ok, %{stdout: ^draining}} ->
+        Process.sleep(min(@poll_ms, Deadline.remaining(deadline)))
+        remove_startup(pending, deadline)
+
+      _ ->
+        error
+    end
+  end
+
+  def remove_retired(program, deadline) do
+    remove(program, dead(program), deadline)
+  end
+
+  defp remove(program, condition, deadline) do
+    command = Command.new("kill-pane", ["-t", program.pane.id])
+    guard(program, condition, [command], "", deadline, :pane_cleanup)
+  end
+
+  def input(program, kind, value, deadline) do
+    %{pane: pane, generation: generation} = program
+
+    with {:ok, command} <-
+           Action.command(kind, pane, value, [], pane.server_instance, :one_shot),
+         {:ok, _} <-
+           guard(program, live(program, generation), [command], "", deadline, :input) do
+      :ok
+    end
+  end
+
+  def capture(program, deadline) do
+    %{pane: pane, launcher: launcher, generation: generation} = program
+    witness = Command.new("display-message", ["-p", "-t", pane.id, @pane_state])
+    running = "#{pane.id}:#{launcher}:0:#{generation}\n"
+    retired = "#{pane.id}::1:#{generation}\n"
+
+    case native(program, witness, deadline) do
+      {:ok, %{stdout: ^retired}} ->
+        screen(program, dead(program), deadline)
+
+      {:ok, %{stdout: ^running}} ->
+        Process.sleep(min(@poll_ms, Deadline.remaining(deadline)))
+        capture(program, deadline)
+
+      {:ok, _} ->
+        failure(:program_pane_unavailable, :capture, :no_write)
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  def capture_current(program, deadline) do
+    condition = either(live(program, program.generation), dead(program))
+    screen(program, condition, deadline)
+  end
+
+  defp screen(%{pane: pane} = program, condition, deadline) do
+    options = [join_lines: true, max_bytes: @screen_limit]
+
+    with {:ok, command} <-
+           Action.command(:capture, pane, nil, options, pane.server_instance, :one_shot),
+         {:ok, output} <-
+           guard(
+             program,
+             condition,
+             [command],
+             ~S(#{history_size}:#{history_collected}),
+             deadline,
+             :capture,
+             @screen_limit + 64
+           ),
+         [history, screen] <- :binary.split(output, "\n"),
+         [_, retained, discarded] <-
+           Regex.run(~r/\A([0-9]{1,20}):([0-9]{1,20})\z/, history),
+         true <- byte_size(screen) <= @screen_limit do
+      {:ok, screen,
+       %{retained: String.to_integer(retained), discarded: String.to_integer(discarded)}}
+    else
+      {:error, _} = error -> error
+      _ -> failure(:program_screen_unavailable, :capture, :observed)
+    end
+  end
+
+  defp live(%{pane: pane, launcher: launcher, daemon_witness: witness}, generation),
+    do: matches(witness, @pane_state, "#{pane.id}:#{launcher}:0:#{generation}")
+
+  defp dead(%{pane: pane, generation: generation, daemon_witness: witness}),
+    do: matches(witness, @pane_state, "#{pane.id}::1:#{generation}")
+
+  defp either(left, right), do: ~S(#{||:) <> left <> "," <> right <> "}"
+
+  defp matches(witness, state, expected) do
+    ~S(#{==:#{pid}:#{start_time}:) <> state <> ",#{witness.pid}:#{witness.started}:#{expected}}"
+  end
+
+  defp guard(program, condition, commands, metadata, deadline, phase, limit \\ 256) do
+    command = guarded_command(program.pane, condition, commands, metadata)
+    response(program, command, deadline, phase, limit)
+  end
+
+  defp guarded_command(pane, condition, commands, metadata) do
+    receipt = Command.new("display-message", ["-p", "-t", pane.id, @accepted <> metadata])
+    body = Enum.map_join([receipt | commands], " ; ", &Command.render/1)
+    Command.new("if-shell", ["-F", "-t", pane.id, condition, body])
+  end
+
+  defp response(program, command, deadline, phase, limit) do
+    case native(program, command, deadline, limit) do
+      {:ok, %{stdout: @accepted <> result}} -> {:ok, result}
+      {:ok, %{stdout: ""}} -> failure(:program_pane_unavailable, phase, :no_write)
+      {:ok, _} -> failure(:invalid_reply, phase, :observed)
+      {:error, _} = error -> error
+    end
+  end
+
+  defp native(program, command, deadline, limit \\ 256) do
+    cond do
+      Deadline.remaining(deadline) == 0 ->
+        failure(:program_timeout, :command, :no_write)
+
+      not Capabilities.same_daemon?(program.daemon_witness) ->
+        failure(:stale_server, :command, :no_write)
+
+      true ->
+        Server.run(program.server, command,
+          deadline: deadline,
+          max_stdout_bytes: limit,
+          max_stderr_bytes: 256,
+          max_total_bytes: limit + 256
+        )
+    end
+  end
+
+  defp failure(kind, phase, certainty),
+    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty}}
+end
