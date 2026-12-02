@@ -30,6 +30,7 @@ defmodule LibTmux.Control.Manager do
         :lifetime,
         :deadline,
         :payload,
+        native_helper: nil,
         driver: {Driver, []},
         capacity: 32,
         metadata_capacity: 32,
@@ -68,6 +69,7 @@ defmodule LibTmux.Control.Manager do
       waiters: waiters,
       payload: :binary.copy(payload),
       driver: options[:driver],
+      native_helper: options[:native_helper],
       retention_ms: retention,
       phase: if(phase == :retired, do: :closed, else: :unknown),
       births: nil,
@@ -234,7 +236,8 @@ defmodule LibTmux.Control.Manager do
         births: state.births,
         pool: state.pool,
         records: state.records.table,
-        bootstrap: state.bootstrap
+        bootstrap: state.bootstrap,
+        native_helper: state.native_helper
       ]
 
       case kind do
@@ -758,7 +761,8 @@ defmodule LibTmux.Control.Manager do
         :records,
         :inbox,
         :instance,
-        :births
+        :births,
+        :native_helper
       ])
       |> Map.merge(%{
         manager: self(),

@@ -107,6 +107,8 @@ defmodule LibTmux.ExampleCheck do
     singleton_argv(context)
     failure_paths(context)
     check_mix_recipes(context)
+    check_escript(context)
+    check_embedded_escript(context)
     check_cli_delivery(context)
 
     {output, status} =
@@ -184,6 +186,121 @@ defmodule LibTmux.ExampleCheck do
     raise "packed example #{example} during #{stage} " <>
             "(elapsed #{elapsed} ms, deadline #{timeout} ms)\n" <>
             inspect(result, limit: :infinity, printable_limit: 16_384)
+  end
+
+  defp check_escript(context) do
+    sandbox = sandbox(context)
+    delivery = Path.join(sandbox.root, "delivery")
+
+    try do
+      File.mkdir!(delivery)
+      app = build_escript(context, sandbox, EscriptPane, "escript_pane")
+      escript = Path.join(delivery, "escript_pane")
+      helper = Path.join(delivery, "libtmux_io")
+      staged_helper = Path.join(sandbox.root, "compiled-helper")
+      expression = "IO.puts(LibTmux.Transport.Native.executable())"
+
+      compiled_helper =
+        mix_in_escript_project!(app, sandbox, ["run", "--no-start", "-e", expression])
+        |> String.trim_trailing("\n")
+
+      File.cp!(compiled_helper, staged_helper)
+      File.rename!(Path.join(app, "escript_pane"), escript)
+      File.rename!(app, Path.join(sandbox.root, "moved-project"))
+      options = [cd: sandbox.tmp, env: sandbox.env, stderr_to_stdout: true]
+
+      {output, 1} = System.cmd(escript, [], options)
+      true = String.contains?(output, "cannot read native helper file: no such file or directory")
+      check_cleanup(sandbox.tmp)
+
+      File.rename!(staged_helper, helper)
+      File.chmod!(helper, 0o644)
+      {output, 1} = System.cmd(escript, [], options)
+      true = String.contains?(output, "native helper must be a regular executable file")
+      check_cleanup(sandbox.tmp)
+
+      File.chmod!(helper, 0o755)
+      {"%0\n", 0} = System.cmd(escript, [], options)
+      check_cleanup(sandbox.tmp)
+    after
+      File.rm_rf!(sandbox.root)
+    end
+
+    IO.puts("PASS: packed escript starts a pane with its relocated sidecar")
+  end
+
+  defp check_embedded_escript(context) do
+    sandbox = sandbox(context)
+    delivery = Path.join(sandbox.root, "delivery")
+    cwd = Path.join(sandbox.root, "cwd")
+
+    try do
+      File.mkdir!(delivery)
+      File.mkdir!(cwd)
+      app = build_escript(context, sandbox, EmbeddedEscriptPane, "embedded_escript_pane")
+
+      escript = Path.join(delivery, "copied-pane")
+      File.cp!(Path.join(app, "escript_pane"), escript)
+      File.rename!(app, Path.join(sandbox.root, "moved-project"))
+      File.chmod!(escript, 0o555)
+      File.chmod!(delivery, 0o555)
+      File.chmod!(cwd, 0o555)
+
+      options = [cd: cwd, env: sandbox.env, stderr_to_stdout: true]
+      tasks = for _ <- 1..2, do: Task.async(fn -> System.cmd(escript, [], options) end)
+      [{"%0\n", 0}, {"%0\n", 0}] = Task.await_many(tasks, 30_000)
+      check_cleanup(sandbox.tmp)
+
+      tmux = Path.join([sandbox.root, "bin", "tmux"])
+      File.rm!(tmux)
+      File.ln_s!("/bin/false", tmux)
+      {output, 1} = System.cmd(escript, [], options)
+      true = String.contains?(output, "LibTmux.Error")
+      check_cleanup(sandbox.tmp)
+      ["copied-pane"] = File.ls!(delivery)
+      [] = File.ls!(cwd)
+    after
+      for directory <- [delivery, cwd], File.dir?(directory), do: File.chmod!(directory, 0o700)
+      File.rm_rf!(sandbox.root)
+    end
+
+    IO.puts("PASS: copied single-file escript; parallel runs and error cleanup")
+  end
+
+  defp build_escript(context, sandbox, module, source) do
+    app = Path.join(sandbox.root, "project")
+    File.mkdir_p!(Path.join(app, "lib"))
+
+    File.write!(Path.join(app, "mix.exs"), """
+    defmodule EscriptPane.MixProject do
+      use Mix.Project
+      def project do
+        [
+          app: :escript_pane,
+          version: "0.1.0",
+          deps: [{:libtmux, path: #{inspect(context.package)}}],
+          escript: [main_module: #{inspect(module)}]
+        ]
+      end
+    end
+    """)
+
+    File.cp!(
+      Path.join(context.package, "examples/#{source}.exs"),
+      Path.join(app, "lib/#{source}.ex")
+    )
+
+    mix_in_escript_project!(app, sandbox, ["escript.build"])
+    app
+  end
+
+  defp mix_in_escript_project!(app, sandbox, arguments) do
+    env = List.keystore(sandbox.env, "MIX_ENV", 0, {"MIX_ENV", "prod"})
+    options = [cd: app, env: env, stderr_to_stdout: true]
+    mix = System.find_executable("mix") || raise "Mix is required"
+    {output, status} = System.cmd(mix, arguments, options)
+    if status != 0, do: raise("mix #{hd(arguments)} exited #{status}\n#{output}")
+    output
   end
 
   # The packed library runs in a VM of its own, as a consumer would run it.
@@ -678,7 +795,7 @@ defmodule LibTmux.ExampleCheck do
       File.rename!(project, Path.join(sandbox.root, "moved-source"))
 
       [helper] =
-        Path.wildcard(Path.join(delivery, "release/lib/libtmux-*/priv/native/*/libtmux_io"))
+        Path.wildcard(Path.join(delivery, "release/lib/libtmux-*/ebin/libtmux_io"))
 
       {:ok, %{type: :regular}} = File.lstat(helper)
       options = Keyword.replace!(options, :cd, delivery)
@@ -700,7 +817,7 @@ defmodule LibTmux.ExampleCheck do
       {:ok, parts} = :escript.extract(String.to_charlist(escript), [])
       {:ok, entries} = :zip.list_dir(Keyword.fetch!(parts, :archive))
 
-      [_helper] =
+      [] =
         for {:zip_file, name, _, _, _, _} <- entries,
             List.ends_with?(name, ~c"/libtmux_io"),
             do: name

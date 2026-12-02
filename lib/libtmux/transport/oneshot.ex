@@ -48,6 +48,7 @@ defmodule LibTmux.Transport.OneShot do
           | {:deadline, Deadline.t()}
           | {:cwd, String.t()}
           | {:env, %{optional(binary()) => binary()}}
+          | {:native_helper, Path.t() | nil}
           | {:keep_tmux_context, boolean()}
           | {:max_stdout_bytes | :max_stderr_bytes, 0..16_777_216}
           | {:max_total_bytes, nil | 0..33_554_432}
@@ -58,6 +59,9 @@ defmodule LibTmux.Transport.OneShot do
 
   @doc """
   Runs argv without a shell, retaining exit status separately from stdout and stderr.
+
+  `:native_helper` can name an absolute path to a trusted helper from this
+  libtmux build. By default, it uses the helper in the installed application.
 
   See the [worked example](api-examples.html#encoding-and-protocol).
   """
@@ -81,6 +85,7 @@ defmodule LibTmux.Transport.OneShot do
         :timeout,
         cwd: File.cwd!(),
         keep_tmux_context: false,
+        native_helper: nil,
         max_stdout_bytes: 1_048_576,
         max_stderr_bytes: 65_536,
         max_total_bytes: nil,
@@ -135,6 +140,7 @@ defmodule LibTmux.Transport.OneShot do
 
     %{
       payload: payload,
+      helper: Native.executable(options[:native_helper]),
       limits: limits,
       total_limit: total_limit,
       max_chunks: options[:max_chunks],
@@ -221,9 +227,9 @@ defmodule LibTmux.Transport.OneShot do
     end
   end
 
-  defp start_port(_spec) do
+  defp start_port(spec) do
     {:ok,
-     Port.open({:spawn_executable, Native.executable()}, [
+     Port.open({:spawn_executable, spec.helper}, [
        :binary,
        :exit_status,
        {:packet, 2}

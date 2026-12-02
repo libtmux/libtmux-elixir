@@ -1,8 +1,9 @@
 defmodule LibTmux.ServerLifecycleIntegrationTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Command, Error, Server}
+  alias LibTmux.{Command, Control, Error, Pane, Ref, Selection, Server, Snapshot}
   alias LibTmux.Test.{Processes, TmuxPath}
+  alias LibTmux.Transport.Native
 
   @moduletag :integration
   @moduletag reason: "Starts and stops real tmux servers in private directories"
@@ -117,6 +118,57 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
       assert :ok = Server.stop(first)
       assert :ok = Server.stop(second)
     end
+  end
+
+  test "an embedded helper belongs to its server until retirement", c do
+    embedded = {:embedded, File.read!(Native.executable())}
+    options = [executable: c.tmux, root: c.root, native_helper: embedded]
+    {:ok, first} = Server.start(options)
+
+    try do
+      {:ok, second} = Server.start(options)
+
+      try do
+        assert first.native_helper != second.native_helper
+        assert Path.dirname(first.native_helper) == Path.dirname(first.socket)
+        assert Bitwise.band(File.stat!(first.native_helper).mode, 0o777) == 0o700
+
+        assert %{id: session} =
+                 Server.new_session!(first, "first", command: {:argv, ["/bin/cat"]})
+
+        pane = first |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+        assert {:ok, ref} = Ref.from_observation(pane)
+
+        File.chmod!(second.native_helper, 0o600)
+
+        assert {:error, %Error{kind: :stop_failed, details: %{reason: :still_answering}}} =
+                 Server.stop(second, timeout: 200)
+
+        assert File.regular?(second.native_helper)
+
+        control = [server: first, session: {:existing, session}, lane: :host_qualified]
+
+        assert {:ok, %{id: split}} =
+                 Control.with_connection(control, fn handle ->
+                   Pane.split!(handle, ref, command: {:argv, ["/bin/cat"]})
+                 end)
+
+        assert output!(first, "display-message", ["-pt", pane.id, ~S"#{pane_start_command}"]) =~
+                 first.native_helper
+
+        assert output!(first, "display-message", ["-pt", split, ~S"#{pane_start_command}"]) =~
+                 first.native_helper
+      after
+        File.chmod!(second.native_helper, 0o700)
+        assert :ok = Server.stop(second)
+        refute File.exists?(second.native_helper)
+      end
+    after
+      assert :ok = Server.stop(first)
+      refute File.exists?(first.native_helper)
+    end
+
+    assert File.ls!(c.root) == []
   end
 
   test "with_owned returns the function's value and stops the server", c do

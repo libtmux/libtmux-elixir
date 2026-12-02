@@ -1,14 +1,22 @@
 # Ship a CLI
 
-Run the same pane check in a fresh Mix project, then move a Mix release
-away from the source and run it again. Use the escript commands to check
-where single-file delivery stops.
+Run a pane check in a fresh Mix project using libtmux 0.1.3 from Hex, then
+run the same check from a relocated Mix release. The last smoke test
+shows what a plain escript built with the published version can run.
 
 | Delivery | Smoke test |
 | --- | --- |
 | Mix project with a Hex dependency | Reads a pane ID |
 | Relocated Mix release | Reads a pane ID |
-| Single-file escript | Validates a reference. Helper launch fails. |
+| Plain escript with libtmux 0.1.3 | Validates a reference. Helper launch fails. |
+
+For a CLI built from this source tree, choose the delivery method that
+matches its use of tmux.
+
+- [Deploy a single-file escript](ownership.md#deploy-a-single-file-escript)
+  for a command that starts and stops its own server.
+- [Deploy an escript with its helper](ownership.md#deploy-an-escript-with-its-helper)
+  for a command that attaches to an existing server or keeps a control connection.
 
 ## Build a Mix consumer
 
@@ -24,8 +32,9 @@ $ unset TMUX TMUX_PANE LIBTMUX_SOCKET LIBTMUX_SOCKET_PATH && \
 
 Replace `mix.exs` with this project. The guide pins Hex libtmux 0.1.3, which
 needs the consumer's `application/0` below to include OTP's `:crypto` in
-the release. If you build libtmux from this checkout, omit that function.
-The libtmux application includes `:crypto` in the release itself.
+the release. If you use libtmux from the checkout that ships the escript
+recipes above, omit that function. The libtmux application includes
+`:crypto` in the release itself.
 
 ```elixir
 defmodule PaneDemo.MixProject do
@@ -102,10 +111,10 @@ $ MIX_ENV=prod mix release && \
 
 The last line is `%0`.
 
-Keep the release directory intact when deploying. It contains the helper
-in libtmux's application `priv` directory.
+Deploy the entire release directory. For the pinned libtmux 0.1.3 dependency,
+the helper lives under `priv/native` in the installed application.
 
-## Check the escript boundary
+## Plain escript with libtmux 0.1.3
 
 Build the escript in the project and move the single file to the same
 delivery directory. Erlang's `escript` command must be on `PATH`.
@@ -128,10 +137,10 @@ $ (cd "$delivery" && ./pane_demo)
 ** (LibTmux.Error) launch_failed during spawn
 ```
 
-`include_priv_for: [:libtmux]` puts the helper bytes in the archive.
-libtmux looks for an executable file under its unpacked application
-`priv` directory, so the archived bytes cannot be launched. Use the
-release directory for a CLI that calls tmux.
+The pure check runs from the archive. To start tmux, libtmux 0.1.3 looks
+for an executable helper on the filesystem. The relocated Mix release
+supplies that file. For a CLI built from this checkout, follow one of the
+two escript deployment recipes above.
 
 See [Building and distribution](ownership.md#building-and-distribution)
 for the helper's build contract.

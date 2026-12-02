@@ -117,9 +117,9 @@ uses an owned C helper with explicit read credits and process-tree
 retirement; ordinary Port busy limits do not bound inbound delivery.
 Mix builds the helper from shipped source, requiring a C11 compiler but no
 third-party runtime package or NIF. See [ownership](ownership.md) for
-per-call memory accounting, cleanup and distribution limits. Persistent
-admission, epoch ownership and managed reclamation are implemented;
-aggregate connection-wide heap accounting remains unqualified.
+per-call memory accounting, cleanup limits and escript deployment recipes.
+Persistent admission, epoch ownership and managed reclamation are
+implemented; aggregate connection-wide heap accounting remains unqualified.
 A third-party runtime dependency remains outside the core contract unless
 the user separately approves a measured critical exception.
 

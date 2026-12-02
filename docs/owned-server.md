@@ -66,7 +66,7 @@ $ mix run examples/private_server.exs
 
 `start/1` returns `{:error, error}` for an invalid option, a socket path over
 the 107 bytes `sun_path` allows, a server that exits before it answers and a
-timeout. A failed start leaves no directory.
+timeout. LibTmux keeps the private directory if it cannot prove retirement.
 
 ## Who owns it
 

@@ -11,7 +11,8 @@ defmodule LibTmux.Control.ConnectionSupervisor do
         :deadline,
         :payload,
         :lifetime,
-        driver: {Driver, []},
+        :driver,
+        native_helper: nil,
         capacity: 32,
         metadata_capacity: 32,
         waiter_capacity: 32,
@@ -32,6 +33,9 @@ defmodule LibTmux.Control.ConnectionSupervisor do
       options
       |> Keyword.put(:payload, :binary.copy(payload))
       |> Keyword.put_new_lazy(:lifetime, &Lifetime.new/0)
+      |> Keyword.put_new_lazy(:driver, fn ->
+        {Driver, [native_helper: options[:native_helper]]}
+      end)
 
     %Lifetime{} = options[:lifetime]
 

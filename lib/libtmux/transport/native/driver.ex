@@ -7,9 +7,13 @@ defmodule LibTmux.Transport.Native.Driver do
   @callback command(term(), binary()) :: boolean()
   @callback close(term()) :: :ok
 
-  def open([]) do
+  def open(options) do
     {:ok,
-     Port.open({:spawn_executable, Native.executable()}, [:binary, :exit_status, {:packet, 2}])}
+     Port.open({:spawn_executable, Native.executable(options[:native_helper])}, [
+       :binary,
+       :exit_status,
+       {:packet, 2}
+     ])}
   rescue
     _error in [ArgumentError, ErlangError] -> {:error, :open_failed}
   end

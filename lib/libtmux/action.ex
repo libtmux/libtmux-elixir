@@ -136,7 +136,8 @@ defmodule LibTmux.Action do
     entered_at = System.monotonic_time(:millisecond)
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
-         {:ok, command} <- command(:new_session, nil, name, options, nil, :one_shot),
+         {:ok, command} <-
+           command(:new_session, nil, name, options, nil, :one_shot, Server.native_helper(server)),
          {:ok, _payload} <- Server.prepare_command(server, command) do
       execute(server, :new_session, command, options, deadline)
       |> created_value(:new_session, nil)
@@ -146,10 +147,16 @@ defmodule LibTmux.Action do
 
   def run(kind, connection, %Ref{} = target, value, options) do
     entered_at = System.monotonic_time(:millisecond)
-    lane = if match?(%Control{}, connection), do: :control, else: :one_shot
+
+    {lane, helper} =
+      case connection do
+        %Control{} -> {:control, Control.native_helper(connection)}
+        %Server{} = server -> {:one_shot, Server.native_helper(server)}
+      end
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
-         {:ok, command} <- command(kind, target, value, options, target.server_instance, lane) do
+         {:ok, command} <-
+           command(kind, target, value, options, target.server_instance, lane, helper) do
       case connection do
         %Control{} ->
           request = Request.action(kind, target, value, options)
@@ -304,8 +311,8 @@ defmodule LibTmux.Action do
   end
 
   @doc false
-  def command(kind, target, value, options, instance, lane) do
-    options = options!(options, defaults(kind))
+  def command(kind, target, value, options, instance, lane, helper \\ nil) do
+    options = options |> options!(defaults(kind)) |> Keyword.put(:native_helper, helper)
 
     with :ok <- target(kind, target, instance),
          :ok <- session(options[:session], instance),
@@ -475,7 +482,8 @@ defmodule LibTmux.Action do
     new_command!(
       command,
       ["-d", "-P", "-F", "\#{" <> field <> "}" | args] ++
-        cwd_args(options[:cwd]) ++ ["--" | pane_command!(options[:command])]
+        cwd_args(options[:cwd]) ++
+        ["--" | pane_command!(options[:command], options[:native_helper])]
     )
   end
 
@@ -495,7 +503,7 @@ defmodule LibTmux.Action do
         _ -> invalid!([:options, :size], "expected nil, {:cells, 1..32767} or {:percent, 1..99}")
       end
 
-    argv = pane_command!(options[:command])
+    argv = pane_command!(options[:command], options[:native_helper])
     format = if evidence == :with_process, do: ~S"#{pane_id}:#{pane_pid}", else: ~S"#{pane_id}"
 
     args =
@@ -628,10 +636,10 @@ defmodule LibTmux.Action do
   defp cwd_args(nil), do: []
   defp cwd_args(cwd), do: ["-c", Format.literal(bytes!(cwd, [:options, :cwd]))]
 
-  defp pane_command!(:default), do: []
-  defp pane_command!(:empty), do: [""]
+  defp pane_command!(:default, _helper), do: []
+  defp pane_command!(:empty, _helper), do: [""]
 
-  defp pane_command!({:shell, text}) do
+  defp pane_command!({:shell, text}, _helper) do
     bytes!(text, [:options, :command, :shell])
 
     if text == "",
@@ -644,18 +652,18 @@ defmodule LibTmux.Action do
     [text]
   end
 
-  defp pane_command!({:argv, argv}) do
+  defp pane_command!({:argv, argv}, helper) do
     path = [:options, :command, :argv]
 
     case command_arguments!(argv, path) do
       [] -> invalid!(path, "expected 1..64 argv entries including a nonempty executable")
       ["" | _] -> invalid!(path ++ [0], "expected a nonempty executable")
-      [program] -> [Native.executable(), "--exec-one", program]
+      [program] -> [Native.executable(helper), "--exec-one", program]
       arguments -> arguments
     end
   end
 
-  defp pane_command!(_command),
+  defp pane_command!(_command, _helper),
     do:
       invalid!(
         [:options, :command],

@@ -8,6 +8,7 @@ defmodule LibTmux.Server.Daemon do
   use GenServer
 
   alias LibTmux.{Command, Deadline, Error, Server}
+  alias LibTmux.Transport.Native
   alias LibTmux.Transport.Native.Driver
   alias LibTmux.Transport.Native.Protocol
 
@@ -18,7 +19,7 @@ defmodule LibTmux.Server.Daemon do
   @tail_bytes 2048
   @max_probe_ms 32
 
-  @start_keys [:executable, :root, :config_file, :env, :timeout]
+  @start_keys [:executable, :root, :config_file, :env, :timeout, :native_helper]
 
   defstruct [
     :spec,
@@ -44,14 +45,16 @@ defmodule LibTmux.Server.Daemon do
          {:ok, root} <- root(options),
          {:ok, config} <- config_file(options),
          {:ok, env} <- env(options),
-         {:ok, timeout} <- timeout(options) do
+         {:ok, timeout} <- timeout(options),
+         {:ok, helper} <- native_helper(options) do
       {:ok,
        %{
          executable: executable,
          root: root,
          config_file: config,
          env: env,
-         timeout: timeout
+         timeout: timeout,
+         native_helper: helper
        }}
     end
   end
@@ -178,6 +181,13 @@ defmodule LibTmux.Server.Daemon do
       else: invalid([:options, :timeout], "expected an integer timeout in 1..600000ms")
   end
 
+  defp native_helper(options) do
+    case Native.helper_spec(options[:native_helper]) do
+      {:ok, helper} -> {:ok, helper}
+      {:error, reason} -> invalid([:options, :native_helper], reason)
+    end
+  end
+
   defp path?(value),
     do:
       is_binary(value) and Path.type(value) == :absolute and
@@ -220,17 +230,10 @@ defmodule LibTmux.Server.Daemon do
 
     socket = Path.join(directory, @socket_name)
     spec = Map.merge(spec, %{directory: directory, socket: socket})
-    state = %{state | spec: spec}
 
-    with :ok <- make_directory(directory),
-         {:ok, payload} <- payload(spec),
-         {:ok, port} <- open_port(payload) do
-      timer = Process.send_after(self(), :start_deadline, spec.timeout)
-      {:noreply, %{state | port: port, from: from, phase: :opening, start_timer: timer}}
-    else
-      {:error, error} ->
-        File.rm_rf(directory)
-        {:stop, :normal, {:error, error}, state}
+    case make_directory(directory) do
+      :ok -> open_in_directory(spec, state, from)
+      {:error, error} -> {:stop, :normal, {:error, error}, state}
     end
   end
 
@@ -392,9 +395,18 @@ defmodule LibTmux.Server.Daemon do
   defp path_kind(path), do: if(File.dir?(path), do: :directory, else: :file)
 
   defp fail(state, kind, phase, details) do
-    {_retired, state} = retire(state)
+    {retired, state} = retire(state)
     if state.start_timer, do: Process.cancel_timer(state.start_timer)
-    File.rm_rf(state.spec.directory)
+
+    details =
+      case retired do
+        :retired ->
+          File.rm_rf(state.spec.directory)
+          Map.put(details, :cleanup, :retired)
+
+        :unknown ->
+          Map.merge(details, %{cleanup: :unknown, directory: state.spec.directory})
+      end
 
     error = %Error{
       kind: kind,
@@ -409,11 +421,38 @@ defmodule LibTmux.Server.Daemon do
 
   # Commands and process management
 
-  defp make_directory(directory) do
-    with :ok <- File.mkdir(directory),
-         :ok <- File.chmod(directory, 0o700) do
-      :ok
+  defp open_in_directory(spec, state, from) do
+    with {:ok, helper} <- Native.stage_helper(spec.native_helper, spec.directory),
+         {:ok, payload} <- payload(spec),
+         {:ok, port} <- open_port(payload, helper) do
+      timer = Process.send_after(self(), :start_deadline, spec.timeout)
+      spec = %{spec | native_helper: helper}
+      state = %{state | spec: spec}
+      {:noreply, %{state | port: port, from: from, phase: :opening, start_timer: timer}}
     else
+      {:error, error} ->
+        File.rm_rf(spec.directory)
+        {:stop, :normal, {:error, error}, state}
+    end
+  end
+
+  defp make_directory(directory) do
+    result =
+      with :ok <- File.mkdir(directory) do
+        case File.chmod(directory, 0o700) do
+          :ok ->
+            :ok
+
+          {:error, _reason} = error ->
+            File.rmdir(directory)
+            error
+        end
+      end
+
+    case result do
+      :ok ->
+        :ok
+
       {:error, reason} ->
         {:error,
          %Error{
@@ -437,8 +476,8 @@ defmodule LibTmux.Server.Daemon do
     )
   end
 
-  defp open_port(payload) do
-    case Driver.open([]) do
+  defp open_port(payload, helper) do
+    case Driver.open(native_helper: helper) do
       {:ok, port} ->
         if send_port(port, Protocol.open_frame(payload, input: :closed, timeout: 0)) do
           {:ok, port}
@@ -466,7 +505,12 @@ defmodule LibTmux.Server.Daemon do
   end
 
   defp server(spec) do
-    Server.new(executable: spec.executable, socket: spec.socket, env: base_env(spec))
+    Server.new(
+      executable: spec.executable,
+      socket: spec.socket,
+      env: base_env(spec),
+      native_helper: spec.native_helper
+    )
   end
 
   # The daemon and its panes never see the tmux session this program may run in.
