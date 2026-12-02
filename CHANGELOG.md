@@ -23,6 +23,10 @@ Notable changes to `libtmux`.
 - Share a physical window at an exact session index with
   `LibTmux.Window.link/4` and remove an exact link with
   `LibTmux.WindowLink.unlink/3`. A link can also move an exact membership. (#146)
+- Look up source-pinned option and hook names, scopes and value types
+  by daemon release through `LibTmux.Settings`. (#160)
+- Read and write named tmux options and hooks through `LibTmux.Option`
+  and `LibTmux.Hook`, with exact target and scope validation. (#160)
 - Ship a Linux escript with an embedded helper for a scoped private
   server or a sidecar for longer-lived commands. See
   [building and distribution](docs/ownership.md#building-and-distribution).
