@@ -57,6 +57,13 @@ defmodule LibTmux.ExampleCheck do
           "filtering",
           "capture_and_filter",
           "capture_diagnostics",
+          "navigate",
+          "watch_window",
+          "send_keys",
+          "rename_window",
+          "create_window",
+          "move_window",
+          "set_layout",
           "one_shot_actions",
           "window_membership",
           "managed_control",
@@ -494,6 +501,20 @@ defmodule LibTmux.ExampleCheck do
          }
        }),
        do: :ok
+
+  defp check("navigate", %{"session" => "work", "window" => "@0", "pane" => "%0"}), do: :ok
+
+  defp check("watch_window", %{"window" => "@0", "name" => "ready"}), do: :ok
+
+  defp check("send_keys", %{"received" => "first note"}), do: :ok
+
+  defp check("rename_window", %{"window" => "@0", "name" => "editor"}), do: :ok
+
+  defp check("create_window", %{"window" => "@1", "name" => "logs"}), do: :ok
+
+  defp check("move_window", %{"window" => "@0", "from" => 0, "to" => 7}), do: :ok
+
+  defp check("set_layout", %{"layout" => "even-horizontal", "panes" => ["%0", "%1"]}), do: :ok
 
   defp check("private_server", %{
          "session" => "$0",
