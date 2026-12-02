@@ -8,6 +8,8 @@ input and capture screen contents with the domain helpers.
   incarnation. That check leaves a check/use race; use
   [qualified control](managed-control.md) when a mutation must stay bound to a
   live connection.
+- Keep the native `list-commands` command unaliased for the incarnation
+  check. The check leaves configured hooks for the requested action to tmux.
 - No action changes transport or retries with a positional target.
 
 ## Create
@@ -125,6 +127,61 @@ All actions default to one 5000ms budget.
   effect occurred.
 - `LibTmux.Action` and the [advanced example](advanced-execution.md) cover
   lower-level results.
+
+## Share a physical window
+
+Link a window at two indexes in a second session with `Window.link/5`.
+Read the complete session/index/window binding before calling
+`WindowLink.unlink/3`. The program removes index 7 and checks that index 8
+still refers to the same physical window.
+
+```console
+$ mix run examples/window_membership.exs
+```
+
+<!-- example: examples/window_membership.exs -->
+
+```elixir
+alias LibTmux.{Ref, Selection, Server, Session, Snapshot, Window, WindowLink}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  opts = [command: {:argv, ["/bin/cat"]}]
+  %{id: north} = Server.new_session!(server, "north", opts)
+  %{id: south} = Server.new_session!(server, "south", opts)
+  initial = Server.snapshot!(server)
+
+  window = Session.active_window(initial, initial.sessions[north])
+  {:ok, source} = Ref.from_observation(window)
+  {:ok, destination} = Ref.from_observation(initial.sessions[south])
+
+  :ok = Window.link!(server, source, destination, 7)
+  :ok = Window.link!(server, source, destination, 8)
+  shared = Server.snapshot!(server)
+
+  {:ok, link} = Snapshot.fetch(shared, :window_link, {south, 7, window.id})
+  {:ok, membership} = Ref.from_observation(link)
+  :ok = WindowLink.unlink!(server, membership)
+
+  remaining =
+    server
+    |> Server.snapshot!()
+    |> Snapshot.window_links()
+    |> Selection.where(session_id: south, window_id: window.id)
+    |> Enum.map(& &1.index)
+
+  [8] = remaining
+  IO.puts(JSON.encode!(%{shared_indexes: remaining}))
+end)
+```
+
+<!-- /example -->
+
+An occupied destination returns a native failure. Unlinking a missing or
+reoccupied slot returns `:stale_target`. Unlink refuses the window's final
+link. Grouped sessions return `:grouped_session` because tmux synchronizes
+their window slots.
 
 ## Command forms
 

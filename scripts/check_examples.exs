@@ -61,6 +61,7 @@ defmodule LibTmux.ExampleCheck do
           "filtering",
           "capture_and_filter",
           "one_shot_actions",
+          "window_membership",
           "managed_control",
           "capture_and_read"
         ] do
@@ -387,6 +388,8 @@ defmodule LibTmux.ExampleCheck do
   end
 
   defp check("capture_and_filter", %{"active_panes" => ["%0"]}), do: :ok
+
+  defp check("window_membership", %{"shared_indexes" => [8]}), do: :ok
 
   defp check("private_server", %{
          "session" => "$0",

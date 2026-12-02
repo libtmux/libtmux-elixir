@@ -40,7 +40,8 @@ defmodule LibTmux.Ref do
   Malformed identities and other inputs return an `:invalid_target` error.
   Other captured fields may remain unloaded or unavailable. A reference does
   not prove that its target still exists. Window links retain their tuple
-  binding and lifetime limitation; domain actions reject window-link refs.
+  binding and lifetime limitation. Use `LibTmux.WindowLink.unlink/3` to
+  remove one binding.
 
   ## Examples
 

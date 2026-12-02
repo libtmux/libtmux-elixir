@@ -11,13 +11,45 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     Ref,
     Server,
     Session,
-    Window
+    Window,
+    WindowLink
   }
 
   alias LibTmux.Control.Births
   alias LibTmux.Test.{Child, Fifo, OwnedTmux}
   @moduletag :integration
   @moduletag reason: "Qualifies literal input, exact membership and domain actions on owned tmux"
+
+  @tag :server_probe
+  test "daemon identity and nested literal replies leave display hooks alone" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+    server = server(info)
+
+    try do
+      assert {identity, 0} =
+               OwnedTmux.command(fixture, ["display-message", "-p", ~S"#{pid} #{start_time}"])
+
+      watch_display_hook(fixture)
+
+      assert {:ok, %{stdout: ^identity}} =
+               Server.run(server, Server.probe_command(:daemon_identity))
+
+      assert identity =~ "#{info.server_pid} "
+
+      reply = Server.probe_command({:literal, "workspace #1: changed"})
+      conditional = Command.new("if-shell", ["-F", "1", Command.render(reply)])
+      assert {:ok, %{stdout: "workspace #1: changed\n"}} = Server.run(server, conditional)
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@display_witness"])
+
+      for marker <- ["", "two\nlines", String.duplicate("a", 129)] do
+        assert_raise ArgumentError, fn -> Server.probe_command({:literal, marker}) end
+      end
+    after
+      close_fixture(fixture, info)
+      refute File.exists?(Path.dirname(info.socket))
+    end
+  end
 
   @tag :creation
   test "named detached creation preserves command intent, names and no-start behavior" do
@@ -477,6 +509,153 @@ defmodule LibTmux.DomainActionsIntegrationTest do
         close_fixture(fixture, info)
       end
     end
+  end
+
+  @tag :window_membership
+  test "links and unlinks exact indexes while keeping other memberships and panes" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+    server = server(info)
+
+    try do
+      %{id: south_id} =
+        Server.new_session!(server, "south", command: {:argv, ["/bin/cat"]})
+
+      before = Server.snapshot!(server)
+      {:ok, north_window} = Ref.from_observation(before.windows["@0"])
+      {:ok, south_window} = Ref.from_observation(before.windows["@1"])
+      {:ok, south_session} = Ref.from_observation(before.sessions[south_id])
+      original = {"$0", 0, north_window.id}
+      south = {south_id, 0, south_window.id}
+      seven = {south_id, 7, north_window.id}
+      eight = {south_id, 8, north_window.id}
+
+      for {hook, channel} <- [{"window-linked", "linked"}, {"window-unlinked", "unlinked"}] do
+        assert {"", 0} =
+                 OwnedTmux.command(fixture, ["set-hook", "-g", hook, "wait-for -S #{channel}"])
+      end
+
+      assert :ok = Window.link!(server, north_window, south_session, 7)
+      assert {"", 0} = OwnedTmux.command(fixture, ["wait-for", "linked"])
+      assert :ok = Window.link!(server, north_window, south_session, 8)
+
+      assert {:error, %LibTmux.Action.CompletionError{result: %{outcome: :failed}}} =
+               Window.link(server, north_window, south_session, 0)
+
+      linked = Server.snapshot!(server)
+
+      assert Enum.sort(Map.keys(linked.window_links)) ==
+               Enum.sort([original, south, seven, eight])
+
+      assert linked.window_links[south].active
+      {:ok, old_seven} = Ref.from_observation(linked.window_links[seven])
+      {:ok, old_eight} = Ref.from_observation(linked.window_links[eight])
+      {:ok, last} = Ref.from_observation(linked.window_links[original])
+      watch_display_hook(fixture)
+
+      assert :ok = WindowLink.unlink!(server, old_seven)
+      assert {"", 0} = OwnedTmux.command(fixture, ["wait-for", "unlinked"])
+      assert :ok = Window.rename!(server, north_window, "7")
+
+      assert {:error, %{kind: :stale_target, certainty: :no_write}} =
+               WindowLink.unlink(server, old_seven)
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@display_witness"])
+
+      assert :ok = Window.link!(server, south_window, south_session, 7)
+
+      assert {:error, %{kind: :stale_target, certainty: :no_write}} =
+               WindowLink.unlink(server, old_seven)
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@display_witness"])
+
+      assert :ok = WindowLink.unlink!(server, old_eight)
+
+      assert {:error,
+              %LibTmux.Action.CompletionError{
+                result: %{outcome: :failed, certainty: :observed, details: %{stderr: stderr}}
+              }} = WindowLink.unlink(server, last)
+
+      assert stderr =~ "window only linked to one session"
+
+      final = Server.snapshot!(server)
+      replacement = {south_id, 7, south_window.id}
+      assert Enum.sort(Map.keys(final.window_links)) == Enum.sort([original, south, replacement])
+
+      assert Map.new(final.panes, fn {id, pane} -> {id, pane.pid} end) ==
+               Map.new(before.panes, fn {id, pane} -> {id, pane.pid} end)
+
+      refute Map.has_key?(before.window_links, seven)
+      assert Map.has_key?(linked.window_links, eight)
+    after
+      close_fixture(fixture, info)
+      refute File.exists?(Path.dirname(info.socket))
+    end
+  end
+
+  @tag :window_membership
+  test "a stale server identity refuses unlink without running a display hook" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+    server = server(info)
+
+    try do
+      snapshot = Server.snapshot!(server)
+      {:ok, link} = Ref.from_observation(snapshot.window_links[{"$0", 0, "@0"}])
+      watch_display_hook(fixture)
+
+      assert {:error, %{kind: :stale_target, certainty: :no_write}} =
+               WindowLink.unlink(server, %{link | server_instance: "different-daemon"})
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@display_witness"])
+    after
+      close_fixture(fixture, info)
+      refute File.exists?(Path.dirname(info.socket))
+    end
+  end
+
+  @tag :window_membership
+  test "exact actions refuse changes that tmux would propagate to a session group" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+    server = server(info)
+
+    try do
+      assert {_, 0} =
+               OwnedTmux.command(fixture, ["new-session", "-d", "-t", "fixture", "-s", "peer"])
+
+      %{id: source_id} = Server.new_session!(server, "source", command: {:argv, ["/bin/cat"]})
+      before = Server.snapshot!(server)
+      {:ok, peer} = Ref.from_observation(before.sessions["$1"])
+      source_window = Session.active_window(before, before.sessions[source_id])
+      {:ok, source} = Ref.from_observation(source_window)
+      {:ok, grouped_link} = Ref.from_observation(before.window_links[{peer.id, 0, "@0"}])
+      watch_display_hook(fixture)
+
+      assert {:error, %{kind: :grouped_session, certainty: :no_write}} =
+               Window.link(server, source, peer, 7)
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@display_witness"])
+
+      assert {:error, %{kind: :grouped_session, certainty: :no_write}} =
+               WindowLink.unlink(server, grouped_link)
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@display_witness"])
+      assert Server.snapshot!(server).window_links == before.window_links
+    after
+      close_fixture(fixture, info)
+      refute File.exists?(Path.dirname(info.socket))
+    end
+  end
+
+  defp watch_display_hook(fixture) do
+    assert {"", 0} =
+             OwnedTmux.command(fixture, [
+               "set-hook",
+               "-g",
+               "after-display-message",
+               "set-option -s @display_witness fired"
+             ])
   end
 
   defp ref(entity, id, instance) do
