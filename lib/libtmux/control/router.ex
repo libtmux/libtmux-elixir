@@ -3,7 +3,7 @@ defmodule LibTmux.Control.Router do
   use GenServer, restart: :temporary, shutdown: 950
 
   alias LibTmux.{Deadline, Error, Protocol}
-  alias LibTmux.Control.{Admission, Births, Bootstrap, Lifetime, Request}
+  alias LibTmux.Control.{Admission, Births, Bootstrap, Inbox, Lifetime, Request}
   alias LibTmux.Operation.Lifecycle
 
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
@@ -30,6 +30,7 @@ defmodule LibTmux.Control.Router do
        generation: Keyword.fetch!(options, :generation),
        pool: Keyword.fetch!(options, :pool),
        records: Keyword.fetch!(options, :records),
+       waiter_inbox: Keyword.fetch!(options, :waiter_inbox),
        native_helper: options[:native_helper],
        bootstrap_token: Keyword.fetch!(options, :bootstrap),
        bootstrap: Bootstrap.new(deadline),
@@ -484,7 +485,7 @@ defmodule LibTmux.Control.Router do
 
     if Lifecycle.wire_retired?(entry.life) do
       queue = :queue.filter(&(&1 != {slot, entry.token}), state.queue)
-      notify(state, {:settled, entry.lease})
+      Inbox.notify(state.waiter_inbox)
       %{state | operations: Map.delete(state.operations, slot), queue: queue}
     else
       state
