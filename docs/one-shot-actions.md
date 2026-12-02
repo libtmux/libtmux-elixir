@@ -17,8 +17,8 @@ input and capture screen contents with the domain helpers.
 - `LibTmux.Server.new_session/3` creates a named detached session on an
   existing server. `LibTmux.Session.new_window/4` creates a named detached
   window in a referenced session.
-- Both return the created ID with `ref: nil`; capture again to get a
-  reference.
+- Both return the created ID with `ref: nil`. Capture again and pass the ID
+  to `LibTmux.Snapshot.fetch_ref/3` to target the new object.
 - Neither starts a missing daemon. Session creation reads no identity before
   dispatch.
 - Both accept `timeout`, a literal `cwd` and the command forms below, except
@@ -71,15 +71,15 @@ Server.with_owned([executable: tmux], fn server ->
     )
 
   {:ok, fresh} = Server.snapshot(server)
-  created = fresh |> Snapshot.panes() |> Selection.one!(id: created_id)
-  {:ok, created_ref} = Ref.from_observation(created)
+  {:ok, created_ref} = Snapshot.fetch_ref(fresh, :pane, created_id)
   Pane.send_text!(server, created_ref, "hello")
   Pane.send_keys!(server, created_ref, ["Enter"])
   screen = Pane.capture!(server, created_ref, max_bytes: 4096)
 
   {:ok, %{name: "work"}} = Snapshot.fetch(fresh, :session, session.id)
   {:ok, %{name: "editor"}} = Snapshot.fetch(fresh, :window, window.id)
-  false = Selection.member_id?(Snapshot.panes(snapshot), created_id)
+  before_split = Snapshot.fetch_ref(snapshot, :pane, created_id)
+  {:error, %{kind: :not_found}} = before_split
 
   IO.puts(
     JSON.encode!(%{

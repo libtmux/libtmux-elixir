@@ -48,6 +48,20 @@ defmodule LibTmux.SnapshotTest do
     assert snapshot.panes["%2"].server_instance == "fixture-instance"
   end
 
+  test "exact references use the selected snapshot and preserve lookup errors" do
+    assert {:ok, snapshot} = build(graph())
+
+    for entity <- Schema.entities(), item <- Snapshot.items(snapshot, entity) do
+      assert {:ok, bound} = Ref.from_observation(item)
+      assert {:ok, ^bound} = Snapshot.fetch_ref(snapshot, entity, item.id)
+    end
+
+    assert {:error, %Error{path: [:pane, "%99"], certainty: :no_write}} =
+             missing = Snapshot.fetch(snapshot, :pane, "%99")
+
+    assert Snapshot.fetch_ref(snapshot, :pane, "%99") == missing
+  end
+
   test "named traversal validates identity and uses fields from the supplied graph" do
     assert {:ok, snapshot} = build(graph())
     session = snapshot.sessions["$2"]
