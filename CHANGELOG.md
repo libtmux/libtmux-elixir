@@ -25,6 +25,9 @@ Notable changes to `libtmux`.
   returned screen to the exact pane and daemon on one tmux client. (#163)
 - Use `Server.snapshot_with_diagnostics/2` to inspect overflow and work
   in a capture, including failed attempts and bounded fallback reads. (#138)
+- Wait for literal bytes or a complete line on a pane's bounded screen
+  with `LibTmux.Pane.wait_for_text/4`. An expired wait returns its last
+  completed screen. (#144)
 
 ### Fixed
 
