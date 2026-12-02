@@ -21,6 +21,7 @@ defmodule LibTmux.Capture do
 
   alias LibTmux.{Codec, Command, Deadline, Error, Format, Schema, Server, Snapshot}
   alias LibTmux.Capture.Row
+  alias LibTmux.Server.Probe
 
   @typedoc """
   Capture-wide budgets shared by all attempts and reads.
@@ -366,7 +367,7 @@ defmodule LibTmux.Capture do
   end
 
   defp identity(state) do
-    {output, state} = read(state, "display-message", ["-p", ~S"#{pid}"])
+    {output, state} = read(state, Probe.command(~S"#{pid}"))
 
     case Codec.decode_field(output, :integer, min: 1, max: 2_147_483_647) do
       {:ok, pid} ->
@@ -380,7 +381,9 @@ defmodule LibTmux.Capture do
     end
   end
 
-  defp read(state, command, arguments) do
+  defp read(state, command, arguments), do: read(state, Command.new(command, arguments))
+
+  defp read(state, %Command{} = command) do
     if state.commands >= state.options.max_commands,
       do: stop(state, :resource_limit, %{reason: :commands})
 
@@ -390,7 +393,7 @@ defmodule LibTmux.Capture do
     state = %{state | commands: state.commands + 1}
 
     result =
-      Server.run(state.server, Command.new(command, arguments),
+      Server.run(state.server, command,
         deadline: state.deadline,
         max_stdout_bytes: limit,
         max_stderr_bytes: min(limit, 65_536),
