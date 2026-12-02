@@ -66,29 +66,65 @@ dependency; install it before timing documentation checks:
 $ mix deps.get
 ```
 
-tmux is not needed for pure unit or packed-core checks. The
-implementation floor is tmux `3.3`, and support must be proved against that
-version rather than inferred from a newer local binary. To install local tmux
-matrix versions (`3.0a` onward, `preview`, or git refs) on Linux or macOS with
-mise, add [`libtmux/mise-tmux`](https://github.com/libtmux/mise-tmux)
-(`v0.1.0`):
+Pure unit and packed-core checks run without tmux. The implementation floor
+is tmux `3.3`. Run the native tests against that version to check floor support.
 
-```console
-$ mise plugins install tmux https://github.com/libtmux/mise-tmux
+### Install tmux for the local matrix
+
+Save this `mise.toml` in a separate directory to pin the plugin and select
+the source builds. See [mise-tmux v0.1.0][mise-tmux].
+
+```toml
+[plugins]
+tmux = "https://github.com/libtmux/mise-tmux#v0.1.0"
+
+[tools]
+tmux = [
+  { version = "3.3", bundle_libevent = true },
+  { version = "3.3a", bundle_libevent = true },
+  { version = "3.4", bundle_libevent = true },
+  { version = "3.8-source", base = "3.8", bundle_libevent = true },
+]
 ```
 
+Install the four builds from that directory.
+
 ```console
-$ mise install tmux@3.3 tmux@3.8
+$ mise install
 ```
+
+The `3.8-source` name gives this build its own prefix, so it can coexist
+with the prebuilt `3.8`. Find the prefix with `mise where`.
+
+```console
+$ mise where tmux@3.8-source
+```
+
+Pass one absolute `<prefix>/bin/tmux` path at a time as `LIBTMUX_TEST_TMUX`
+when running the native tests from the checkout. See [Current checks](#current-checks).
+
+[mise-tmux]: https://github.com/libtmux/mise-tmux/tree/v0.1.0
 
 ## Running CI against any tmux
 
 A `plan` job runs [`scripts/ci_plan`](../scripts/ci_plan/README.md) on
 `priv/tmux/support.json` and decides the native cells, so the workflow lists no
-version. [`libtmux/setup-tmux`](https://github.com/libtmux/setup-tmux)
-(`v0.1.0`) installs each cell's tmux. The first and last
-`required_linux` entries are the edges. The release workflow runs the full
-scope before it publishes anything.
+version. The pinned action compiles each cell's tmux with bundled libevent and
+passes its binary to `LIBTMUX_TEST_TMUX`. The prebuilt 3.8 fails the argv and
+control-codec integration cases. See [setup-tmux v0.1.0][setup-tmux].
+
+A pristine tmux 3.3a daemon can exit during control-client startup cleanup.
+The existing pre-ready retirement test observed the daemon exit on Linux.
+The full 3.3a suite passed with the [upstream control cleanup fix][control-stop]
+applied to the same bundled-source profile. Record the native build and patch
+when comparing results from these two profiles.
+
+[control-stop]: https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f
+
+The first and last `required_linux` entries are the edges. The release workflow
+runs the full scope before it publishes anything.
+
+[setup-tmux]: https://github.com/libtmux/setup-tmux/tree/v0.1.0
 
 Run the `Core checks` workflow on any branch, against any tmux version, tag,
 branch or full commit of github.com/tmux/tmux. Put the comma-separated list in
@@ -101,10 +137,9 @@ $ gh workflow run scaffold.yml \
     -f tmux-ref=3.6b,master
 ```
 
-The action builds a release the manifest lists from its checksummed archive and
-requires it to report that version. It resolves any other ref to a commit and
-builds that, whatever version it reports. Each ref runs on the reference
-Elixir/OTP pair.
+For a release, the action verifies the source archive and checks the binary's
+reported version. It resolves named Git refs to commits before building them.
+Each ref runs on the reference Elixir/OTP pair by default.
 
 Name other Elixir or OTP versions with `elixir` and `otp`; they replace the
 reference and tracking pairs, multiply with the refs, and run
