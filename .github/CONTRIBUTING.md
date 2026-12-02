@@ -260,6 +260,15 @@ When updating native release coverage, run the
 [release map generator](https://github.com/libtmux/libtmux-elixir/blob/main/scripts/generate_release_map/README.md)
 against a local tmux checkout.
 
+Check the option and hook catalogues against a local checkout of tmux
+containing the release commits named in `LibTmux.Settings.sources/0`.
+
+```console
+$ elixir scripts/generate_settings.exs /path/to/tmux --check
+```
+
+Omit `--check` to regenerate `priv/tmux/settings.json` from those commits.
+
 The default suite excludes the `integration` tag. Linux integration fixtures
 need an explicit tmux executable or tmux on PATH. The fixture starts its server
 with `LibTmux.Server.start/1`, in a private directory, and stops it with
