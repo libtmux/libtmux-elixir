@@ -585,6 +585,9 @@ defmodule LibTmux.Server do
   @doc """
   Captures a new graph explicitly, with bounded work and read retries.
 
+  A live server with zero sessions returns a complete graph with empty
+  sessions, windows, window links, panes and clients.
+
   See the [worked example](first-task.html).
   """
   @spec snapshot(t(), [Capture.option()]) :: {:ok, LibTmux.Snapshot.t()} | {:error, Error.t()}
