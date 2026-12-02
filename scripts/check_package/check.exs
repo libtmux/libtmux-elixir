@@ -1,6 +1,7 @@
 defmodule LibTmux.PackageCheck do
   @moduledoc false
 
+  # The native example check is loaded only for --examples.
   @compile {:no_warn_undefined, LibTmux.ExampleCheck}
 
   def main(arguments) do
@@ -9,6 +10,12 @@ defmodule LibTmux.PackageCheck do
         [] -> false
         ["--examples"] -> true
         _ -> raise ArgumentError, "usage: mix run scripts/check_package.exs [--examples]"
+      end
+
+    example_check =
+      if examples? do
+        LibTmux.Script.require!("../check_examples/check.exs", __DIR__)
+        LibTmux.ExampleCheck
       end
 
     root =
@@ -25,33 +32,58 @@ defmodule LibTmux.PackageCheck do
       elixir = System.find_executable("elixir") || raise "elixir is required"
       ebin = "_build/prod/lib/libtmux/ebin"
 
-      {build_output, 0} =
+      {build_output, status} =
         System.cmd(mix, ["hex.build", "--output", archive], stderr_to_stdout: true)
 
+      if status != 0, do: raise("Hex archive build failed with exit #{status}\n#{build_output}")
       IO.write(build_output)
-      {:ok, entries} = :erl_tar.extract(String.to_charlist(archive), [:memory])
-      {_, contents} = List.keyfind(entries, ~c"contents.tar.gz", 0)
-      {_, metadata} = List.keyfind(entries, ~c"metadata.config", 0)
+
+      entries =
+        case :erl_tar.extract(String.to_charlist(archive), [:memory]) do
+          {:ok, entries} -> Map.new(entries)
+          {:error, reason} -> raise "cannot read the Hex archive #{archive}\n#{inspect(reason)}"
+        end
+
+      contents =
+        Map.get(entries, ~c"contents.tar.gz") || raise "Hex archive is missing contents.tar.gz"
+
+      metadata =
+        Map.get(entries, ~c"metadata.config") || raise "Hex archive is missing metadata.config"
+
       metadata_path = Path.join(root, "metadata.config")
       File.write!(metadata_path, metadata)
-      {:ok, metadata_terms} = :file.consult(String.to_charlist(metadata_path))
-      {"requirements", []} = List.keyfind(metadata_terms, "requirements", 0)
+
+      case :file.consult(String.to_charlist(metadata_path)) do
+        {:ok, metadata_terms} ->
+          unless List.keyfind(metadata_terms, "requirements", 0) == {"requirements", []},
+            do: raise("Hex archive must declare zero runtime dependencies")
+
+        {:error, reason} ->
+          raise "cannot read Hex archive metadata.config\n#{inspect(reason)}"
+      end
 
       package = Path.join(root, "package")
       consumer = Path.join(root, "consumer")
       File.mkdir!(package)
       File.mkdir!(consumer)
 
-      :ok =
-        :erl_tar.extract({:binary, contents}, [
-          :compressed,
-          {:cwd, String.to_charlist(package)}
-        ])
+      case :erl_tar.extract({:binary, contents}, [
+             :compressed,
+             {:cwd, String.to_charlist(package)}
+           ]) do
+        :ok -> :ok
+        {:error, reason} -> raise "cannot unpack Hex archive contents.tar.gz\n#{inspect(reason)}"
+      end
 
-      true = File.regular?(Path.join(package, "c_src/owned_io.c"))
-      true = File.regular?(Path.join(package, "CHANGELOG.md"))
-      true = File.regular?(Path.join(package, "priv/tmux/capabilities.json"))
-      false = File.exists?(Path.join(package, "priv/native"))
+      for path <-
+            ~w(c_src/owned_io.c CHANGELOG.md priv/tmux/support.json priv/tmux/capabilities.json priv/tmux/settings.json priv/tmux/release-map.jsonl) do
+        unless File.regular?(Path.join(package, path)),
+          do: raise("packed package is missing #{path}")
+      end
+
+      for path <- ["priv/native", "scripts"] do
+        if File.exists?(Path.join(package, path)), do: raise("packed package contains #{path}")
+      end
 
       if :os.type() == {:unix, :linux} do
         {missing_output, missing_status} =
@@ -61,17 +93,19 @@ defmodule LibTmux.PackageCheck do
             stderr_to_stdout: true
           )
 
-        true = missing_status != 0
-        true = String.contains?(missing_output, "requires a C11 compiler")
+        unless missing_status != 0 and missing_output =~ "requires a C11 compiler" do
+          raise "packed compile with a missing C compiler must fail with a C11 prerequisite message\n#{missing_output}"
+        end
       end
 
-      {compile_output, 0} =
+      {compile_output, status} =
         System.cmd(mix, ["compile", "--warnings-as-errors"],
           cd: package,
           env: [{"MIX_ENV", "prod"}],
           stderr_to_stdout: true
         )
 
+      if status != 0, do: raise("packed compile failed with exit #{status}\n#{compile_output}")
       IO.write(compile_output)
 
       if :os.type() == {:unix, :linux} do
@@ -149,7 +183,7 @@ defmodule LibTmux.PackageCheck do
       IO.puts("packed core consumer: ok")
       """
 
-      {"packed core consumer: ok\n", 0} =
+      result =
         System.cmd(
           elixir,
           ["-pa", Path.join(package, ebin), "-e", code],
@@ -157,13 +191,14 @@ defmodule LibTmux.PackageCheck do
           stderr_to_stdout: true
         )
 
+      unless result == {"packed core consumer: ok\n", 0} do
+        {output, status} = result
+        raise "packed core consumer did not pass (exit #{status})\n#{output}"
+      end
+
       IO.puts("PASS: packed core imported outside the checkout; no Hex runtime dependencies")
 
-      if examples? do
-        LibTmux.Script.require!("../check_examples/check.exs", __DIR__)
-        example_check = LibTmux.ExampleCheck
-        example_check.run(package, consumer)
-      end
+      if example_check, do: example_check.run(package, consumer, mix, elixir)
     after
       File.rm_rf!(root)
     end

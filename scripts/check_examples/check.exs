@@ -18,9 +18,8 @@ defmodule LibTmux.ExampleCheck do
       raise "packed examples require tmux"
   end
 
-  def run(package, consumer) do
+  def run(package, consumer, mix, elixir) do
     ebin = Path.join(package, "_build/prod/lib/libtmux/ebin")
-    elixir = System.find_executable("elixir") || raise "Elixir is required"
     executable = executable()
 
     code = ~S"""
@@ -38,12 +37,15 @@ defmodule LibTmux.ExampleCheck do
       package: package,
       consumer: consumer,
       ebin: ebin,
+      mix: mix,
       elixir: elixir,
       executable: executable,
       code: code
     }
 
     timeout = packed_vm_timeout!()
+
+    check_quickstart(context)
 
     for name <- ["query_values", "encoding_values"] do
       check_pure_example(context, name, timeout)
@@ -111,10 +113,12 @@ defmodule LibTmux.ExampleCheck do
     check_escript(context)
     check_embedded_escript(context)
     check_cli_delivery(context)
+  end
 
+  defp check_quickstart(%{mix: mix, package: package, executable: executable}) do
     {output, status} =
       System.cmd(
-        System.find_executable("mix"),
+        mix,
         [
           "test",
           "test/quickstart_example_integration_test.exs",
@@ -132,7 +136,7 @@ defmodule LibTmux.ExampleCheck do
         stderr_to_stdout: true
       )
 
-    if status != 0, do: raise("packed quickstart failed: #{output}")
+    if status != 0, do: raise("packed quickstart failed with exit #{status}\n#{output}")
     IO.puts("PASS: packed standalone quickstart; success, failure and process retirement")
   end
 
@@ -516,10 +520,7 @@ defmodule LibTmux.ExampleCheck do
     IO.puts("PASS: a halted caller leaves no server behind")
   end
 
-  defp check_mix_recipes(context) do
-    package = context.package
-    consumer = context.consumer
-
+  defp check_mix_recipes(%{package: package, consumer: consumer, mix: mix} = context) do
     File.write!(Path.join(consumer, "mix.exs"), """
     defmodule ExampleConsumer.MixProject do
       use Mix.Project
@@ -528,8 +529,6 @@ defmodule LibTmux.ExampleCheck do
       def application, do: []
     end
     """)
-
-    mix = System.find_executable("mix") || raise "Mix is required"
 
     {_output, 0} =
       System.cmd(mix, ["compile", "--warnings-as-errors"],
@@ -754,6 +753,9 @@ defmodule LibTmux.ExampleCheck do
          "connectionRetired" => true
        }),
        do: :ok
+
+  defp check(name, result),
+    do: raise("packed #{name} returned an unexpected result\n#{inspect(result, limit: 20)}")
 
   defp check_cli_delivery(context) do
     mix = System.find_executable("mix") || raise "Mix is required"
