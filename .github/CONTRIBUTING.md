@@ -68,15 +68,25 @@ $ mix deps.get
 
 tmux is not needed for pure unit or packed-core checks. The
 implementation floor is tmux `3.3`, and support must be proved against that
-version rather than inferred from a newer local binary.
+version rather than inferred from a newer local binary. To install local tmux
+matrix versions (`3.0a` onward, `preview`, or git refs) on Linux or macOS with
+mise, add [`libtmux/mise-tmux`](https://github.com/libtmux/mise-tmux)
+(`v0.1.0`):
+
+```console
+$ mise plugins install tmux https://github.com/libtmux/mise-tmux
+```
+
+```console
+$ mise install tmux@3.3 tmux@3.8
+```
 
 ## Running CI against any tmux
 
 A `plan` job runs [`scripts/ci_plan`](../scripts/ci_plan/README.md) on
 `priv/tmux/support.json` and decides the native cells, so the workflow lists no
-version. The shared
-[`build-tmux` action](https://github.com/libtmux/.github/tree/main/actions/build-tmux)
-builds each cell's tmux. The first and last
+version. [`libtmux/setup-tmux`](https://github.com/libtmux/setup-tmux)
+(`v0.1.0`) installs each cell's tmux. The first and last
 `required_linux` entries are the edges. The release workflow runs the full
 scope before it publishes anything.
 

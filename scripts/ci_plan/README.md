@@ -5,8 +5,8 @@ Plans the native tmux cells of a CI run from
 started it, so no workflow lists a tmux version.
 
 The `plan` job of `scaffold.yml` runs it and feeds the matrix to the `native`
-job. Each cell names a tmux release, tag, branch or commit; the shared
-`build-tmux` action builds it. To try a plan locally:
+job. Each cell names a tmux release, tag, branch or commit;
+`libtmux/setup-tmux` installs it. To try a plan locally:
 
 ```console
 $ elixir scripts/ci_plan/ci_plan.exs plan --event push
