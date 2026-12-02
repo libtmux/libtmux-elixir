@@ -28,6 +28,8 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
+- Include OTP's `:crypto` application in Mix releases that use libtmux
+  to start private servers. (#137)
 - Keep the first failure and its stacktrace when the advanced capture
   example also fails to close. Set `LIBTMUX_EXAMPLE_TIMEOUT_MS` to change
   its control call budgets. (#150)
@@ -45,6 +47,8 @@ Notable changes to `libtmux`.
   compiling a development checkout. (#154)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
   tmux 3.4 package with `libutempter`. (#152)
+- Show how to build and relocate a Mix release for a [pane CLI](docs/ship-a-cli.md).
+  (#137)
 - Document the `:ok` result when another process calls `Server.stop/2`
   on an already retired owned server. (#159)
 
