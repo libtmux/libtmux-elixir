@@ -32,7 +32,6 @@ defmodule LibTmux.MixProject do
           ".github/CONTRIBUTING.md",
           ".github/WRITING.md",
           ".github/SCRIPTS.md",
-          "scripts/*/README.md",
           "assets",
           "docs",
           "priv/tmux"
@@ -126,9 +125,6 @@ defmodule LibTmux.MixProject do
       "LICENSE"
     ]
 
-    scripts =
-      ~w(check_docs_links check_example_docs check_release check_runtime ci_plan docs_preview_cleanup wait_for_hexdocs)
-
     extras =
       Enum.map(extras, fn source ->
         case replacements[source] do
@@ -154,8 +150,8 @@ defmodule LibTmux.MixProject do
     script_links = [{"../../priv/tmux/support.json", blob <> "priv/tmux/support.json"}]
 
     script_extras =
-      for name <- scripts do
-        source = "scripts/#{name}/README.md"
+      for source <- Path.wildcard("scripts/*/README.md") do
+        name = source |> Path.dirname() |> Path.basename()
 
         text =
           Enum.reduce(script_links, File.read!(source), fn {from, to}, text ->
