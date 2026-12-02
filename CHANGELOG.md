@@ -17,6 +17,8 @@ Notable changes to `libtmux`.
 - Check the daemon incarnation for targeted one-shot actions and snapshots
   without running `after-display-message`. Native listing and mutation
   commands keep their configured hooks. (#146)
+- Return a complete empty graph from `LibTmux.Server.snapshot/2` when a live
+  server has zero sessions. (#149)
 
 ### Development
 
