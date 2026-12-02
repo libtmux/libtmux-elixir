@@ -10,6 +10,10 @@ Notable changes to `libtmux`.
   `Server.capabilities/2` or `Control.capabilities/2`. Optional server
   inventory reports native command names, aliases and usage for that daemon.
   See [daemon capabilities](docs/capabilities.md). (#94)
+- Run literal argv to exit with `Program.run/4` on a private Linux tmux
+  3.8 daemon. Use an owned handle to send input, read the bounded pane
+  screen, cancel the application and retire its pane.
+  See [owned applications](docs/owned-program-concept.md). (#139)
 - Plan, apply and retire owned session layouts from versioned JSON on
   an explicit socket with the separate `libtmux_workspace` package. (#156)
 - Share a physical window at an exact session index with
