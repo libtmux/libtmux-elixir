@@ -18,6 +18,11 @@ Notable changes to `libtmux`.
   without running `after-display-message`. Native listing and mutation
   commands keep their configured hooks. (#146)
 
+### Documentation
+
+- Describe the retained-pane status and hook delay observed on Ubuntu's
+  tmux 3.4 package with `libutempter`. (#152)
+
 ### Development
 
 - Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.

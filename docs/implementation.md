@@ -26,6 +26,13 @@ pane's `exit_status` can stay unset and `pane-died` can be delayed until
 another child exits. For timely native exit reporting, use tmux 3.6 or later
 or a build with the [upstream fix](https://github.com/tmux/tmux/commit/fa5f3cef3d651b0eb9abfa77fc37ccade81679b5).
 
+On Ubuntu 24.04's `tmux 3.4-1ubuntu0.2` linked with `libutempter`,
+a snapshot can report `dead: true` with `exit_status: nil` after Linux has
+observed the pane process exit. In a private two-process check, another
+child's exit allowed tmux to report the original status (23) and run its
+`pane-died` hook. Source-built tmux 3.8 reported both before the second
+child exited. Keep an absent status distinct from an exit code of zero.
+
 [The support manifest](../priv/tmux/support.json) records the reference
 cells and the tmux releases to build. Required Linux cells are tmux 3.3, 3.3a,
 3.4 and 3.8 on Elixir 1.20.4/OTP 29.1.2, plus the resolved development
