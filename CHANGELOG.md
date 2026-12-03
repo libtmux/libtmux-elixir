@@ -114,6 +114,8 @@ Notable changes to `libtmux`.
   tests. Report server and pane exits independently. (#164)
 - Reuse one operation slot for exact-target reads in the control tests.
   Release retained publisher handles after wire retirement. (#166)
+- Trace the cold-start supervisor from its first spawn so the test can
+  observe its exit reason after the process has stopped. (#168)
 - Select the test and packed-example tmux executable through
   `LIBTMUX_TEST_TMUX` before falling back to `LIBTMUX_TMUX` and `PATH`,
   treating blank values as unset, and clear `LIBTMUX_SOCKET` and
