@@ -12,20 +12,10 @@ defmodule LibTmux.ServerSocketTest do
   # the shell it runs in.
   @inside_tmux %{"TMUX" => "/run/libtmux-test/followed.sock,4242,0", "TMUX_PANE" => "%0"}
 
-  setup context do
-    if context[:recorder] do
-      dir =
-        Path.join(
-          System.tmp_dir!(),
-          "ltx-socket-#{System.pid()}-#{System.unique_integer([:positive])}"
-        )
-
-      File.mkdir_p!(dir)
-      on_exit(fn -> File.rm_rf!(dir) end)
-      {:ok, recorder: Recorder.build(Path.join(dir, "recorder"))}
-    else
-      :ok
-    end
+  setup_all do
+    recorder = Recorder.build()
+    on_exit(fn -> File.rm!(recorder) end)
+    {:ok, recorder: recorder}
   end
 
   describe "the arguments one-shot execution sends" do
@@ -91,8 +81,6 @@ defmodule LibTmux.ServerSocketTest do
   end
 
   describe "the tmux variables one-shot execution passes" do
-    @describetag :recorder
-
     test "keep TMUX and TMUX_PANE when no socket is chosen", %{recorder: recorder} do
       server = Server.new(executable: recorder, env: @inside_tmux)
 
