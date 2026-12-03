@@ -136,8 +136,6 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
       assert {:ok, %{outcome: :completed, certainty: :acknowledged}} =
                Operation.await(fresh, timeout: Deadline.remaining(deadline))
 
-      assert :ok = Operation.forget(fresh, timeout: Deadline.remaining(deadline))
-
       assert {"replacement\n", 0} =
                OwnedTmux.command(fixture, ["show-options", "-sv", "@publisher_survival"])
 
@@ -165,6 +163,7 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
       cleanup = Deadline.new(950)
       assert :ok = Control.close(replacement, timeout: min(800, Deadline.remaining(cleanup)))
       retire_epoch(replacement_epoch, cleanup)
+      assert :ok = Operation.forget(fresh, timeout: Deadline.remaining(cleanup))
       assert :ok = :sys.terminate(parent, :normal, Deadline.remaining(cleanup))
       exited(persistent, cleanup)
       assert Deadline.remaining(cleanup) > 0

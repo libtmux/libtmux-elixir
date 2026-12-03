@@ -78,13 +78,9 @@ defmodule LibTmux.ControlManagerIntegrationTest do
     assert first.phase == :ready
     literal = ~S"literal,#{safe}"
 
-    {:ok, public} =
-      Control.submit(control, Request.set_user_option("@public", literal), timeout: 800)
-
     assert {:ok, %{outcome: :completed, certainty: :acknowledged}} =
-             Operation.await(public, timeout: 800)
+             Control.execute(control, Request.set_user_option("@public", literal), timeout: 800)
 
-    assert :ok = Operation.forget(public, timeout: 800)
     assert {actual, 0} = OwnedTmux.command(fixture, ["show-options", "-sv", "@public"])
     assert actual == literal <> "\n"
     {operation, lease, waiting, outcome} = operation(first)
