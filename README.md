@@ -31,6 +31,17 @@ Drive tmux from Elixir: [capture][snapshot] sessions, windows and panes as an
 immutable snapshot, [filter][where] it with plain data, then rename, split and
 type through domain actions.
 
+## Packages
+
+### [libtmux](lib)
+
+Capture, filter and act on tmux sessions, windows and panes.
+[API reference](https://libtmux.org/en/elixir/latest/reference/) · [Hex package](https://hex.pm/packages/libtmux) · [Changelog](CHANGELOG.md)
+
+### [libtmux_workspace](packages/workspace)
+
+Plan and apply session and window descriptions against a running tmux server. The [package guide](packages/workspace/README.md) is available in the source checkout.
+
 ## Installation
 
 Add the package to your Mix dependencies:

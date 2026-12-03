@@ -53,6 +53,9 @@ defmodule LibTmux.MixProject do
     # ExDoc flattens extras; keep repository-relative links in the originals.
     replacements = %{
       "README.md" => [
+        {"lib", @source_url <> "/tree/" <> source_ref <> "/lib"},
+        {"packages/workspace", @source_url <> "/tree/" <> source_ref <> "/packages/workspace"},
+        {"packages/workspace/README.md", blob <> "packages/workspace/README.md"},
         {"examples/readme.exs", blob <> "examples/readme.exs"},
         {"assets/README.md", blob <> "assets/README.md"}
       ],
