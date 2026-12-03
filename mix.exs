@@ -57,7 +57,8 @@ defmodule LibTmux.MixProject do
         {"packages/workspace", @source_url <> "/tree/" <> source_ref <> "/packages/workspace"},
         {"packages/workspace/README.md", blob <> "packages/workspace/README.md"},
         {"examples/readme.exs", blob <> "examples/readme.exs"},
-        {"assets/README.md", blob <> "assets/README.md"}
+        {"assets/README.md", blob <> "assets/README.md"},
+        {"examples/capabilities.exs", blob <> "examples/capabilities.exs"}
       ],
       ".github/CONTRIBUTING.md" => [
         {"../.tool-versions", blob <> ".tool-versions"},
@@ -85,6 +86,7 @@ defmodule LibTmux.MixProject do
       "docs/supervised-control.md",
       "docs/recovery.md",
       "docs/owned-server.md",
+      "docs/capabilities.md",
       "docs/advanced-execution.md",
       "docs/mental-model.md",
       "docs/observations.md",
@@ -153,7 +155,7 @@ defmodule LibTmux.MixProject do
       assets: %{"assets" => "assets"},
       groups_for_extras: [
         Tasks:
-          ~r/(first-task|standalone-demo|one-shot-actions|managed-control|supervised-control|recovery|owned-server|advanced-execution)/,
+          ~r/(first-task|standalone-demo|one-shot-actions|managed-control|supervised-control|recovery|owned-server|capabilities|advanced-execution)/,
         "Concepts and reference": ~r/(mental-model|observations|filtering|schema|api-examples)/,
         "Design and internals": ~r/(ownership|encoding|design|implementation)/,
         Contributing: ~r/(AGENTS|CONTRIBUTING|WRITING|SCRIPTS|doc_sources\/scripts\/|LICENSE)/
@@ -161,6 +163,7 @@ defmodule LibTmux.MixProject do
       groups_for_modules: [
         "Observe and select": [
           LibTmux.Server,
+          LibTmux.Capabilities,
           LibTmux.Snapshot,
           LibTmux.Selection,
           LibTmux.Filter,

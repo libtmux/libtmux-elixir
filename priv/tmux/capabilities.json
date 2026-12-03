@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "3.3": "87fe00e8b44901240fc22d7120c1b31e4331f6f5",
+    "3.3a": "0b355ae8114511e1ff6359272b164f1cdf718e80",
+    "3.4": "9ae69c3795ab5ef6b4d760f6398cd9281151f632",
+    "3.5": "ac44566c9c7e3e94d23be6def4c7ae83472543f5",
+    "3.5a": "549c35b06165f6ae023115eb76f83f2cbf945395",
+    "3.6": "0dac7fe434d029a4f0b819cba8eb7963df291990",
+    "3.6a": "cc117b5048f77a4842820f8ebbe3a86e5c077224",
+    "3.6b": "0623d1e968423ad0c192e0d8debf1258671063d5",
+    "3.7": "81f88f8517c9fc5371b56cf117530c6b477c96ac",
+    "3.7a": "0e418b62d259ce8da8970f75732cc6632ee4c3a0",
+    "3.7b": "e802909de06012a4df6209d55e86487c56223163",
+    "3.7c": "e476c1230b958df0cb12977517d24b3dc931375b",
+    "3.8": "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53"
+  },
+  "features": [
+    {
+      "id": "event-wait",
+      "scope": "tmux_primitive",
+      "since": "3.8",
+      "handling": "refuse",
+      "summary": "Register or list native tmux event waiters.",
+      "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/cmd-wait-for.c",
+      "commands": [
+        {
+          "name": "wait-for",
+          "flags": [
+            "-E",
+            "-F",
+            "-l"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event-wait-claim",
+      "scope": "tmux_primitive",
+      "since": "3.8",
+      "handling": "refuse",
+      "summary": "Consume a named pending event waiter, refusing an absent waiter.",
+      "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/cmd-wait-for.c",
+      "commands": [
+        {
+          "name": "wait-for",
+          "flags": [
+            "-E",
+            "-w"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "format-argument-quote",
+      "scope": "tmux_primitive",
+      "since": "3.7",
+      "handling": "refuse",
+      "summary": "Encode a format value as one native tmux argument token.",
+      "source": "https://github.com/tmux/tmux/blob/81f88f8517c9fc5371b56cf117530c6b477c96ac/format.c",
+      "commands": []
+    },
+    {
+      "id": "capture-trim-blank-cells",
+      "scope": "tmux_primitive",
+      "since": "3.4",
+      "handling": "refuse",
+      "summary": "Capture through the last used cell with capture-pane -T.",
+      "source": "https://github.com/tmux/tmux/blob/9ae69c3795ab5ef6b4d760f6398cd9281151f632/cmd-capture-pane.c",
+      "commands": [
+        {
+          "name": "capture-pane",
+          "flags": [
+            "-T"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-split-with-id",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Split a pane with literal argv and report its ID.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-split-window.c",
+      "commands": [
+        {
+          "name": "split-window",
+          "flags": [
+            "-d",
+            "-t",
+            "-P",
+            "-F",
+            "-v"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-retain-on-exit",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Set the retained pane and exit-banner options on a pane.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/options-table.c",
+      "commands": [
+        {
+          "name": "set-option",
+          "flags": [
+            "-p",
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-identity-formats",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Read the pane ID, launcher PID, and dead-state fields.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-display-message.c",
+      "commands": [
+        {
+          "name": "display-message",
+          "flags": [
+            "-p",
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-screen-capture",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Capture the rendered screen and join wrapped lines.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-capture-pane.c",
+      "commands": [
+        {
+          "name": "capture-pane",
+          "flags": [
+            "-p",
+            "-J",
+            "-t",
+            "-S",
+            "-E"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-literal-keys",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Submit literal bytes or named keys to a pane.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-send-keys.c",
+      "commands": [
+        {
+          "name": "send-keys",
+          "flags": [
+            "-H",
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-kill",
+      "scope": "tmux_primitive",
+      "since": "3.3",
+      "handling": "refuse",
+      "summary": "Remove an exact pane.",
+      "source": "https://github.com/tmux/tmux/blob/87fe00e8b44901240fc22d7120c1b31e4331f6f5/cmd-kill-pane.c",
+      "commands": [
+        {
+          "name": "kill-pane",
+          "flags": [
+            "-t"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pane-generation-fence",
+      "scope": "tmux_primitive",
+      "since": "3.8",
+      "handling": "refuse",
+      "summary": "Invalidate a pane marker when native pane-created announces a respawn, and guard a pane command in the same queue.",
+      "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/spawn.c",
+      "commands": [
+        {"name": "set-hook", "flags": ["-p", "-t"]},
+        {"name": "set-option", "flags": ["-p", "-u", "-t"]},
+        {"name": "if-shell", "flags": ["-F", "-t"]}
+      ]
+    },
+    {
+      "id": "pane-rendered-history",
+      "scope": "tmux_primitive",
+      "since": "3.8",
+      "handling": "refuse",
+      "summary": "Observe the retained and discarded terminal history alongside rendered pane capture.",
+      "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/format.c",
+      "commands": [
+        {"name": "display-message", "flags": ["-p", "-t"]},
+        {"name": "capture-pane", "flags": ["-p", "-J", "-S", "-E", "-t"]}
+      ]
+    }
+  ]
+}
