@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <dirent.h>
@@ -365,9 +367,172 @@ static void exec_result(struct state *s) {
     else if (errno != EINTR && errno != EAGAIN) { close_fd(&s->exec_fd); fail(s, 2, errno); }
 }
 
+/* A tmux pane runs this launcher before it runs the application. The
+ * connected owner releases the child and can cancel it without using keys.
+ * The application's stdin, stdout and stderr remain the pane's PTY. */
+static int program_connect(const char *path) {
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    if (strlen(path) >= sizeof address.sun_path) return -1;
+    strcpy(address.sun_path, path);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd == -1) return -1;
+    if (connect(fd, (struct sockaddr *)&address, sizeof address) == -1) {
+        close(fd); return -1;
+    }
+    return fd;
+}
+
+static int program_command(int fd, int timeout) {
+    struct pollfd input = {fd, POLLIN, 0};
+    int ready = poll(&input, 1, timeout);
+    if (ready == 0 || (ready < 0 && errno == EINTR)) return 0;
+    unsigned char command;
+    if (ready > 0 && read(fd, &command, 1) == 1) return command;
+    return -1;
+}
+
+static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
+                         pid_t supervisor, int exec_error) {
+    int error;
+    signal(SIGCHLD, SIG_DFL); signal(SIGTERM, SIG_DFL);
+    signal(SIGHUP, SIG_DFL); signal(SIGINT, SIG_DFL);
+    signal(SIGQUIT, SIG_DFL); signal(SIGPIPE, SIG_DFL);
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) == -1) goto failed;
+    if (getppid() != supervisor) _exit(122);
+    if (child_fds(exec_error) == -1) goto failed;
+    if (*cwd != '\0' && (chdir(cwd) == -1 || setenv("PWD", cwd, 1) == -1)) goto failed;
+    for (size_t i = 0; i < env_count; i++)
+        if (putenv(env[i]) == -1) goto failed;
+    execv(argv[0], argv);
+failed:
+    error = errno;
+    ssize_t result = write(exec_error, &error, sizeof error);
+    (void)result;
+    _exit(127);
+}
+
+static int program_interrupted(int socket_fd, int launcher_fd) {
+    struct pollfd inputs[] = {
+        {socket_fd, POLLIN, 0}, {launcher_fd, POLLIN, 0}, {STDIN_FILENO, 0, 0}
+    };
+    int ready = poll(inputs, 3, 10);
+    if (ready == -1) return errno != EINTR;
+    if (inputs[1].revents || inputs[2].revents) return 1;
+    return inputs[0].revents && program_command(socket_fd, 0) != 0;
+}
+
+static int program_wait(pid_t child, int socket_fd, int launcher_fd, int *status) {
+    int64_t lifetime = now_ms() + 120000, escalate = 0, abandon = 0;
+    int command = 0;
+    for (;;) {
+        pid_t reaped = waitpid(child, status, WNOHANG);
+        if (reaped == child) return 0;
+        if (reaped < 0 && errno != EINTR) return -1;
+        if (escalate == 0 && (command != 0 || now_ms() >= lifetime)) {
+            (void)kill(child, SIGTERM);
+            escalate = now_ms() + 250;
+        } else if (escalate > 0 && abandon == 0 && now_ms() >= escalate) {
+            (void)kill(child, SIGKILL);
+            abandon = now_ms() + 750;
+        } else if (abandon > 0 && now_ms() >= abandon) {
+            return 1;
+        }
+        if (escalate != 0) (void)poll(NULL, 0, 10);
+        else command = program_interrupted(socket_fd, launcher_fd);
+    }
+}
+
+static int program_reap(void) {
+    int64_t deadline = now_ms() + 750;
+    do {
+        kill_adopted();
+        pid_t result;
+        do { result = waitpid(-1, NULL, WNOHANG); } while (result > 0);
+        if (result < 0 && errno == ECHILD) return 0;
+        (void)poll(NULL, 0, 10);
+    } while (now_ms() < deadline);
+    return -1;
+}
+
+static int program_supervise(int fd, int launcher, const char *cwd,
+                             char **env, size_t env_count, char **argv) {
+    int report[2];
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1 || pipe2(report, O_CLOEXEC) == -1) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    pid_t supervisor = getpid();
+    pid_t child = fork();
+    if (child < 0) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    if (child == 0) {
+        close(report[0]);
+        program_exec(argv, cwd, env, env_count, supervisor, report[1]);
+    }
+    close(report[1]);
+    (void)dprintf(fd, "S %ld\n", (long)child);
+
+    int status;
+    int waited = program_wait(child, fd, launcher, &status);
+    int retired = program_reap();
+    if (waited != 0 || retired != 0) return 122;
+    int exec_error;
+    ssize_t size;
+    do { size = read(report[0], &exec_error, sizeof exec_error); } while (size < 0 && errno == EINTR);
+    if (size == sizeof exec_error) (void)dprintf(fd, "X %d\n", exec_error);
+    else if (size != 0) return 122;
+    else if (WIFEXITED(status)) (void)dprintf(fd, "E %d\n", WEXITSTATUS(status));
+    else if (WIFSIGNALED(status)) (void)dprintf(fd, "K %d\n", WTERMSIG(status));
+    else return 122;
+    return 0;
+}
+
+static int program_pane(const char *path, const char *cwd, char **env,
+                        size_t env_count, char **argv) {
+    signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
+    signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1) return 122;
+    int fd = program_connect(path);
+    if (fd == -1) return 122;
+    if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
+        return 122;
+
+    /* Keep the application subreaper alive if tmux loses its pane process. */
+    int lifetime[2];
+    if (pipe2(lifetime, O_CLOEXEC) == -1) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    pid_t supervisor = fork();
+    if (supervisor == -1) {
+        (void)dprintf(fd, "X %d\n", errno); return 122;
+    }
+    if (supervisor == 0) {
+        close(lifetime[1]);
+        return program_supervise(fd, lifetime[0], cwd, env, env_count, argv);
+    }
+    close(lifetime[0]);
+
+    int status;
+    pid_t result;
+    do { result = waitpid(supervisor, &status, 0); } while (result == -1 && errno == EINTR);
+    close(lifetime[1]);
+    if (result == supervisor && WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+
+    /* A lost supervisor can leave an exit status unknown even after its tree is gone. */
+    (void)dprintf(fd, program_reap() == 0 ? "J\n" : "U\n");
+    return 122;
+}
+
 int main(int argc, char **argv) {
     /* tmux treats one command argument as shell text; preserve singleton argv. */
     if (argc != 1) {
+        if (argc >= 6 && strcmp(argv[1], "--program-pane") == 0) {
+            char *end;
+            unsigned long count = strtoul(argv[4], &end, 10);
+            if (end != argv[4] && *end == '\0' && count <= 16 &&
+                count < (unsigned long)argc - 5 && argv[5 + count][0] == '/')
+                return program_pane(argv[2], argv[3], argv + 5, count, argv + 5 + count);
+        }
         if (argc == 3 && strcmp(argv[1], "--exec-one") == 0 && argv[2][0] &&
             strnlen(argv[2], 65536) < 65536)
             execvp(argv[2], argv + 2);

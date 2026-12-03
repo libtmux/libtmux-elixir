@@ -95,6 +95,7 @@ defmodule LibTmux.ExampleCheck do
       "PASS: packed supervision recipe; stale handles, explicit recovery and unknown cleanup"
     )
 
+    check_program(context)
     singleton_argv(context)
     failure_paths(context)
     check_mix_recipes(context)
@@ -252,11 +253,42 @@ defmodule LibTmux.ExampleCheck do
   defp json_lines(output),
     do: output |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
 
-  defp example(context, example) do
+  defp example(context, example), do: context |> example_output(example) |> json_lines()
+
+  defp example_output(context, example) do
     {output, _sandbox} =
       program(context, ["-pa", context.ebin, "-e", context.code, "--", context.ebin, example])
 
-    json_lines(output)
+    output
+  end
+
+  defp check_program(context) do
+    comparator = Path.join(context.package, "examples/compare_program_files.exs")
+    run_to_exit = Path.join(context.package, "examples/run_application.exs")
+    interactive = Path.join(context.package, "examples/interact_with_application.exs")
+    true = Enum.all?([comparator, run_to_exit, interactive], &File.regular?/1)
+    {version, 0} = System.cmd(context.executable, ["-V"])
+
+    if version == "tmux 3.8\n" do
+      digest =
+        :sha256
+        |> :crypto.hash("one complete file\n")
+        |> Base.encode16(case: :lower)
+
+      expected = "left exit=0 sha256=#{digest}\nright signal=15 cleanup=retired\n"
+      ^expected = example_output(context, comparator)
+      IO.puts("PASS: packed owned program comparator; observed exit, signal and teardown")
+
+      "exit=0 screen=application complete pane=removed\n" =
+        example_output(context, run_to_exit)
+
+      IO.puts("PASS: packed owning application run; observed exit, screen and pane removal")
+
+      "exit=0 input_bytes=5 pane=removed\n" = example_output(context, interactive)
+      IO.puts("PASS: packed interactive application; observed PTY input and pane removal")
+    else
+      IO.puts("SKIP: packed owned program examples require tmux 3.8; sources are present")
+    end
   end
 
   defp cases(context, script, example) do

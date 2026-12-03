@@ -1,0 +1,941 @@
+defmodule LibTmux.ProgramIntegrationTest do
+  use ExUnit.Case, async: false
+
+  alias LibTmux.{Command, Deadline, Pane, Program, Ref, Selection, Server, Snapshot}
+  alias LibTmux.Test.{Processes, TmuxPath}
+
+  @moduletag :integration
+
+  @supported (case TmuxPath.available() do
+                nil -> false
+                executable -> System.cmd(executable, ["-V"]) == {"tmux 3.8\n", 0}
+              end)
+
+  describe "on tmux 3.8" do
+    @describetag skip: if(@supported, do: false, else: "requires tmux 3.8")
+
+    test "owning run returns the exit and removes its pane" do
+      with_program_server(fn server, target ->
+        directory = Path.dirname(server.socket)
+        argv = ["/bin/sh", "-c", ~S(/bin/pwd -P; printf '%s' "$WITNESS"; exit 23)]
+
+        assert {:ok, %{exit: {:status, 23}, screen: screen, pane_cleanup: :removed}} =
+                 Program.run(
+                   server,
+                   target,
+                   argv,
+                   cwd: directory,
+                   env: %{"WITNESS" => "run $HOME ;"},
+                   axis: :horizontal,
+                   size: {:cells, 60}
+                 )
+
+        assert screen =~ directory
+        assert screen =~ "run $HOME ;"
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+      end)
+    end
+
+    test "owning run confirms timeout cancellation and removes its accepted pane" do
+      with_program_server(fn server, target ->
+        fifo = Path.join(Path.dirname(server.socket), "wait-for-writer")
+        {_, 0} = System.cmd("mkfifo", [fifo])
+
+        assert {:error, %{kind: :program_timeout, phase: :run, details: %{cleanup: cleanup}}} =
+                 Program.run(
+                   server,
+                   target,
+                   ["/bin/cat", fifo],
+                   timeout: 600,
+                   cleanup_timeout: 2_000
+                 )
+
+        assert {:ok, %{exit: {:signal, 15}, cleanup: :retired, pane_cleanup: :removed}} =
+                 cleanup
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+      end)
+    end
+
+    test "a fast replacement cannot lend its screen or be removed by an older handle" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/usr/bin/printf", "original"])
+        assert {:ok, %{exit: {:status, 0}, screen: screen}} = await(program)
+        assert screen =~ "original"
+
+        assert {:ok, _} =
+                 Server.run(
+                   server,
+                   Command.new("respawn-pane", [
+                     "-k",
+                     "-t",
+                     program.pane.id,
+                     "/usr/bin/printf",
+                     "replacement"
+                   ])
+                 )
+
+        assert {:ok, %{exit: {:status, 0}, screen: {:error, %{kind: :program_pane_unavailable}}}} =
+                 await(program)
+
+        assert {:error, %{kind: :program_pane_unavailable, certainty: :no_write}} =
+                 Program.close(program, 2_000)
+
+        assert {:ok, %{value: replacement}} = Pane.capture(server, program.pane)
+        assert replacement =~ "replacement"
+      end)
+    end
+
+    test "losing the native pane launcher retires a resistant worker and descendant" do
+      with_program_server(fn server, target ->
+        source = ~S(trap '' HUP INT TERM; /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+        launcher = Processes.identity!(program.launcher)
+        child = Processes.identity!(program.pid)
+        descendant = wait_for_pid(server, program.pane, Deadline.new(2_000))
+        tree = [child, Processes.identity!(descendant)]
+
+        try do
+          assert Processes.alive?(launcher)
+          assert {_, 0} = System.cmd("kill", ["-KILL", Integer.to_string(program.launcher)])
+
+          assert {:ok, %{exit: {:signal, 9}, cleanup: :retired}} = await(program)
+          assert :ok = Processes.await_exit([launcher | tree], 2_000)
+        after
+          for {pid, _} = identity <- tree, Processes.alive?(identity) do
+            System.cmd("kill", ["-KILL", Integer.to_string(pid)])
+          end
+        end
+      end)
+    end
+
+    test "losing the owner retires the old process tree while a sibling stays live" do
+      with_program_server(fn server, target ->
+        source =
+          ~S(trap '' HUP INT TERM; /usr/bin/setsid /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+        {:ok, sibling} = Program.start(server, target, ["/bin/cat"])
+        descendant = wait_for_pid(server, program.pane, Deadline.new(2_000))
+        tree = Enum.map([program.launcher, program.pid, descendant], &Processes.identity!/1)
+        sibling_pid = Processes.identity!(sibling.pid)
+
+        monitor = Process.monitor(program.owner)
+        Process.exit(program.owner, :kill)
+        assert_receive {:DOWN, ^monitor, :process, _, :killed}
+        assert {:error, %{kind: :program_result_unproved, certainty: :unknown}} = await(program)
+        assert :ok = Processes.await_exit(tree, 2_000)
+        assert Processes.alive?(sibling_pid)
+        assert {:ok, %{cleanup: :retired, pane_cleanup: :removed}} = Program.close(sibling, 2_000)
+      end)
+    end
+
+    test "losing the supervisor proves retirement independently from its missing exit status" do
+      with_program_server(fn server, target ->
+        source =
+          ~S(trap '' HUP INT TERM; /usr/bin/setsid /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+        descendant = wait_for_pid(server, program.pane, Deadline.new(2_000))
+
+        [_, native_parent] =
+          Regex.run(~r/^PPid:\s+(\d+)$/m, File.read!("/proc/#{program.pid}/status"))
+
+        supervisor = String.to_integer(native_parent)
+        ids = [program.pid, supervisor, descendant, program.launcher]
+        tree = Enum.map(ids, &Processes.identity!/1)
+
+        try do
+          assert {_, 0} = System.cmd("kill", ["-KILL", native_parent])
+
+          assert {:error, %{kind: :program_result_unproved, details: %{cleanup: :retired}}} =
+                   await(program)
+
+          assert :ok = Processes.await_exit(tree, 2_000)
+
+          assert {:error, %{kind: :program_result_unproved, details: %{pane_cleanup: :removed}}} =
+                   Program.close(program, 2_000)
+
+          assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+          assert pane.id == target.id
+        after
+          for {pid, _} = identity <- tree, Processes.alive?(identity) do
+            System.cmd("kill", ["-KILL", Integer.to_string(pid)])
+          end
+        end
+      end)
+    end
+
+    test "reports the qualified daemon and every required primitive before creating a pane" do
+      with_program_server(fn server, target ->
+        directory = Path.dirname(server.socket)
+        entries = File.ls!(directory)
+
+        assert {:ok, report} = Program.capabilities(server, target)
+        assert report.daemon_version == "3.8"
+        assert report.server_instance == target.server_instance
+        assert length(Program.required_primitives()) == 8
+        assert {:ok, %{name: "if-shell"}} = LibTmux.Capabilities.command(report, "if-shell")
+
+        for id <- Program.required_primitives() do
+          assert {:ok, %{supported: true}} = LibTmux.Capabilities.require(report, id)
+        end
+
+        expired = %{target | server_instance: "expired"}
+
+        assert {:error, %{kind: :stale_target, certainty: :no_write}} =
+                 Program.start(server, expired, ["/usr/bin/true"])
+
+        assert {:error, %{kind: :invalid_program_directory, certainty: :no_write}} =
+                 Program.start(server, target, ["/usr/bin/true"], cwd: "./relative")
+
+        assert {:error, %{kind: :invalid_program_environment, certainty: :no_write}} =
+                 Program.start(server, target, ["/usr/bin/true"], env: %{"BAD=KEY" => "x"})
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+        assert File.ls!(directory) == entries
+      end)
+    end
+
+    test "a changed daemon start witness refuses before the split" do
+      executable = tmux_with_wrong_start_witness()
+
+      with_program_server(executable, fn server, target ->
+        directory = Path.dirname(server.socket)
+        marker = Path.join(directory, "application-started")
+
+        assert {:ok, %{stdout: started}} =
+                 Server.run(server, Command.new("display-message", ["-p", ~S"#{start_time}"]))
+
+        assert String.to_integer(String.trim(started)) > 1
+
+        assert {:error, %{kind: :program_pane_unavailable, phase: :split, certainty: :no_write}} =
+                 Program.start(server, target, ["/usr/bin/touch", marker])
+
+        refute File.exists?(marker)
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+        assert File.ls!(directory) == ["tmux.sock"]
+      end)
+    end
+
+    test "short-lived literal argv preserves empty and shell-significant arguments" do
+      with_program_server(fn server, target ->
+        {:ok, session_ref} = Ref.new(:session, "$0", target.server_instance)
+
+        assert {:error, %{kind: :invalid_program_target, certainty: :no_write}} =
+                 Program.start(server, session_ref, ["/usr/bin/true"])
+
+        argv = ["/usr/bin/printf", "<%s><%s><%s>", "", "a;", ~S($HOME & 'b')]
+        {:ok, program} = Program.start(server, target, argv)
+        assert {:ok, %{exit: {:status, 0}, cleanup: :retired, screen: screen}} = await(program)
+        assert screen =~ ~S(<><a;><$HOME & 'b'>)
+
+        assert {:error, %{kind: :program_finished, phase: :input}} =
+                 Program.send_text(program, "late")
+      end)
+    end
+
+    test "reports normal exit 143, termination by SIGTERM and exec failure separately" do
+      with_program_server(fn server, target ->
+        {:ok, exited} = Program.start(server, target, ["/bin/sh", "-c", "printf final; exit 143"])
+        assert {:ok, %{exit: {:status, 143}, screen: screen}} = await(exited)
+        assert screen =~ "final"
+
+        {:ok, signalled} = Program.start(server, target, ["/bin/sh", "-c", ~S(kill -TERM "$$")])
+        assert {:ok, %{exit: {:signal, 15}, cleanup: :retired}} = await(signalled)
+
+        missing = Path.join(Path.dirname(server.socket), "no-executable")
+        {:ok, failed} = Program.start(server, target, [missing])
+        assert {:ok, %{exit: {:launch_failed, 2}, cleanup: :retired}} = await(failed)
+      end)
+    end
+
+    test "wait timeout leaves a FIFO reader alive, then cancel reaps only that worker" do
+      with_program_server(fn server, target ->
+        dir = Path.dirname(server.socket)
+        path = Path.join(dir, "left; $file")
+        fifo = Path.join(dir, "right")
+        input = "file comparison"
+        File.write!(path, input)
+        {_, 0} = System.cmd("mkfifo", [fifo])
+
+        {:ok, right} = Program.start(server, target, ["/usr/bin/sha256sum", "--", fifo])
+        right_child = Processes.identity!(right.pid)
+        right_launcher = Processes.identity!(right.launcher)
+
+        {:ok, left} = Program.start(server, target, ["/usr/bin/sha256sum", "--", path])
+        assert {:ok, %{exit: {:status, 0}, cleanup: :retired, screen: screen}} = await(left)
+        assert screen =~ Base.encode16(:crypto.hash(:sha256, input), case: :lower)
+
+        assert {:error, %{kind: :program_timeout, phase: :await}} = Program.await(right, 25)
+        assert :ok = :sys.suspend(right.owner)
+
+        try do
+          assert {:error, %{kind: :program_timeout, phase: :cancel}} = Program.cancel(right, 25)
+        after
+          :sys.resume(right.owner)
+        end
+
+        assert {:error, %{kind: :program_timeout, phase: :await}} = Program.await(right, 25)
+        assert Processes.alive?(right_child)
+
+        assert {:ok, %{exit: {:signal, 15}, cleanup: :retired, screen: right_screen}} =
+                 Program.cancel(right, 3_000)
+
+        assert is_binary(right_screen)
+        assert :ok = Processes.await_exit([right_child, right_launcher])
+        assert {:ok, %{exit: {:status, 0}, screen: ^screen}} = await(left)
+      end)
+    end
+
+    test "interactive sibling survives cancellation of a resistant application tree" do
+      with_program_server(fn server, target ->
+        source = ~S(IFS= read -r line; printf 'received=<%s>' "$line")
+        {:ok, reader} = Program.start(server, target, ["/bin/sh", "-c", source])
+        reader_ids = Enum.map([reader.pid, reader.launcher], &Processes.identity!/1)
+
+        source = ~S(trap '' INT TERM; /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
+        {:ok, resistant} = Program.start(server, target, ["/bin/sh", "-c", source])
+        resistant_ids = Enum.map([resistant.pid, resistant.launcher], &Processes.identity!/1)
+        descendant = wait_for_pid(server, resistant.pane, Deadline.new(2_000))
+        descendant_id = Processes.identity!(descendant)
+
+        assert :ok = Program.send_keys(resistant, ["C-c"])
+        assert {:error, %{kind: :program_timeout}} = Program.await(resistant, 50)
+        assert {:error, %{kind: :program_timeout}} = Program.await(reader, 25)
+        assert Processes.alive?(descendant_id)
+
+        assert {:ok, %{exit: {:signal, 9}, cleanup: :retired, screen: screen}} =
+                 Program.cancel(resistant, 3_000)
+
+        assert screen =~ "ready:"
+        assert :ok = Processes.await_exit([descendant_id | resistant_ids])
+        assert Enum.all?(reader_ids, &Processes.alive?/1)
+
+        assert :ok = Program.send_text(reader, ~S(a; $HOME))
+        assert :ok = Program.send_keys(reader, ["Enter"])
+        assert {:ok, %{exit: {:status, 0}, screen: screen}} = await(reader)
+        assert screen =~ ~S(received=<a; $HOME>)
+        assert :ok = Processes.await_exit(reader_ids)
+      end)
+    end
+
+    test "closing the creating process retires its active launcher and child" do
+      with_program_server(fn server, target ->
+        parent = self()
+
+        {caller, monitor} =
+          spawn_monitor(fn ->
+            {:ok, program} = Program.start(server, target, ["/bin/cat"])
+            ids = Enum.map([program.pid, program.launcher], &Processes.identity!/1)
+            send(parent, {:started, ids})
+
+            receive do
+              :leave -> :ok
+            end
+          end)
+
+        assert_receive {:started, identities}, 2_000
+        send(caller, :leave)
+        assert_receive {:DOWN, ^monitor, :process, ^caller, :normal}
+        assert :ok = Processes.await_exit(identities)
+      end)
+    end
+
+    test "post-split failure keeps the cause and removes the retained pane before release" do
+      executable = faulting_tmux()
+
+      with_program_server(executable, fn server, target ->
+        marker = Path.join(Path.dirname(server.socket), "application-started")
+
+        assert {:error,
+                %{
+                  kind: :command_error,
+                  phase: :command,
+                  details: %{
+                    program_phase: :retain_screen,
+                    pane_id: "%1",
+                    exit_status: 7,
+                    cleanup: :pane_removed
+                  }
+                }} = Program.start(server, target, ["/usr/bin/touch", marker])
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+        refute File.exists?(marker)
+        assert File.ls!(Path.dirname(server.socket)) == ["tmux.sock"]
+      end)
+    end
+
+    test "owning startup expiry gets a separate budget to remove its accepted pane" do
+      {executable, _fault, _setup} = slow_setup_tmux()
+
+      with_program_server(executable, fn server, target ->
+        receipt = Path.join(Path.dirname(server.socket), "application-started")
+
+        assert {:error, %{kind: :timeout, details: %{pane_id: "%1", cleanup: :pane_removed}}} =
+                 Program.run(server, target, ["/usr/bin/touch", receipt],
+                   timeout: 600,
+                   cleanup_timeout: 2_000
+                 )
+
+        refute File.exists?(receipt)
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+      end)
+    end
+
+    test "unproved startup cleanup retains an exact retry handle" do
+      {executable, fault, _setup} = slow_setup_tmux()
+      File.touch!(fault)
+
+      with_program_server(executable, fn server, target ->
+        receipt = Path.join(Path.dirname(server.socket), "application-started")
+
+        assert {:error,
+                %{
+                  kind: :timeout,
+                  details: %{cleanup: {:pane_removal_unproved, _}, handle: pending}
+                }} =
+                 Program.start(server, target, ["/usr/bin/touch", receipt], timeout: 600)
+
+        refute File.exists?(receipt)
+        File.rm!(fault)
+
+        assert {:ok, %{pane_cleanup: :removed, application: :unproved}} =
+                 Program.close(pending, 2_000)
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+      end)
+    end
+
+    test "creator death before split removes the listener while the daemon stays alive" do
+      {executable, receipt} = blocked_split_tmux()
+
+      with_program_server(executable, fn server, target ->
+        marker = Path.join(Path.dirname(server.socket), "application-started")
+
+        {caller, monitor} =
+          spawn_monitor(fn -> Program.start(server, target, ["/usr/bin/touch", marker]) end)
+
+        try do
+          wait_for_file(receipt, Deadline.new(2_000))
+          assert [listener] = Path.wildcard(Path.join(Path.dirname(server.socket), "p-*"))
+          Process.exit(caller, :kill)
+          assert_receive {:DOWN, ^monitor, :process, ^caller, :killed}
+          wait_for_absence(listener, Deadline.new(2_000))
+
+          refute File.exists?(marker)
+          assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+          assert pane.id == target.id
+        after
+          if Process.alive?(caller), do: Process.exit(caller, :kill)
+        end
+      end)
+    end
+
+    test "creator death after the split receipt removes the waiting launcher's pane" do
+      {executable, _fault, setup} = slow_setup_tmux()
+
+      with_program_server(executable, fn server, target ->
+        marker = Path.join(Path.dirname(server.socket), "application-started")
+
+        {creator, monitor} =
+          spawn_monitor(fn -> Program.start(server, target, ["/usr/bin/touch", marker]) end)
+
+        try do
+          wait_for_file(setup, Deadline.new(2_000))
+          assert [listener] = Path.wildcard(Path.join(Path.dirname(server.socket), "p-*"))
+          assert {:ok, %{pid: pid}} = server |> Server.snapshot!() |> Snapshot.fetch(:pane, "%1")
+          launcher = Processes.identity!(pid)
+
+          Process.exit(creator, :kill)
+          assert_receive {:DOWN, ^monitor, :process, ^creator, :killed}
+          wait_for_absence(listener, Deadline.new(2_000))
+          wait_for_panes(server, [target.id], Deadline.new(2_000))
+          assert :ok = Processes.await_exit([launcher], 2_000)
+          refute File.exists?(marker)
+        after
+          if Process.alive?(creator), do: Process.exit(creator, :kill)
+        end
+      end)
+    end
+
+    test "creator death keeps cleanup responsibility for a pending startup handle" do
+      {executable, fault, _setup} = slow_setup_tmux()
+      File.touch!(fault)
+      test = self()
+
+      with_program_server(executable, fn server, target ->
+        {creator, monitor} =
+          spawn_monitor(fn ->
+            result = Program.start(server, target, ["/bin/true"], timeout: 600)
+            send(test, {self(), result})
+            wait_for_test()
+          end)
+
+        try do
+          assert_receive {^creator, {:error, %{details: %{handle: pending}}}}, 3_000
+          assert {:ok, _} = server |> Server.snapshot!() |> Snapshot.fetch(:pane, pending.pane.id)
+          File.rm!(fault)
+          Process.exit(creator, :kill)
+          assert_receive {:DOWN, ^monitor, :process, ^creator, :killed}
+          wait_for_panes(server, [target.id], Deadline.new(2_000))
+        after
+          if Process.alive?(creator), do: Process.exit(creator, :kill)
+        end
+      end)
+    end
+
+    test "creator death retires an active detached process tree and leaves a sibling" do
+      source =
+        ~S(trap '' HUP INT TERM; /usr/bin/setsid /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
+
+      test = self()
+
+      with_program_server(fn server, target ->
+        {:ok, sibling} = Program.start(server, target, ["/bin/cat"])
+        sibling_identity = Processes.identity!(sibling.pid)
+
+        {creator, monitor} =
+          spawn_monitor(fn ->
+            send(test, {self(), Program.start(server, target, ["/bin/sh", "-c", source])})
+            wait_for_test()
+          end)
+
+        try do
+          assert_receive {^creator, {:ok, program}}, 2_000
+          descendant = wait_for_pid(server, program.pane, Deadline.new(2_000))
+          tree = Enum.map([program.launcher, program.pid, descendant], &Processes.identity!/1)
+          Process.exit(creator, :kill)
+          assert_receive {:DOWN, ^monitor, :process, ^creator, :killed}
+
+          assert :ok = Processes.await_exit(tree, 2_000)
+          wait_for_panes(server, [target.id, sibling.pane.id], Deadline.new(2_000))
+          assert Processes.alive?(sibling_identity)
+          assert {:ok, %{pane_cleanup: :removed}} = Program.close(sibling, 2_000)
+        after
+          if Process.alive?(creator), do: Process.exit(creator, :kill)
+        end
+      end)
+    end
+
+    test "active and retained programs keep bounded admission slots until close" do
+      with_program_server(fn server, target ->
+        assert {:ok, active} =
+                 Program.start(server, target, ["/bin/cat"], axis: :horizontal, size: {:cells, 1})
+
+        programs =
+          for _ <- 1..15 do
+            assert {:ok, handle} =
+                     Program.start(server, target, ["/bin/true"],
+                       axis: :horizontal,
+                       size: {:cells, 1}
+                     )
+
+            assert {:ok, %{exit: {:status, 0}}} = await(handle)
+            handle
+          end
+
+        before = Server.snapshot!(server)
+
+        assert {:error, %{kind: :program_capacity, certainty: :no_write}} =
+                 Program.start(server, target, ["/bin/true"])
+
+        assert before.panes == Server.snapshot!(server).panes
+
+        assert {:ok, %{exit: {:signal, 15}, pane_cleanup: :removed}} =
+                 Program.close(active, 2_000)
+
+        refute Process.alive?(active.owner)
+        assert {:ok, next} = Program.start(server, target, ["/bin/true"])
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(next, 2_000)
+
+        for handle <- programs do
+          assert {:ok, %{pane_cleanup: :removed}} = Program.close(handle, 2_000)
+        end
+      end)
+    end
+
+    test "an expired admission cannot split after the supervisor resumes" do
+      with_program_server(fn server, target ->
+        supervisor = Process.whereis(LibTmux.Program.Supervisor)
+        directory = Path.dirname(server.socket)
+        marker = Path.join(directory, "application-started")
+        :ok = :sys.suspend(supervisor)
+
+        attempt =
+          Task.async(fn ->
+            Program.start(server, target, ["/usr/bin/touch", marker], timeout: 100)
+          end)
+
+        outcome =
+          try do
+            Task.yield(attempt, 800)
+          after
+            :ok = :sys.resume(supervisor)
+          end
+
+        assert {:ok, {:error, %{kind: :program_timeout, certainty: :no_write}}} = outcome
+        assert is_list(Task.Supervisor.children(supervisor))
+        assert File.ls!(directory) == ["tmux.sock"]
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+        assert {:ok, %{exit: {:status, 0}}} = Program.run(server, target, ["/bin/true"])
+        refute File.exists?(marker)
+      end)
+    end
+
+    test "close preserves removal evidence if the supervisor is suspended" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/true"])
+        assert {:ok, %{exit: {:status, 0}}} = await(program)
+        supervisor = Process.whereis(LibTmux.Program.Supervisor)
+        :ok = :sys.suspend(supervisor)
+        closing = Task.async(fn -> Program.close(program, 300) end)
+
+        outcome =
+          try do
+            Task.yield(closing, 800)
+          after
+            :ok = :sys.resume(supervisor)
+          end
+
+        assert {:ok,
+                {:error,
+                 %{
+                   kind: :program_timeout,
+                   phase: :owner_retirement,
+                   details: %{pane_cleanup: :removed, application: %{exit: {:status, 0}}}
+                 }}} = outcome
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+      end)
+    end
+
+    test "captures the last unterminated row of a bounded screen after output pressure" do
+      with_program_server(fn server, target ->
+        source = ~S"""
+        /usr/bin/awk 'BEGIN {
+          for (i=1; i<=125000; i++) printf "%06d 0123456789012345678901234567890123456789\n", i
+        }'
+        printf final-marker
+        """
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+
+        assert {:ok, %{exit: {:status, 0}, screen: screen, history: history}} =
+                 Program.await(program, 6_000)
+
+        assert is_binary(screen)
+        assert byte_size(screen) <= 65_536
+        assert screen =~ "final-marker"
+        refute screen =~ "000001 "
+        assert %{retained: retained, discarded: discarded} = history
+        assert retained in 1..2_000
+        assert discarded > 100_000
+
+        IO.puts(
+          JSON.encode!(%{
+            pressure_rows: 125_000,
+            screen_bytes: byte_size(screen),
+            history: history
+          })
+        )
+      end)
+    end
+
+    test "a replacement immediately before dispatch receives no input from the old handle" do
+      executable = replacing_tmux()
+
+      with_program_server(executable, fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/cat"])
+        assert {:ok, %{screen: screen}} = Program.screen(program)
+        assert is_binary(screen)
+
+        assert {:error, %{kind: :program_pane_unavailable, phase: :input, certainty: :no_write}} =
+                 Program.send_text(program, "late-input")
+
+        assert {:ok, %{cleanup: :retired, screen: {:error, _}}} = await(program)
+        matched = %{server | executable: TmuxPath.executable()}
+        assert {:ok, _} = Pane.send_text(matched, program.pane, "replacement-input")
+        assert {:ok, _} = Pane.send_keys(matched, program.pane, ["Enter"])
+        screen = wait_for_screen(matched, program.pane, "replacement-input", Deadline.new(1_000))
+        refute screen =~ "late-input"
+      end)
+    end
+  end
+
+  @tag skip: if(@supported, do: "requires a release other than 3.8", else: false)
+  test "unsupported release refuses before creating an application pane or socket" do
+    with_program_server(fn server, target ->
+      directory = Path.dirname(server.socket)
+      entries = File.ls!(directory)
+
+      assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
+               Program.capabilities(server, target)
+
+      assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
+               Program.start(server, target, ["/usr/bin/true"])
+
+      assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+      assert pane.id == target.id
+      assert File.ls!(directory) == entries
+    end)
+  end
+
+  defp await(program), do: Program.await(program, 3_000)
+
+  defp wait_for_pid(server, pane, deadline) do
+    remaining = Deadline.remaining(deadline)
+    assert remaining > 0
+    screen = Pane.capture!(server, pane, timeout: remaining)
+
+    case Regex.run(~r/ready:(\d+)/, screen) do
+      [_, pid] ->
+        String.to_integer(pid)
+
+      _ ->
+        Process.sleep(10)
+        wait_for_pid(server, pane, deadline)
+    end
+  end
+
+  defp faulting_tmux do
+    tmux_wrapper(~S"""
+    #include <string.h>
+    #include <unistd.h>
+
+    int main(int argc, char **argv) {
+        for (int i = 1; i < argc; i++)
+            if (strstr(argv[i], "set-hook ") != NULL) return 7;
+        execv(TMUX_PATH, argv);
+        return 127;
+    }
+    """)
+  end
+
+  defp tmux_with_wrong_start_witness do
+    tmux_wrapper(~S"""
+    #include <string.h>
+    #include <unistd.h>
+
+    int main(int argc, char **argv) {
+        for (int i = 1; i + 2 < argc; i++) {
+            if (strcmp(argv[i], "list-commands") || strcmp(argv[i + 1], "-F")) continue;
+            char *started = strstr(argv[i + 2], "#{start_time}");
+            if (started != NULL) {
+                const char *tail = started + strlen("#{start_time}");
+                memmove(started + 1, tail, strlen(tail) + 1);
+                started[0] = '1';
+            }
+        }
+        execv(TMUX_PATH, argv);
+        return 127;
+    }
+    """)
+  end
+
+  defp wait_for_screen(server, pane, text, deadline) do
+    assert Deadline.remaining(deadline) > 0
+    assert {:ok, %{value: screen}} = Pane.capture(server, pane)
+
+    if String.contains?(screen, text) do
+      screen
+    else
+      Process.sleep(10)
+      wait_for_screen(server, pane, text, deadline)
+    end
+  end
+
+  defp replacing_tmux do
+    tmux_wrapper(~S"""
+    #include <string.h>
+    #include <sys/wait.h>
+    #include <unistd.h>
+
+    int main(int argc, char **argv) {
+        const char *socket_path = NULL;
+        int sending = 0;
+        for (int i = 1; i < argc; i++) {
+            if (strcmp(argv[i], "-S") == 0 && i + 1 < argc)
+                socket_path = argv[i + 1];
+            if (strcmp(argv[i], "send-keys") == 0 || strstr(argv[i], "send-keys ") != NULL)
+                sending = 1;
+        }
+        if (sending && socket_path) {
+            pid_t replacement = fork();
+            if (replacement == 0) {
+                execl(TMUX_PATH, TMUX_PATH, "-N", "-S", socket_path,
+                      "respawn-pane", "-k", "-t", "%1", "/bin/cat", "--", (char *)NULL);
+                _exit(127);
+            }
+            int status;
+            if (replacement < 0 || waitpid(replacement, &status, 0) != replacement ||
+                !WIFEXITED(status) || WEXITSTATUS(status) != 0) return 125;
+        }
+        execv(TMUX_PATH, argv);
+        return 127;
+    }
+    """)
+  end
+
+  defp slow_setup_tmux do
+    directory = TmuxPath.private_directory(System.tmp_dir!(), "program-cleanup-fault")
+    on_exit(fn -> File.rm_rf!(directory) end)
+    fault = Path.join(directory, "block-kill-pane")
+    receipt = Path.join(directory, "setup-ready")
+
+    executable =
+      tmux_wrapper(
+        ~S"""
+        #include <fcntl.h>
+        #include <string.h>
+        #include <sys/wait.h>
+        #include <unistd.h>
+
+        int main(int argc, char **argv) {
+            for (int i = 1; i < argc; i++) {
+                if (strstr(argv[i], "kill-pane ") && access(FAULT_PATH, F_OK) == 0) return 7;
+                if (strstr(argv[i], "set-hook ") == NULL) continue;
+                pid_t setup = fork();
+                if (setup == 0) {
+                    execv(TMUX_PATH, argv);
+                    _exit(127);
+                }
+                int status;
+                if (setup < 0 || waitpid(setup, &status, 0) != setup || status != 0) return 126;
+                int marker = open(RECEIPT, O_WRONLY | O_CREAT, 0600);
+                if (marker < 0) return 126;
+                close(marker);
+                sleep(3);
+                return 0;
+            }
+            execv(TMUX_PATH, argv);
+            return 127;
+        }
+        """,
+        ["-DFAULT_PATH=#{inspect(fault)}", "-DRECEIPT=#{inspect(receipt)}"]
+      )
+
+    {executable, fault, receipt}
+  end
+
+  defp blocked_split_tmux do
+    directory = TmuxPath.private_directory(System.tmp_dir!(), "program-split-fault")
+    on_exit(fn -> File.rm_rf!(directory) end)
+    receipt = Path.join(directory, "split-ready")
+
+    executable =
+      tmux_wrapper(
+        ~S"""
+        #include <fcntl.h>
+        #include <string.h>
+        #include <unistd.h>
+
+        int main(int argc, char **argv) {
+            for (int i = 1; i < argc; i++) {
+                if (!strstr(argv[i], "split-window ")) continue;
+                int marker = open(RECEIPT, O_WRONLY | O_CREAT | O_EXCL, 0600);
+                if (marker < 0) return 126;
+                close(marker);
+                sleep(8);
+                return 125;
+            }
+            execv(TMUX_PATH, argv);
+            return 127;
+        }
+        """,
+        ["-DRECEIPT=#{inspect(receipt)}"]
+      )
+
+    {executable, receipt}
+  end
+
+  defp wait_for_file(path, deadline) do
+    unless File.exists?(path) do
+      assert Deadline.remaining(deadline) > 0
+      Process.sleep(10)
+      wait_for_file(path, deadline)
+    end
+  end
+
+  defp wait_for_absence(path, deadline) do
+    if File.exists?(path) do
+      assert Deadline.remaining(deadline) > 0
+      Process.sleep(10)
+      wait_for_absence(path, deadline)
+    end
+  end
+
+  defp wait_for_panes(server, expected, deadline) do
+    ids =
+      server
+      |> Server.snapshot!()
+      |> Snapshot.panes()
+      |> Enum.map(& &1.id)
+
+    if Enum.sort(ids) != Enum.sort(expected) do
+      assert Deadline.remaining(deadline) > 0
+      Process.sleep(10)
+      wait_for_panes(server, expected, deadline)
+    end
+  end
+
+  defp wait_for_test do
+    receive do
+    after
+      10_000 -> :ok
+    end
+  end
+
+  defp tmux_wrapper(contents, definitions \\ []) do
+    root = TmuxPath.private_directory(System.tmp_dir!(), "program-tmux-wrapper")
+    on_exit(fn -> File.rm_rf!(root) end)
+    source = Path.join(root, "fault.c")
+    executable = Path.join(root, "tmux-fault")
+
+    File.write!(source, contents)
+
+    tmux_path = TmuxPath.executable()
+    compiler = System.get_env("CC", "cc")
+
+    assert {_, 0} =
+             System.cmd(
+               compiler,
+               ["-DTMUX_PATH=#{inspect(tmux_path)}" | definitions] ++ ["-o", executable, source]
+             )
+
+    executable
+  end
+
+  defp with_program_server(fun), do: with_program_server(TmuxPath.executable(), fun)
+
+  defp with_program_server(executable, fun) do
+    {socket, identities} =
+      Server.with_owned([executable: executable], fn server ->
+        Server.new_session!(server, "program", command: {:argv, ["/bin/cat"]})
+        pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+        {:ok, target} = Ref.from_observation(pane)
+
+        assert {:ok, %{stdout: daemon_pid}} =
+                 Server.run(server, Command.new("display-message", ["-p", ~S"#{pid}"]))
+
+        pid = daemon_pid |> String.trim() |> String.to_integer()
+        identities = Enum.map([pid, pane.pid], &Processes.identity!/1)
+
+        fun.(server, target)
+
+        {server.socket, identities}
+      end)
+
+    assert :ok = Processes.await_exit(identities)
+    refute File.exists?(socket)
+  end
+end

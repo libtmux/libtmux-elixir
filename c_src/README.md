@@ -77,3 +77,30 @@ Server-owned tmux jobs are outside a borrowed client's ancestry. Tmux
 clients need `-N`. `LibTmux.Server.start/1` is the separate lifecycle for a
 server the program creates: it runs a foreground `tmux -D` as the persistent
 owned child.
+
+## Pane program concept
+
+In `--program-pane PATH CWD COUNT [NAME=VALUE ...] EXECUTABLE [ARG ...]`
+mode, the helper is the tmux pane process. An empty directory keeps the
+inherited working directory. Up to 16 environment overrides and the
+absolute executable are already validated by the caller. The launcher
+connects to a private stream socket that carries bounded ASCII records.
+
+- `R PID\n` reports the launcher PID. The owner compares the PID with
+  Linux `SO_PEERCRED` credentials and the accepted pane before sending `G`.
+- `S PID\n` observes the child fork. A close-on-exec pipe distinguishes
+  an exec failure from the program's own exit.
+- `Q` requests cancellation. A closed connection also requests retirement.
+- `E STATUS\n`, `K SIGNAL\n` or `X ERRNO\n` reports a normal exit, a
+  terminating signal or launch failure.
+- `J\n` proves tree retirement after supervisor loss. The application
+  wait status is unknown. `U\n` leaves cleanup unproved.
+
+The launcher retains the PTY while a separate subreaper watches the
+control socket, the parent pipe and terminal hangup. After retirement,
+the subreaper sends the actual child result. It also retires the adopted
+tree after a launcher exit. A surviving launcher can reap the tree after
+supervisor loss. The socket carries lifecycle events only.
+The owner observes the retained rendering separately. The
+[concept guide](../docs/owned-program-concept.md) describes the tested profile
+and qualification gaps.

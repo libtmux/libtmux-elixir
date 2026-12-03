@@ -43,6 +43,8 @@ defmodule LibTmux.MixProject do
     ]
   end
 
+  def application, do: [mod: {LibTmux.Application, []}, extra_applications: [:crypto]]
+
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_environment), do: ["lib"]
 
@@ -73,6 +75,12 @@ defmodule LibTmux.MixProject do
         {"../examples/capture_and_read.exs", blob <> "examples/capture_and_read.exs"}
       ],
       "docs/ownership.md" => [{"../c_src/README.md", blob <> "c_src/README.md"}],
+      "docs/owned-program-concept.md" => [
+        {"../examples/compare_program_files.exs", blob <> "examples/compare_program_files.exs"},
+        {"../examples/run_application.exs", blob <> "examples/run_application.exs"},
+        {"../examples/interact_with_application.exs",
+         blob <> "examples/interact_with_application.exs"}
+      ],
       "docs/first-task.md" => [{"../README.md#installation", "readme.html#installation"}]
     }
 
@@ -87,6 +95,7 @@ defmodule LibTmux.MixProject do
       "docs/recovery.md",
       "docs/owned-server.md",
       "docs/capabilities.md",
+      "docs/owned-program-concept.md",
       "docs/advanced-execution.md",
       "docs/mental-model.md",
       "docs/observations.md",

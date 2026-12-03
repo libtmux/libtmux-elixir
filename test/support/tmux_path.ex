@@ -11,10 +11,15 @@ defmodule LibTmux.Test.TmuxPath do
   the one on `PATH`.
   """
   def executable(env \\ System.get_env(), find_executable \\ &System.find_executable/1) do
+    available(env, find_executable) ||
+      raise "real tmux tests require an explicit tmux binary or tmux on PATH"
+  end
+
+  @doc false
+  def available(env \\ System.get_env(), find_executable \\ &System.find_executable/1) do
     non_blank(env["LIBTMUX_TEST_TMUX"]) ||
       non_blank(env["LIBTMUX_TMUX"]) ||
-      find_executable.("tmux") ||
-      raise "real tmux tests require an explicit tmux binary or tmux on PATH"
+      find_executable.("tmux")
   end
 
   @doc "Removes inherited tmux and `LIBTMUX_SOCKET*` selectors from `env`."
