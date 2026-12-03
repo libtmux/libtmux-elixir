@@ -21,6 +21,7 @@ defmodule LibTmux.ProgramOwnerTest do
     assert {:connected, owner} = Port.info(socket, :connected)
     assert owner != creator
     owner_monitor = Process.monitor(owner)
+    assert :releasing = GenServer.call(owner, :result)
 
     Process.exit(creator, :kill)
     assert_receive {:DOWN, ^creator_monitor, :process, ^creator, :killed}
