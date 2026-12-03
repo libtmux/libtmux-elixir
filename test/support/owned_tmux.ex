@@ -9,7 +9,7 @@ defmodule LibTmux.Test.OwnedTmux do
 
   @call_ms 30_000
 
-  alias LibTmux.{Command, Server}
+  alias LibTmux.{Command, Deadline, Server}
   alias LibTmux.Test.{Processes, TmuxPath}
   alias LibTmux.Transport.OneShot
 
@@ -17,6 +17,10 @@ defmodule LibTmux.Test.OwnedTmux do
   def info(fixture), do: GenServer.call(fixture, :info)
   def command(fixture, argv), do: GenServer.call(fixture, {:command, argv}, @call_ms)
   def attach(fixture), do: GenServer.call(fixture, :attach, @call_ms)
+
+  def send_control(fixture, pid, input),
+    do: GenServer.call(fixture, {:send_control, pid, input}, @call_ms)
+
   def close(fixture), do: GenServer.call(fixture, :close, @call_ms)
   def alive?(fixture), do: GenServer.call(fixture, :alive)
 
@@ -90,6 +94,18 @@ defmodule LibTmux.Test.OwnedTmux do
     {:reply, %{pid: pid}, %{state | clients: [client | state.clients]}}
   end
 
+  def handle_call({:send_control, pid, input}, _from, state) do
+    accepted? =
+      Enum.any?(state.clients, fn
+        {port, {^pid, _instance}} -> Port.command(port, input, [:nosuspend])
+        _ -> false
+      end)
+
+    {:reply, accepted?, state}
+  rescue
+    ArgumentError -> {:reply, false, state}
+  end
+
   def handle_call(:alive, _from, %{closed: nil} = state),
     do: {:reply, Enum.all?(state.identities, &Processes.alive?/1), state}
 
@@ -110,11 +126,16 @@ defmodule LibTmux.Test.OwnedTmux do
   defp stop(state) do
     clients = for {port, identity} <- state.clients, do: close_client(port, identity)
     stopped = Server.stop(state.server)
-    exited = Processes.await_exit(state.identities)
+
+    still_running =
+      case Processes.await_exit(state.identities) do
+        :ok -> []
+        {:alive, pids} -> pids
+      end
 
     %{
-      server_exited: stopped == :ok and exited == :ok,
-      pane_exited: exited == :ok,
+      server_exited: stopped == :ok and state.info.server_pid not in still_running,
+      pane_exited: state.info.pane_pid not in still_running,
       clients_exited: Enum.all?(clients, &(&1 == :ok))
     }
   end
@@ -163,8 +184,32 @@ defmodule LibTmux.Test.OwnedTmux do
   end
 
   defp close_client(port, identity) do
-    if Port.info(port), do: Port.close(port)
-    Processes.await_exit([identity])
+    # An empty control line detaches the client. Keep the port open so tmux
+    # can drain queued replies before the client exits.
+    deadline = Deadline.new(750)
+    request_detach(port, deadline)
+    Processes.await_exit([identity], Deadline.remaining(deadline))
+  after
+    close_port(port)
+  end
+
+  defp request_detach(port, deadline) do
+    remaining = Deadline.remaining(deadline)
+
+    if remaining > 0 and not Port.command(port, "\n", [:nosuspend]) do
+      receive do
+      after
+        min(remaining, 4) -> request_detach(port, deadline)
+      end
+    end
+  rescue
+    ArgumentError -> :ok
+  end
+
+  defp close_port(port) do
+    Port.close(port)
+  rescue
+    ArgumentError -> :ok
   end
 
   defp clean_env, do: TmuxPath.clean_env()
