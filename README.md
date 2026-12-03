@@ -115,8 +115,8 @@ and the escript delivery choices for owned and existing tmux servers.
 ## Try the examples
 
 The snippets below form one [executable program](examples/readme.exs). It
-starts a private tmux server and stops it afterward. From this checkout, with
-tmux on `PATH`:
+starts a private tmux server and stops it afterward. Follow the
+[checkout setup](.github/CONTRIBUTING.md#setup), then run the example with tmux on `PATH`.
 
 ```console
 $ mix run examples/readme.exs
@@ -124,124 +124,27 @@ $ mix run examples/readme.exs
 
 - Your own tmux sessions are untouched: the server has its own directory and
   never sees `TMUX`.
-- Every example under `examples/` does the same, with no shell step.
+- Examples that run tmux start their own private server. The pure examples
+  run directly in the VM.
 
 No checkout? The [standalone demo](docs/standalone-demo.md) installs the
 package from Hex.
 
 ## Start a private server
 
-### [`Server.with_owned/2`][with-owned]: a server for one function
-
-It starts a tmux server in a private directory, calls your function with the
-[`Server`][server-type], and stops the server afterward, even when the function
-raises. [`Server.new_session!/3`][new-session] and
-[`Session.new_window!/4`][new-window] create what you work on, and
-[`Window.kill!/3`][kill-window] removes it.
-
-<!-- example: examples/private_server.exs -->
-
-```elixir
-alias LibTmux.{Ref, Selection, Server, Session, Snapshot, Window}
-
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
-Server.with_owned([executable: tmux], fn server ->
-  cat = [command: {:argv, ["/bin/cat"]}]
-  %{id: session_id} = Server.new_session!(server, "work", cat)
-
-  snapshot = Server.snapshot!(server)
-  session = snapshot |> Snapshot.sessions() |> Selection.one!(id: session_id)
-  {:ok, session_ref} = Ref.from_observation(session)
-
-  %{id: logs_id} = Session.new_window!(server, session_ref, "logs", cat)
-
-  snapshot = Server.snapshot!(server)
-  logs = snapshot |> Snapshot.windows() |> Selection.one!(id: logs_id)
-  {:ok, logs_ref} = Ref.from_observation(logs)
-  windows = snapshot |> Snapshot.windows() |> Selection.size()
-
-  :ok = Window.kill!(server, logs_ref)
-
-  remaining =
-    Server.snapshot!(server)
-    |> Snapshot.windows()
-    |> Enum.map(& &1.id)
-
-  IO.puts(
-    JSON.encode!(%{
-      session: session_id,
-      created_window: logs_id,
-      windows_before_kill: windows,
-      remaining_windows: remaining
-    })
-  )
-end)
-```
-
-<!-- /example -->
-
-It prints:
-
-```text
-{"session":"$0","created_window":"@1","windows_before_kill":2,"remaining_windows":["@0"]}
-```
-
-- [`Server.start/1`][start] and [`Server.stop/2`][stop] are the same call in
-  two parts. The process that starts a server owns it, and the server stops
-  when that process exits.
-- `kill` also exists for [`Session`][kill-session], [`Pane`][kill-pane] and
-  [`Server`][kill-server]. A control connection refuses it.
-
-More: [Own a private server](docs/owned-server.md).
+[`Server.with_owned/2`][with-owned] starts a private tmux server, passes it
+to your function and stops it when the function returns or raises. To own a
+server across calls, use [`Server.start/1`][start] and [`Server.stop/2`][stop].
+The [owned-server guide](docs/owned-server.md) runs the complete window
+creation and retirement example.
 
 ## Choose the server
 
-### [`Server.new/1`][server-new]: describe a server that already runs
-
-It builds a descriptor with no I/O. Pass `:socket` for a path or
-`:socket_name` for a name; with neither, it reads `LIBTMUX_SOCKET_PATH`, then
-`LIBTMUX_SOCKET`, and otherwise leaves the choice to tmux.
-
-<!-- example: examples/choose_server.exs -->
-
-```elixir
-alias LibTmux.Server
-
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
-by_path = Server.new(executable: tmux, socket: "/run/user/1000/work.sock")
-by_name = Server.new(executable: tmux, socket_name: "work")
-from_variable = Server.new(executable: tmux, env: %{"LIBTMUX_SOCKET" => "work"})
-path_env = %{"LIBTMUX_SOCKET_PATH" => "/tmp/w.sock"}
-from_path_variable = Server.new(executable: tmux, env: path_env)
-default = Server.new(executable: tmux, env: %{})
-
-%Server{socket: "/run/user/1000/work.sock", socket_name: nil} = by_path
-%Server{socket: nil, socket_name: "work"} = by_name
-%Server{socket: nil, socket_name: "work"} = from_variable
-%Server{socket: "/tmp/w.sock", socket_name: nil} = from_path_variable
-%Server{socket: nil, socket_name: nil} = default
-
-IO.puts(
-  JSON.encode!(%{
-    by_path: by_path.socket,
-    by_name: by_name.socket_name,
-    from_variable: from_variable.socket_name,
-    from_path_variable: from_path_variable.socket,
-    default: "tmux chooses"
-  })
-)
-```
-
-<!-- /example -->
-
-- With neither option nor variable, tmux uses the server `TMUX` names inside
-  tmux and its default socket outside it.
-- A Server with a chosen socket removes `TMUX` from the environment it gives
-  tmux.
-
-More: [Capture an existing server](docs/first-task.md).
+Use [`Server.new/1`][server-new] to describe an existing server. Pass
+`:socket` for an absolute socket path or `:socket_name` for a name.
+Without either, the descriptor checks `LIBTMUX_SOCKET_PATH` and then
+`LIBTMUX_SOCKET`. With both variables unset, tmux chooses the server.
+See [Choose a socket](docs/first-task.md#choose-a-socket) for the executable example.
 
 ## Check tmux features on the daemon
 
@@ -434,6 +337,7 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## Guides
 
+- [Worked API examples](docs/api-examples.md) show the public calls for each task.
 - [Filtering](docs/filtering.md): predicates, relations and finding one match.
 - [One-shot actions](docs/one-shot-actions.md): rename, split, input and
   screen capture.
@@ -461,6 +365,10 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## AI policy
 
+The [documentation index for agents](https://libtmux.org/en/elixir/latest/llms.txt)
+and [full Markdown reference](https://libtmux.org/en/elixir/latest/llms-full.txt)
+cover the published Elixir API.
+
 Use these packages with AI tools as you like. When contributing, check what you
 submit and wait for a maintainer's invitation before preparing a pull request.
 See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
@@ -480,12 +388,6 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [with-owned]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-with_owned-2/
 [start]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-start-1/
 [stop]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-stop-2/
-[kill-server]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-kill-2/
-[kill-session]: https://libtmux.org/en/elixir/latest/reference/libtmux-session-kill-3/
-[kill-window]: https://libtmux.org/en/elixir/latest/reference/libtmux-window-kill-bang-3/
-[kill-pane]: https://libtmux.org/en/elixir/latest/reference/libtmux-pane-kill-3/
-[new-session]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-new_session-bang-3/
-[new-window]: https://libtmux.org/en/elixir/latest/reference/libtmux-session-new_window-bang-4/
 [snapshot]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-snapshot-bang-2/
 [snapshot-type]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot/
 [snapshot-sessions]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot-sessions-1/

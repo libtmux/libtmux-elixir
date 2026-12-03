@@ -347,6 +347,8 @@ until forget, expiry or Manager loss. Death of that original caller also
 permits reclamation, even if it passed the handle elsewhere. Use
 `Control.submit/3` for retention independent of the submitting process.
 
+### Retained operation records
+
 Accounting finalizes retained records for all observed dead destinations in
 one lease scan, matching each epoch and PID together. It preserves acknowledged
 results and dispatched uncertainty, and releases no live destination's record.
@@ -373,6 +375,8 @@ exact old value, preserving any replacement already published in that slot.
 Logical finalization does not prove Guardian/helper cleanup or authorize a
 new epoch; Manager must separately establish complete resource retirement.
 
+### Startup actor registration
+
 Startup registration uses one fixed row for three epoch actor roles and its gate.
 Each actor records its own PID before side effects. Closing the gate captures
 all accepted PIDs in the same CAS; a queued late startup cannot be omitted
@@ -381,6 +385,8 @@ registration to their manager, epoch and original deadline. Guardian also
 rechecks actor aliveness and its starting lifetime before opening the driver.
 An accepted PID remains owned through actual exit: registration or a pre-open
 check can race later closure. Gate closure alone is not native retirement.
+
+### Supervisor requests and native retirement
 
 Manager keeps one asynchronous request to an ordinary Supervisor outstanding
 while it accounts for deadlines and metadata. A suspended Supervisor cannot
@@ -407,6 +413,8 @@ evidence. Finite Supervisor shutdown can leave descendants alive; only the
 shared unknown/unretired lifetime prevents a replacement helper in that case.
 An unsuccessful descriptor handoff after root startup kills the known root
 and reports cleanup uncertainty, even after observing root exit.
+
+### OTP supervisor startup
 
 The internal startup adapter passes the remaining initialization budget to
 OTP's generic server entry with its source-qualified Supervisor init shape.
@@ -464,6 +472,8 @@ This fence handles observed startup failures; it does not establish recovery
 from untrappable caller or VM death. One lifetime belongs to one connection
 Root; concurrent starts sharing that lifetime intentionally fail closed.
 
+### Starting a connection and replacing its handle
+
 `Control.start_link/1` requires an explicit Server, exact existing session ID
 and host-qualified lane. It returns `{:ok, root, control}` only after fresh
 bootstrap and a bounded ready exchange. Its 1..600000ms timeout includes
@@ -484,6 +494,8 @@ unknown cleanup, including generation zero, returns a structured error.
 info. After automatic restart, terminate and restart that exact child to obtain
 the new info; this recovery does not clear unknown cleanup. Retain a distinct
 child spec/lifetime per Root, and never use an old handle as a locator.
+
+### Submitting and closing a connection
 
 `Control.submit/3` pins a ready Root view, Manager and epoch. It detaches the
 request's binary leaves under a separate 20,000-byte owned-term limit before
