@@ -1,8 +1,8 @@
 defmodule LibTmux.ControlRouterTest do
   use ExUnit.Case, async: true
   alias LibTmux.{Deadline, Error, Ref}
-  alias LibTmux.Control.{Admission, Guardian, Lifetime, Records, Request, Router}
-  alias LibTmux.Test.NativeDriver
+  alias LibTmux.Control.{Admission, Guardian, Inbox, Lifetime, Records, Request, Router}
+  alias LibTmux.Test.{ControlRecords, NativeDriver}
 
   test "binding replays a buffered Guardian retirement as a terminal event" do
     epoch = make_ref()
@@ -20,6 +20,7 @@ defmodule LibTmux.ControlRouterTest do
          generation: generation,
          pool: pool,
          records: records,
+         waiter_inbox: waiter_inbox(1),
          bootstrap: make_ref(),
          deadline: Deadline.new(500)}
       )
@@ -38,15 +39,13 @@ defmodule LibTmux.ControlRouterTest do
     second = submit(state, Request.field("pid"))
     assert_receive {:driver_command, _, _, <<?W, 1::32, line::binary>>}
     reply(state, 4, "v1:first")
-    refute_receive {:router, _, _, {:settled, _}}, 0
+    refute_receive {Inbox, :wake, _, _}, 0
     ack(state, 1, line)
     assert_receive {:driver_command, _, _, <<?W, 2::32, line::binary>>}
     ack(state, 2, line)
     reply(state, 5, "v1:second")
-    assert_receive {:router, _, _, {:settled, ^first}}
-    assert_receive {:router, _, _, {:settled, ^second}}
-    assert %{life: %{result: %{lines: ["v1:first"]}, wire: :retired}} = record(state, first)
-    assert %{life: %{result: %{lines: ["v1:second"]}, wire: :retired}} = record(state, second)
+    assert %{life: %{result: %{lines: ["v1:first"]}}} = retired(state, first)
+    assert %{life: %{result: %{lines: ["v1:second"]}}} = retired(state, second)
     close(state)
   end
 
@@ -113,8 +112,6 @@ defmodule LibTmux.ControlRouterTest do
 
       send(state.guardian, {state.handle, {:data, <<?A, 1::32, count::16, failed>>}})
       retire(state)
-      assert_receive {:router, _, _, {:settled, ^first}}
-      assert_receive {:router, _, _, {:settled, ^second}}
       assert_receive {:router, _, _, {:retired, _proof}}
       finish(state)
 
@@ -183,11 +180,9 @@ defmodule LibTmux.ControlRouterTest do
     assert_receive {:driver_command, _, _, <<?W, 1::32, _line::binary>>}
     send(state.guardian, {:close, self(), state.epoch, :test_close})
     retire(state)
-    assert_receive {:router, _, _, {:settled, ^first}}
-    assert_receive {:router, _, _, {:settled, ^second}}
+    assert_receive {:router, _, _, {:retired, _}}
     assert %{life: %{result: %{outcome: :unknown, certainty: :unknown}}} = record(state, first)
     assert %{life: %{result: %{outcome: :skipped, certainty: :no_write}}} = record(state, second)
-    assert_receive {:router, _, _, {:retired, _}}
     finish(state)
   end
 
@@ -196,8 +191,7 @@ defmodule LibTmux.ControlRouterTest do
     first = submit(state, Request.field("pid"))
     expired = submit(state, Request.field("pid"), 100)
     assert_receive {:driver_command, _, _, <<?W, 1::32, first_line::binary>>}
-    assert_receive {:router, _, _, {:settled, ^expired}}, 150
-    assert %{life: %{result: %{outcome: :skipped}}} = record(state, expired)
+    assert %{life: %{result: %{outcome: :skipped}}} = retired(state, expired)
     assert :queue.len(:sys.get_state(state.router).queue) == 0
     assert :ok = Admission.release(state.pool, expired)
     replacement = submit(state, Request.field("pid"))
@@ -206,11 +200,10 @@ defmodule LibTmux.ControlRouterTest do
     assert_receive {:driver_command, _, _, <<?W, 2::32, line::binary>>}
     ack(state, 2, line)
     reply(state, 4, "v1:first")
-    assert_receive {:router, _, _, {:settled, ^first}}
+    assert %{life: %{result: %{lines: ["v1:first"]}}} = retired(state, first)
     assert_receive {:driver_command, _, _, <<?R, 1, _::binary>>}
     reply(state, 5, "v1:replacement")
-    assert_receive {:router, _, _, {:settled, ^replacement}}
-    assert %{life: %{result: %{lines: ["v1:replacement"]}}} = record(state, replacement)
+    assert %{life: %{result: %{lines: ["v1:replacement"]}}} = retired(state, replacement)
     close(state)
   end
 
@@ -230,7 +223,7 @@ defmodule LibTmux.ControlRouterTest do
 
       if delivery == :split_chunk do
         data(state, complete)
-        assert_receive {:router, _, _, {:settled, ^lease}}
+        retired(state, lease)
         assert_receive {:driver_command, _, _, <<?R, 1, _::binary>>}
         data(state, "%begin broken\n")
       else
@@ -238,12 +231,11 @@ defmodule LibTmux.ControlRouterTest do
       end
 
       retire(state)
-      if delivery != :split_chunk, do: assert_receive({:router, _, _, {:settled, ^lease}})
+      assert_receive {:router, _, _, {:retired, _}}
 
       assert %{life: %{result: %{outcome: :completed, lines: ["v1:proved"]}}} =
                record(state, lease)
 
-      assert_receive {:router, _, _, {:retired, _}}
       finish(state)
     end
   end
@@ -265,25 +257,51 @@ defmodule LibTmux.ControlRouterTest do
 
     assert actual == line and fragments > 1
     data(state, "%begin 1 4 1\n%end 1 4 1\n")
-    assert_receive {:router, _, _, {:settled, ^lease}}
-    assert %{life: %{written: count, result: %{outcome: :completed}}} = record(state, lease)
+    assert %{life: %{written: count, result: %{outcome: :completed}}} = retired(state, lease)
     assert count == byte_size(line)
     assert :ok = Admission.release(state.pool, lease)
 
     stopped = submit(state, Request.field("pid"), 150)
     assert_receive {:driver_command, _, _, <<?W, id::32, line::binary>>}
+    %{epoch: epoch, guardian: guardian} = state
+    observer = self()
+    assert 1 = :erlang.trace(guardian, true, [:send, :monotonic_timestamp])
     :ok = :sys.suspend(state.router)
 
     try do
       ack(state, id, line)
-      retire(state)
+
+      observation = Deadline.new(750, now: stopped.expires_at)
+      {closing, observed_at} = retire(state, Deadline.remaining(observation))
+      assert %Error{kind: :timeout, phase: :transport} = closing
+
+      assert_receive {:trace_ts, ^guardian, :send,
+                      {:guardian, ^epoch, ^guardian, {:closing, ^closing}}, ^observer, sent_at},
+                     Deadline.remaining(observation)
+
+      sent_ms = System.convert_time_unit(sent_at, :native, :millisecond)
+      assert stopped.expires_at <= sent_ms and sent_ms <= observed_at
+
+      IO.puts(
+        JSON.encode!(%{
+          suspended_router: %{
+            slot: stopped.slot,
+            generation: stopped.generation,
+            deadline_to_send_ms: sent_ms - stopped.expires_at,
+            send_to_receive_ms: observed_at - sent_ms,
+            cleanup: :retired
+          }
+        })
+      )
     after
+      if Process.alive?(guardian),
+        do: :erlang.trace(guardian, false, [:send, :monotonic_timestamp])
+
       if Process.alive?(state.router), do: :sys.resume(state.router)
     end
 
-    assert_receive {:router, _, _, {:settled, ^stopped}}
-    assert %{life: %{result: %{outcome: :unknown}}} = record(state, stopped)
     assert_receive {:router, _, _, {:retired, _}}
+    assert %{life: %{wire: :retired, result: %{outcome: :unknown}}} = record(state, stopped)
     finish(state)
   end
 
@@ -306,6 +324,7 @@ defmodule LibTmux.ControlRouterTest do
            generation: generation,
            pool: pool,
            records: records.table,
+           waiter_inbox: waiter_inbox(2),
            bootstrap: bootstrap,
            deadline: deadline},
           id: make_ref()
@@ -385,6 +404,14 @@ defmodule LibTmux.ControlRouterTest do
     record
   end
 
+  defp retired(state, lease) do
+    assert {:ok, record} = ControlRecords.await_retired(state.record_owner, lease)
+    record
+  end
+
+  defp waiter_inbox(capacity),
+    do: Inbox.new(capacity, kinds: [:await, :collect], max_outcome_bytes: 131_072)
+
   defp reply(state, number, line),
     do: data(state, "%begin 1 #{number} 1\n#{line}\n%end 1 #{number} 1\n")
 
@@ -401,13 +428,15 @@ defmodule LibTmux.ControlRouterTest do
     finish(state)
   end
 
-  defp retire(state) do
-    assert_receive {:guardian, _, _, {:closing, _error}}, 200
-    assert_receive {:driver_command, _, _, "Q"}
-    send(state.guardian, {state.handle, {:data, <<?E, 1, 0::32>>}})
-    assert_receive {:driver_command, _, _, "T"}
-    send(state.guardian, {state.handle, {:exit_status, 0}})
-    assert_receive {:guardian, _, _, {:retired, %{cleanup: :retired}}}
+  defp retire(%{epoch: epoch, guardian: guardian, handle: handle}, observe_ms \\ 200) do
+    assert_receive {:guardian, ^epoch, ^guardian, {:closing, error}}, observe_ms
+    observed_at = System.monotonic_time(:millisecond)
+    assert_receive {:driver_command, ^guardian, ^handle, "Q"}
+    send(guardian, {handle, {:data, <<?E, 1, 0::32>>}})
+    assert_receive {:driver_command, ^guardian, ^handle, "T"}
+    send(guardian, {handle, {:exit_status, 0}})
+    assert_receive {:guardian, ^epoch, ^guardian, {:retired, %{cleanup: :retired}}}
+    {error, observed_at}
   end
 
   defp finish(state) do

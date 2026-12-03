@@ -242,11 +242,13 @@ defmodule LibTmux.Control.Manager do
 
       case kind do
         :epoch ->
+          options = Keyword.put(common, :waiter_inbox, state.waiters.inbox)
+
           request(
             state,
             :router,
             pid,
-            {:start_child, Supervisor.child_spec({Router, common}, [])}
+            {:start_child, Supervisor.child_spec({Router, options}, [])}
           )
 
         :router ->

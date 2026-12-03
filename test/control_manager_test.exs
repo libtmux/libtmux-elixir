@@ -13,7 +13,7 @@ defmodule LibTmux.ControlManagerTest do
     Request
   }
 
-  alias LibTmux.Test.NativeDriver
+  alias LibTmux.Test.{ControlRecords, NativeDriver}
   @moduletag :capture_log
 
   test "terminal diagnostics retain bounded stderr and reset without changing endpoint identity" do
@@ -479,10 +479,6 @@ defmodule LibTmux.ControlManagerTest do
       :sys.install(
         manager,
         {fn
-           phase, {:in, {:router, _epoch, _router, {:settled, lease}}}, _name ->
-             send(caller, {:operation_settled, lease})
-             phase
-
            phase, {:noreply, %{phase: next, generation: generation}}, _name when phase != next ->
              send(caller, {:manager_phase, next, generation})
              next
@@ -498,7 +494,7 @@ defmodule LibTmux.ControlManagerTest do
     peer = bootstrap(view)
     first = result(first, ticket)
     lease = submit(first, 500)
-    complete(peer, lease)
+    complete(peer, first.records, lease)
     assert {:ok, retained} = Records.fetch(first.records, lease)
     assert retained.life.result.lines == ["v1:retained"]
 
@@ -516,7 +512,7 @@ defmodule LibTmux.ControlManagerTest do
     accounting_turn(manager)
     replacement = submit(second, 75)
     assert replacement.slot == lease.slot and replacement.generation > lease.generation
-    complete(next_peer, replacement)
+    complete(next_peer, second.records, replacement)
 
     :ok = Lifetime.revoke(lifetime, second.generation)
     ticket = metadata(second, second.epoch, {:reconnect, nil}, 125)
@@ -532,27 +528,11 @@ defmodule LibTmux.ControlManagerTest do
 
   test "Manager retains an early waiter result through explicit record forget" do
     {_host, view, _lifetime, options} = setup_manager()
-    manager = start_supervised!({Manager, Keyword.put(options, :waiter_capacity, 1)})
+    start_supervised!({Manager, Keyword.put(options, :waiter_capacity, 1)})
     initial = endpoint(view)
     connecting = metadata(initial, initial.epoch, {:reconnect, nil})
     peer = bootstrap(view)
     ready = result(initial, connecting)
-    caller = self()
-
-    :ok =
-      :sys.install(
-        manager,
-        {fn
-           state, {:in, {:router, _epoch, _router, {:settled, lease}}}, _name ->
-             send(caller, {:wire_retired, lease})
-             state
-
-           state, _event, _name ->
-             state
-         end, nil},
-        500
-      )
-
     lease = submit(ready, 500)
     %{guardian: guardian, handle: handle} = peer
     assert_receive {:driver_command, ^guardian, ^handle, <<?W, 1::32, line::binary>>}
@@ -568,7 +548,7 @@ defmodule LibTmux.ControlManagerTest do
     assert retained.lines == ["v1:early"]
     assert {:ok, %{life: %{wire: :writing}}} = Records.fetch(ready.records, lease)
     send(guardian, {handle, {:data, <<?A, 1::32, byte_size(line)::16, 0>>}})
-    assert_receive {:wire_retired, ^lease}, 200
+    assert {:ok, _record} = ControlRecords.await_retired(ready.records, lease)
     forgetting = metadata(ready, lease.epoch, {:forget, lease})
     assert :ok = result(ready, forgetting)
     assert {:error, %Error{kind: :stale_operation}} = Records.fetch(ready.records, lease)
@@ -970,12 +950,12 @@ defmodule LibTmux.ControlManagerTest do
     lease
   end
 
-  defp complete(peer, lease) do
+  defp complete(peer, records, lease) do
     %{guardian: guardian, handle: handle} = peer
     assert_receive {:driver_command, ^guardian, ^handle, <<?W, 1::32, line::binary>>}
     data(peer, "%begin 1 4 1\nv1:retained\n%end 1 4 1\n")
     send(guardian, {handle, {:data, <<?A, 1::32, byte_size(line)::16, 0>>}})
-    assert_receive {:operation_settled, ^lease}
+    assert {:ok, _record} = ControlRecords.await_retired(records, lease)
   end
 
   defp data(peer, bytes),

@@ -7,13 +7,14 @@ defmodule LibTmux.ControlRouterIntegrationTest do
     Births,
     Bootstrap,
     Guardian,
+    Inbox,
     Lifetime,
     Records,
     Request,
     Router
   }
 
-  alias LibTmux.Test.OwnedTmux
+  alias LibTmux.Test.{ControlRecords, OwnedTmux}
   alias LibTmux.Transport.Native.Protocol, as: NativeProtocol
 
   @moduletag :integration
@@ -44,6 +45,7 @@ defmodule LibTmux.ControlRouterIntegrationTest do
          generation: generation,
          pool: pool,
          records: records.table,
+         waiter_inbox: Inbox.new(2, kinds: [:await, :collect], max_outcome_bytes: 131_072),
          bootstrap: bootstrap,
          deadline: deadline}
       )
@@ -76,20 +78,18 @@ defmodule LibTmux.ControlRouterIntegrationTest do
       value = String.duplicate("x", 6000) <> "é\n%end 17 2 1\n#{literal()}"
       write = submit(pool, epoch, router, instance, Request.set_user_option("@router", value))
       read = submit(pool, epoch, router, instance, Request.field("@router"))
-      assert_receive {:router, ^epoch, ^router, {:settled, ^write}}, 800
-      assert_receive {:router, ^epoch, ^router, {:settled, ^read}}, 800
 
       assert {:ok,
               %{
                 lease: ^write,
                 life: %{wire: :retired, result: %{outcome: :completed, lines: []}}
-              }} = Records.fetch(records, write)
+              }} = ControlRecords.await_retired(records, write, 800)
 
       assert {:ok,
               %{
                 lease: ^read,
                 life: %{wire: :retired, result: %{outcome: :completed, lines: [encoded]}}
-              }} = Records.fetch(records, read)
+              }} = ControlRecords.await_retired(records, read, 800)
 
       assert {:ok, ^value} = Codec.decode_field(encoded <> "\n", :bytes, encoding: :escaped_v1)
       assert :ok = Records.forget(records, write)

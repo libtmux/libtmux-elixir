@@ -74,6 +74,12 @@ under the helper's persistent mode, so the helper retires the server when its
 owner or the VM dies. Server-owned jobs still need their own ownership
 boundaries.
 
+On pristine tmux 3.3 and 3.3a, a control client that disconnects during
+startup can cause a borrowed daemon to exit, taking its sessions with
+it. tmux 3.7 is the first tagged release with the guard for partially
+initialized control clients. Older builds can carry the same guard.
+[Upstream change](https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f)
+
 ## Building and distribution
 
 Mix builds the shipped C source with a C11 compiler and Linux headers.
@@ -270,8 +276,7 @@ can establish an immutable logical result before the native acknowledgement
 arrives. The writer still waits for native acknowledgement before advancing;
 wire retirement also requires it. Completed reply events survive a later
 parser error in the same chunk. Expired unsent work removes its exact queued
-token before capacity reuse. A retained reply observation and its logical
-result are separate copies in the eventual connection byte accounting.
+token before capacity reuse.
 
 The lane admits encoded field reads, literal server user-option writes, split,
 rename and literal/named input. Option names are bounded ASCII and values do
@@ -289,8 +294,11 @@ only a small ready notification enters its mailbox. Owner completion and
 caller receipt remain separate: a finished row stays occupied until alias
 closure and receipt acknowledgement, or caller death. A monotone receipt
 word cannot regress when a delayed old close meets a replacement generation.
-Wake hints also coalesce across slot reuse; accounting sweeps never clear a
-hint that a paused publisher still owns.
+Wake hints coalesce across slot reuse. Router stores the exact retired record
+before notifying the waiter Inbox through that same Inbox's single pending
+wake. Manager consumes the hint before examining the records. Accounting
+sweeps can service records and both Inboxes while a paused publisher still
+owns a pending hint.
 
 Inbox outcomes copy every binary leaf, including map keys. Copying charges
 bytes and nodes before allocation, caps depth at 64 and nodes at 8192, and
@@ -299,8 +307,7 @@ come from explicitly identified, separately bounded resources. Metadata keeps
 the default 64 KiB outcome allowance; an independently configured Inbox may
 reserve 1–128 KiB so a 64 KiB reply plus its envelope fits. The 1 KiB minimum
 covers fixed fallback errors. Copying shares the original deadline, checked
-again before result publication. These limits do
-not yet establish complete connection-wide heap/work accounting.
+again before result publication.
 
 The selected waiter design retains bounded outcome copies in receipt-controlled
 Inbox rows, superseding the earlier record-reference-only proposal. This avoids
@@ -317,6 +324,35 @@ Lost waiter storage closes an active epoch and blocks this Manager's reuse.
 If native retirement was already proved, that lifetime remains retired;
 the Manager's fault does not erase cleanup knowledge or preserve lost tables
 across its replacement.
+
+### Connection accounting
+
+Operation, metadata and waiter capacities are independent. Each defaults
+to 32 and accepts 1–256 slots. Retained operations can occupy their slots
+across reconnect while the same Manager survives.
+
+| Storage | Per-connection accounting |
+| --- | --- |
+| Operation admission and records | One lease and one record per operation slot. Charge up to 20,000 bytes for a published request and 64 KiB for its rendered command. Charge the reply observation and logical result separately, each up to 64 KiB of line content with at most 1,024 lines. The sites can share binary backing storage. |
+| Router and Guardian | At most one Router entry and one Guardian write registration per operation slot, one active writer and one bounded parser frame. Guardian's stdout queue adds up to 64 KiB or 128 chunks, with 8 KiB granted per native read or Router delivery. Stderr retains at most 8 KiB and 64 chunks. |
+| Metadata and waiter Inboxes | One row per configured slot, up to 3,072 external bytes per request and up to 64 KiB per metadata outcome or 128 KiB per waiter outcome. An outcome copy walks up to 8,192 nodes at depth up to 64. Each Inbox has at most one outstanding wake hint, independent of slot turnover. |
+| Native helper | An input buffer of 32,768 bytes plus the length prefix, an 8 KiB write buffer and eight output buffers of 8,196 bytes each. Child stdio pipes request 8 KiB apiece. |
+
+A Manager waiter turn scans admission and waiter slots and checks active
+waiters. Reclaiming a retired record can scan the active waiters again to
+settle and prepare copies for that exact lease. The orphan and expiry
+passes can do that for each operation slot. A metadata turn scans its
+Inbox and sorts accepted requests. Each forget can run the same exact-record
+reclamation. Router parses a credited chunk at a time with up to 128 events
+per feed and can scan its bounded operation queue during retirement. Turn
+counts, reductions and elapsed time measure different kinds of work.
+
+The table accounts for payloads and fixed buffer sites. Total resident
+memory also includes data being copied, BEAM and ETS overhead, binary
+backing storage, Port and kernel pipes, and the attached tmux process.
+Measure binary backing allocations separately from ETS words and
+per-process heaps. The borrowed server and copies held by callers have
+independent lifetimes. Measure them separately when accounting for a workload.
 
 ### Managed execution
 

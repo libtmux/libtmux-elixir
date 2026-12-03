@@ -1,7 +1,7 @@
 defmodule LibTmux.ControlStartupTest do
   use ExUnit.Case, async: true
   alias LibTmux.Deadline
-  alias LibTmux.Control.{Admission, Births, Guardian, Lifetime, Records, Router}
+  alias LibTmux.Control.{Admission, Births, Guardian, Inbox, Lifetime, Records, Router}
   alias LibTmux.Test.NativeDriver
   @moduletag :capture_log
 
@@ -22,6 +22,7 @@ defmodule LibTmux.ControlStartupTest do
   test "a closed startup rejects Router before publishing readiness" do
     {births, options} = startup()
     assert {:ok, _roles} = Births.close(births)
+    options = Keyword.put(options, :waiter_inbox, Inbox.new(1, kinds: [:await, :collect]))
     assert {:error, _reason} = start_supervised({Router, options})
     refute_receive {:router, _, _, _}, 0
   end

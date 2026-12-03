@@ -11,7 +11,7 @@ defmodule LibTmux.ControlManagerIntegrationTest do
     Request
   }
 
-  alias LibTmux.Test.OwnedTmux
+  alias LibTmux.Test.{ControlRecords, OwnedTmux}
   @moduletag :integration
   @moduletag reason:
                "Qualifies Manager bootstrap, retirement and explicit reconnect on owned tmux"
@@ -157,6 +157,71 @@ defmodule LibTmux.ControlManagerIntegrationTest do
     final_actors = monitor_actors(third_endpoint)
     assert :ok = Control.close(third, timeout: 800)
     exited(final_actors)
+  end
+
+  test "native wire retirements share one pending waiter wake" do
+    fixture = start_supervised!({OwnedTmux, []})
+    %{socket: socket, server_pid: server_pid} = OwnedTmux.info(fixture)
+    executable = LibTmux.Test.TmuxPath.executable()
+    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+
+    options = [
+      server: server,
+      session: {:existing, "$0"},
+      lane: :host_qualified,
+      timeout: 800,
+      capacity: 8
+    ]
+
+    assert {:ok, :ok} =
+             Control.with_connection(options, fn control ->
+               [{:connection, endpoint}] = :ets.lookup(control.view, :connection)
+               %{manager: manager, router: router, epoch: epoch} = endpoint
+               table = endpoint.waiter_inbox.table
+               :ok = :sys.suspend(manager, 500)
+
+               operations =
+                 try do
+                   operations =
+                     for _ <- 1..8 do
+                       assert {:ok, operation} =
+                                Control.submit(control, Request.field("pid"), timeout: 800)
+
+                       operation
+                     end
+
+                   expected = "v1:#{server_pid}"
+
+                   for operation <- operations do
+                     assert {:ok, _record} =
+                              ControlRecords.await_retired(endpoint.records, operation.lease, 800)
+
+                     assert {:ok,
+                             %{
+                               wire: :retired,
+                               result: %{certainty: :acknowledged, lines: [^expected]}
+                             }} = Operation.status(operation)
+                   end
+
+                   # Router finishes the last callback before returning its state.
+                   :sys.get_state(router, 500)
+                   assert {:messages, messages} = Process.info(manager, :messages)
+
+                   assert [{Inbox, :wake, ^table, _generation}] =
+                            Enum.filter(messages, fn
+                              {Inbox, :wake, ^table, _generation} -> true
+                              {:router, ^epoch, ^router, {:settled, _lease}} -> true
+                              _other -> false
+                            end)
+
+                   operations
+                 after
+                   :ok = :sys.resume(manager, 500)
+                 end
+
+               for operation <- operations, do: assert(:ok = Operation.forget(operation))
+               :ok
+             end)
   end
 
   defp operation(endpoint) do
