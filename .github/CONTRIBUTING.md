@@ -108,7 +108,7 @@ when running the native tests from the checkout. See [Current checks](#current-c
 
 ## Running CI against any tmux
 
-A `plan` job runs [`scripts/ci_plan`](../scripts/ci_plan/README.md) on
+A `plan` job runs [`scripts/ci_plan`][ci-planner] on
 `priv/tmux/support.json` and decides the native cells, so the workflow lists no
 version. The pinned action compiles each cell's tmux with bundled libevent and
 passes its binary to `LIBTMUX_TEST_TMUX`. The prebuilt 3.8 fails the argv and
@@ -126,6 +126,8 @@ The first and last `required_linux` entries are the edges. The release workflow
 runs the full scope before it publishes anything.
 
 [setup-tmux]: https://github.com/libtmux/setup-tmux/tree/v0.1.0
+
+[ci-planner]: https://github.com/libtmux/libtmux-elixir/blob/main/scripts/ci_plan/README.md
 
 Run the `Core checks` workflow on any branch, against any tmux version, tag,
 branch or full commit of github.com/tmux/tmux. Put the comma-separated list in
@@ -355,7 +357,7 @@ its passing result becomes evidence. Prefer pure ExUnit tests for parsing,
 encoding, and selection; exercise protocol and resource ownership against
 real tmux as well.
 
-`mix test` starts in [test_helper.exs](../test/test_helper.exs), which
+`mix test` starts in [test_helper.exs][test-helper], which
 removes `TMUX`, `TMUX_PANE` and every `LIBTMUX_SOCKET*` variable from the
 process, sets `TMUX_TMPDIR` to a fresh owner-only directory short enough for
 a socket, and refuses to run when it cannot. A Server with no socket, or a
@@ -364,6 +366,8 @@ in that directory when the suite ends fails the run and keeps the directory.
 Commands outside `mix test`, such as the packed examples, are not covered:
 give them a socket of your own, for example `LIBTMUX_SOCKET_PATH` in an
 uncommitted `.env` that your shell loads.
+
+[test-helper]: https://github.com/libtmux/libtmux-elixir/blob/main/test/test_helper.exs
 
 Every tmux fixture uses a unique, owned socket and temporary directory.
 Clear inherited `TMUX`, `TMUX_PANE`, `LIBTMUX_SOCKET` and

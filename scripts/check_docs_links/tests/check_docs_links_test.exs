@@ -3,7 +3,7 @@
 # Builds small rendered sites and checks them, so each rule has a site that must
 # pass and a site that must fail. One test runs the script itself.
 
-Code.require_file("../check_docs_links.exs", __DIR__)
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule CheckDocsLinksTest do

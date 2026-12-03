@@ -4,7 +4,7 @@
 # malformed response and number is refused, and that the command line refuses a
 # number before it calls gh or aws.
 
-Code.require_file("../docs_preview_cleanup.exs", __DIR__)
+Code.require_file("../check.exs", __DIR__)
 ExUnit.start()
 
 defmodule DocsPreviewCleanupTest do

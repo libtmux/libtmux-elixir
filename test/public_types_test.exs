@@ -2,7 +2,7 @@ defmodule LibTmux.PublicTypesTest do
   # Fixture compilation changes VM-wide compiler options, so run apart.
   use ExUnit.Case, async: false
 
-  Code.require_file("../scripts/check_public_types.exs", __DIR__)
+  Code.require_file("../scripts/check_public_contracts/types.exs", __DIR__)
 
   alias LibTmux.PublicTypeCheck
 
