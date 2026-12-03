@@ -104,7 +104,7 @@ end)
 
 | Operation | `Server` one-shot | Qualified `Control` |
 | --- | --- | --- |
-| Split, rename, literal text, named keys | Supported, with an incarnation check/use race | Managed execution bound to the connection |
+| Split, rename, resize, literal text, named keys | Supported, with an incarnation check/use race | Managed execution bound to the connection |
 | Created pane reference | `value.ref: nil`; ID in `value.id` | Bound `value.ref` on a completed split |
 | Screen capture | Bounded bytes | Returns `unsupported_transport`; no fallback |
 | Encoded field read | `Command` + `Format` + `Server.run` | `Request.field` + `Control.execute` |

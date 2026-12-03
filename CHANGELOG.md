@@ -30,6 +30,8 @@ Notable changes to `libtmux`.
 - Wait for literal bytes or a complete line on a pane's bounded screen
   with `LibTmux.Pane.wait_for_text/4`. An expired wait returns its last
   completed screen. (#144)
+- Request absolute cell dimensions with `LibTmux.Pane.resize/3` and
+  `LibTmux.Window.resize/3` on a Server or qualified Control connection. (#145)
 
 ### Changed
 

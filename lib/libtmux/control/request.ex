@@ -3,8 +3,8 @@ defmodule LibTmux.Control.Request do
   Data for the qualified control lane's supported commands.
 
   Field reads encode one named variable losslessly. Server user options accept
-  literal binary values. Domain actions use the same lane for split, rename
-  and literal/named input. Constructing a request performs no I/O; use
+  literal binary values. Domain actions use the same lane for split, rename,
+  resize and literal/named input. Constructing a request performs no I/O; use
   `LibTmux.Control.execute/3` or retain a handle with `LibTmux.Control.submit/3`.
   The host must qualify hooks, aliases and mode-dependent input bindings along
   with other stream writers. Arbitrary commands, formats and raw control lines
@@ -115,7 +115,14 @@ defmodule LibTmux.Control.Request do
   end
 
   def normalize_reply(%{kind: :action, value: {kind, _, _}}, :ok, [])
-      when kind in [:rename_session, :rename_window, :send_text, :send_keys],
+      when kind in [
+             :rename_session,
+             :rename_window,
+             :resize_pane,
+             :resize_window,
+             :send_text,
+             :send_keys
+           ],
       do: {:ok, :ok, []}
 
   def normalize_reply(%{kind: :field, target: %Ref{} = target}, :ok, [<<"t1:", rest::binary>>]) do
