@@ -80,7 +80,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
       assert {:error, %{kind: :resource_limit}} =
                Pane.capture(server, pane, Keyword.put(options, :max_bytes, 0))
 
-      assert {:error, %{kind: :stale_target, details: details}} =
+      assert {:error, %{kind: :stale_target, certainty: :observed, details: details}} =
                Pane.capture(server, %{pane | server_instance: "different"}, options)
 
       refute Map.has_key?(details, :stdout)

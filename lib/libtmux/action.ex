@@ -48,7 +48,7 @@ defmodule LibTmux.Action do
   See `LibTmux.Pane.split/3`, `LibTmux.Pane.send_text/4` and
   `LibTmux.Window.rename/4` for caller examples.
   """
-  alias LibTmux.{Codec, Command, Control, Deadline, Error, Format, ProcessIdentity, Ref, Server}
+  alias LibTmux.{Command, Control, Deadline, Error, Format, ProcessIdentity, Ref, Server}
   alias LibTmux.Control.Request
   alias LibTmux.Server.Probe
   alias LibTmux.Transport.Native
@@ -605,11 +605,6 @@ defmodule LibTmux.Action do
     with {:ok, instance} <- ProcessIdentity.read(pid), do: Ref.validate(target, instance)
   end
 
-  defp validate_instance(target, pid_line) do
-    with {:ok, pid} <- Codec.decode_field(pid_line, :integer, min: 1, max: 2_147_483_647),
-         do: validate_instance(target, pid)
-  end
-
   # tmux runs both commands on one client. A socket replacement cannot put a
   # different daemon's screen behind the first daemon's identity response.
   @header_bytes 64
@@ -621,23 +616,40 @@ defmodule LibTmux.Action do
     command = Command.new("if-shell", ["-F", "-t", pane, condition, commands])
     limit = Keyword.get(options, :max_bytes, 65_536)
 
-    case Server.run(server, command, deadline: deadline, max_stdout_bytes: limit + @header_bytes) do
-      {:ok, output} ->
-        with {:ok, screen} <- verified_screen(output.stdout, target, limit) do
-          command_result({:ok, %{output | stdout: screen}}, :capture)
-        end
+    with {:ok, _payload} <- Server.prepare_command(server, command),
+         {:ok, %{stdout: row}} <-
+           Server.run(server, identity, deadline: deadline, max_stdout_bytes: @header_bytes),
+         {:ok, {pid, _started} = expected} <- Probe.decode_daemon_identity(row),
+         :ok <- validate_instance(target, pid) do
+      case Server.run(server, command,
+             deadline: deadline,
+             max_stdout_bytes: limit + @header_bytes
+           ) do
+        {:ok, output} ->
+          with {:ok, screen} <- verified_screen(output.stdout, target, expected, limit) do
+            command_result({:ok, %{output | stdout: screen}}, :capture)
+          end
 
-      {:error, %Error{} = error} ->
-        # A partial reply has no verified screen. Preserve status and cleanup evidence.
-        command_result({:error, %{error | details: Map.delete(error.details, :stdout)}}, :capture)
+        {:error, %Error{} = error} ->
+          # A partial reply has no verified screen. Preserve status and cleanup evidence.
+          command_result(
+            {:error, %{error | details: Map.delete(error.details, :stdout)}},
+            :capture
+          )
+      end
+    else
+      {:error, %Error{kind: :stale_target} = error} ->
+        {:error, %{error | certainty: :observed}}
+
+      {:error, _} = error ->
+        error
     end
   end
 
-  defp verified_screen(bytes, target, limit) do
+  defp verified_screen(bytes, target, expected, limit) do
     with [header, screen] when byte_size(header) < @header_bytes <- :binary.split(bytes, "\n"),
-         [pid, start_time] <- :binary.split(header, " "),
-         {:ok, _} <- Codec.decode_field(start_time <> "\n", :integer, min: 1),
-         :ok <- validate_instance(target, pid <> "\n") do
+         {:ok, {pid, _started}} <- Probe.decode_daemon_identity(header <> "\n", expected),
+         :ok <- validate_instance(target, pid) do
       if byte_size(screen) <= limit do
         {:ok, screen}
       else
