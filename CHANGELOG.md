@@ -12,6 +12,8 @@ Notable changes to `libtmux`.
   See [daemon capabilities](docs/capabilities.md). (#94)
 - Plan, apply and retire owned session layouts from versioned JSON on
   an explicit socket with the separate `libtmux_workspace` package. (#156)
+- Look up an exact action reference in a captured snapshot with
+  `LibTmux.Snapshot.fetch_ref/3`. (#143)
 - Share a physical window at an exact session index with
   `LibTmux.Window.link/4` and remove an exact link with
   `LibTmux.WindowLink.unlink/3`. A link can also move an exact membership. (#146)

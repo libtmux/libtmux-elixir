@@ -31,15 +31,15 @@ Server.with_owned([executable: tmux], fn server ->
     )
 
   {:ok, fresh} = Server.snapshot(server)
-  created = fresh |> Snapshot.panes() |> Selection.one!(id: created_id)
-  {:ok, created_ref} = Ref.from_observation(created)
+  {:ok, created_ref} = Snapshot.fetch_ref(fresh, :pane, created_id)
   Pane.send_text!(server, created_ref, "hello")
   Pane.send_keys!(server, created_ref, ["Enter"])
   screen = Pane.capture!(server, created_ref, max_bytes: 4096)
 
   {:ok, %{name: "work"}} = Snapshot.fetch(fresh, :session, session.id)
   {:ok, %{name: "editor"}} = Snapshot.fetch(fresh, :window, window.id)
-  false = Selection.member_id?(Snapshot.panes(snapshot), created_id)
+  before_split = Snapshot.fetch_ref(snapshot, :pane, created_id)
+  {:error, %{kind: :not_found}} = before_split
 
   IO.puts(
     JSON.encode!(%{

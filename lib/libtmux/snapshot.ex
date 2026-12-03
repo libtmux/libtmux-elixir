@@ -228,6 +228,18 @@ defmodule LibTmux.Snapshot do
   end
 
   @doc """
+  Returns an action reference for an exact ID in this snapshot.
+
+  The reference carries the observed server instance. Lookup performs no I/O.
+  A later action can still find that the target has disappeared. See the
+  [one-shot split example](one-shot-actions.html#run-the-example).
+  """
+  @spec fetch_ref(t(), Schema.entity_selector(), Ref.id()) :: {:ok, Ref.t()} | {:error, Error.t()}
+  def fetch_ref(snapshot, entity, id) do
+    with {:ok, item} <- fetch(snapshot, entity, id), do: Ref.from_observation(item)
+  end
+
+  @doc """
   Requires a declared complete entity set, even when it has no rows.
 
   See the [worked example](api-examples.html#local-graph-and-filtering).
