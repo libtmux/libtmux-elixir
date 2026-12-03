@@ -93,6 +93,10 @@ Notable changes to `libtmux`.
 
 ### Development
 
+- Fail maintainer entry points on compiler warnings and name failure
+  stages or missing tmux data in packed checks. Test HexDocs responses
+  in-process. Render maintainer guides in source and omit them from
+  the Hex archive. (#158)
 - Exercise socket selection and one-shot output limits with a native test
   child. A separate case measures a cold BEAM launch. (#151)
 - Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.
