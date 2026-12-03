@@ -137,12 +137,12 @@ $ install -m 755 escript_pane delivery/escript_pane
 ```
 
 ```console
-$ helper_path=$(MIX_ENV=prod mix run --no-start \
-    -e 'IO.puts(LibTmux.Transport.Native.executable())')
+$ MIX_ENV=prod mix run --no-start \
+    -e 'File.cp!(LibTmux.Transport.Native.executable(), "delivery/libtmux_io")'
 ```
 
 ```console
-$ install -m 755 "$helper_path" delivery/libtmux_io
+$ chmod 755 delivery/libtmux_io
 ```
 
 Move the directory away from the project, then run this command from

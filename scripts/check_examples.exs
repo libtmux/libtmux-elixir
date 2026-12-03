@@ -195,16 +195,28 @@ defmodule LibTmux.ExampleCheck do
     try do
       File.mkdir!(delivery)
       app = build_escript(context, sandbox, EscriptPane, "escript_pane")
+
+      # Mix can print diagnostics while preparing the helper beside the escript.
+      File.mkdir!(Path.join(app, "config"))
+
+      File.write!(Path.join(app, "config/config.exs"), """
+      IO.puts("Loading the escript consumer")
+      """)
+
       escript = Path.join(delivery, "escript_pane")
       helper = Path.join(delivery, "libtmux_io")
       staged_helper = Path.join(sandbox.root, "compiled-helper")
-      expression = "IO.puts(LibTmux.Transport.Native.executable())"
+      expression = "File.cp!(LibTmux.Transport.Native.executable(), hd(System.argv()))"
 
-      compiled_helper =
-        mix_in_escript_project!(app, sandbox, ["run", "--no-start", "-e", expression])
-        |> String.trim_trailing("\n")
+      mix_in_escript_project!(app, sandbox, [
+        "run",
+        "--no-start",
+        "-e",
+        expression,
+        "--",
+        staged_helper
+      ])
 
-      File.cp!(compiled_helper, staged_helper)
       File.rename!(Path.join(app, "escript_pane"), escript)
       File.rename!(app, Path.join(sandbox.root, "moved-project"))
       options = [cd: sandbox.tmp, env: sandbox.env, stderr_to_stdout: true]
@@ -300,7 +312,7 @@ defmodule LibTmux.ExampleCheck do
     mix = System.find_executable("mix") || raise "Mix is required"
     {output, status} = System.cmd(mix, arguments, options)
     if status != 0, do: raise("mix #{hd(arguments)} exited #{status}\n#{output}")
-    output
+    :ok
   end
 
   # The packed library runs in a VM of its own, as a consumer would run it.
