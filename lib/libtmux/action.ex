@@ -148,14 +148,17 @@ defmodule LibTmux.Action do
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
          {:ok, command} <- command(kind, target, value, options, target.server_instance, lane) do
-      case connection do
-        %Control{} ->
+      case {connection, kind, options[:verify]} do
+        {%Control{}, _, _} ->
           request = Request.action(kind, target, value, options)
 
           with {:ok, result} <- Control.execute_deadline(connection, request, deadline),
                do: {:ok, result(result, :control, action_value(kind, result))}
 
-        %Server{} ->
+        {%Server{}, :capture, :same_client} ->
+          capture_on_one_client(connection, target, command, options, deadline)
+
+        {%Server{}, _, _} ->
           with {:ok, _payload} <- Server.prepare_command(connection, command),
                {:ok, _payload} <- Server.prepare_command(connection, Probe.profile_command()),
                :ok <- identify(connection, target, deadline) do
@@ -235,7 +238,14 @@ defmodule LibTmux.Action do
     ]
 
   defp defaults(:capture),
-    do: [session: nil, start_line: 0, end_line: :last, join_lines: false, max_bytes: 65_536]
+    do: [
+      session: nil,
+      start_line: 0,
+      end_line: :last,
+      join_lines: false,
+      max_bytes: 65_536,
+      verify: :preflight
+    ]
 
   defp defaults(kind) when kind in [:rename_session, :kill_server, :kill_session], do: []
 
@@ -387,6 +397,9 @@ defmodule LibTmux.Action do
   end
 
   defp build(:capture, target, _value, options) do
+    unless options[:verify] in [:preflight, :same_client],
+      do: invalid!([:options, :verify], "expected :preflight or :same_client")
+
     unless is_integer(options[:max_bytes]) and options[:max_bytes] in 0..1_048_576,
       do: invalid!([:options, :max_bytes], "expected an integer in 0..1048576")
 
@@ -581,18 +594,86 @@ defmodule LibTmux.Action do
 
   defp identify(server, target, deadline) do
     with {:ok, _release, pid} <- Probe.profile(server, deadline),
-         {:ok, instance} <- ProcessIdentity.read(pid),
-         :ok <- Ref.validate(target, instance) do
+         :ok <- validate_instance(target, pid) do
       :ok
     else
       {:error, error} -> {:error, %{error | certainty: :no_write}}
     end
   end
 
+  defp validate_instance(target, pid) when is_integer(pid) do
+    with {:ok, instance} <- ProcessIdentity.read(pid), do: Ref.validate(target, instance)
+  end
+
+  # tmux runs both commands on one client. A socket replacement cannot put a
+  # different daemon's screen behind the first daemon's identity response.
+  @header_bytes 64
+  defp capture_on_one_client(server, target, capture, options, deadline) do
+    pane = target_string(target, options[:session])
+    identity = Server.probe_command(:daemon_identity)
+    commands = Enum.map_join([identity, capture], " ; ", &Command.render/1)
+    condition = ~S"#{==:#{pane_id}," <> target.id <> "}"
+    command = Command.new("if-shell", ["-F", "-t", pane, condition, commands])
+    limit = Keyword.get(options, :max_bytes, 65_536)
+
+    with {:ok, _payload} <- Server.prepare_command(server, command),
+         {:ok, %{stdout: row}} <-
+           Server.run(server, identity, deadline: deadline, max_stdout_bytes: @header_bytes),
+         {:ok, {pid, _started} = expected} <- Probe.decode_daemon_identity(row),
+         :ok <- validate_instance(target, pid) do
+      case Server.run(server, command,
+             deadline: deadline,
+             max_stdout_bytes: limit + @header_bytes
+           ) do
+        {:ok, output} ->
+          with {:ok, screen} <- verified_screen(output.stdout, target, expected, limit) do
+            command_result({:ok, %{output | stdout: screen}}, :capture)
+          end
+
+        {:error, %Error{} = error} ->
+          # A partial reply has no verified screen. Preserve status and cleanup evidence.
+          command_result(
+            {:error, %{error | details: Map.delete(error.details, :stdout)}},
+            :capture
+          )
+      end
+    else
+      {:error, %Error{kind: :stale_target} = error} ->
+        {:error, %{error | certainty: :observed}}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  defp verified_screen(bytes, target, expected, limit) do
+    with [header, screen] when byte_size(header) < @header_bytes <- :binary.split(bytes, "\n"),
+         {:ok, {pid, _started}} <- Probe.decode_daemon_identity(header <> "\n", expected),
+         :ok <- validate_instance(target, pid) do
+      if byte_size(screen) <= limit do
+        {:ok, screen}
+      else
+        {:error,
+         %Error{
+           kind: :resource_limit,
+           phase: :capture,
+           certainty: :observed,
+           details: %{reason: :stdout_bytes}
+         }}
+      end
+    else
+      {:error, error} -> {:error, %{error | certainty: :observed}}
+      _ -> invalid_reply()
+    end
+  end
+
   defp execute(server, kind, command, options, deadline) do
     limit = if kind == :capture, do: Keyword.get(options, :max_bytes, 65_536), else: 65_536
+    command_result(Server.run(server, command, deadline: deadline, max_stdout_bytes: limit), kind)
+  end
 
-    case Server.run(server, command, deadline: deadline, max_stdout_bytes: limit) do
+  defp command_result(response, kind) do
+    case response do
       {:ok, output} ->
         case decode(kind, output.stdout) do
           {:ok, value} ->

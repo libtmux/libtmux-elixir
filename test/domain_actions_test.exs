@@ -2,6 +2,17 @@ defmodule LibTmux.DomainActionsTest do
   use ExUnit.Case, async: true
   alias LibTmux.{Control, Pane, Ref, Server, Session, Window}
   alias LibTmux.Control.Request
+  alias LibTmux.Server.Probe
+
+  test "verified capture rejects a native identity with a different daemon start time" do
+    identity = {17, 1_735_689_600}
+    assert {:ok, ^identity} = Probe.decode_daemon_identity("17 1735689600\n", identity)
+
+    for reply <- ["17 1735689601\n", "18 1735689600\n"] do
+      assert {:error, %{kind: :stale_target, certainty: :observed, path: [:target]}} =
+               Probe.decode_daemon_identity(reply, identity)
+    end
+  end
 
   test "creation rejects unsupported forms and invalid process specifications before I/O" do
     server = Server.new(executable: "/not-a-tmux", socket: "/not-a-socket", env: %{})

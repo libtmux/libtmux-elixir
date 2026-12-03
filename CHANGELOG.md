@@ -15,6 +15,8 @@ Notable changes to `libtmux`.
 - Share a physical window at an exact session index with
   `LibTmux.Window.link/4` and remove an exact link with
   `LibTmux.WindowLink.unlink/3`. A link can also move an exact membership. (#146)
+- Pass `verify: :same_client` to `LibTmux.Pane.capture/3` to bind a
+  returned screen to the exact pane and daemon on one tmux client. (#163)
 
 ### Fixed
 

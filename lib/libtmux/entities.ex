@@ -566,6 +566,7 @@ defmodule LibTmux.Pane do
           | {:end_line, -32_768..32_767 | :last}
           | {:join_lines, boolean()}
           | {:max_bytes, 0..1_048_576}
+          | {:verify, :preflight | :same_client}
 
   @doc """
   Splits an exact pane and returns its ID and optional bound reference as `value`.
@@ -685,6 +686,15 @@ defmodule LibTmux.Pane do
   tmux clamps the requested range to available lines. Output overflow is an
   error, never a successful partial screen. This observes rendered screen
   state, not the program's original output stream.
+
+  By default, `verify: :preflight` checks the incarnation before capture.
+  With `verify: :same_client`, a bounded passive probe reads the daemon PID
+  and start time. The capture client checks the pane ID, then reads the
+  daemon identity and screen on that same client. The identity must match
+  the probe, and the Linux incarnation must match the reference before and
+  after capture. Both reads share one deadline. The byte limit applies to
+  the screen. This mode requires native `if-shell`, `list-commands` and
+  `capture-pane` semantics and hooks that preserve their output framing.
 
   A Control argument returns `unsupported_transport`: arbitrary screen bytes
   are not qualified for shared control framing. No fallback occurs.
