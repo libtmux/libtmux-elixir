@@ -16,9 +16,8 @@ defmodule CiWorkflowTest do
   @release File.read!(Path.join(@root, ".github/workflows/release.yml"))
   @cleanup File.read!(Path.join(@root, ".github/workflows/docs-preview-cleanup.yml"))
   @manifest CiPlan.load()
-  @sha ~r/@[0-9a-f]{40}(\s|$)/
   @tmate "mxschmitt/action-tmate"
-  @build_tmux "libtmux/.github/actions/build-tmux"
+  @setup_tmux "libtmux/setup-tmux"
   # Spelled in pieces, so the repository-wide search for these names that the
   # support-script policy asks for does not match this test.
   @shell_suffix "." <> "sh"
@@ -153,6 +152,10 @@ defmodule CiWorkflowTest do
   end
 
   defp native_problems(native) do
+    native_steps = steps(native)
+    setup = Enum.find(native_steps, "", &(&1 =~ "uses: #{@setup_tmux}@"))
+    select = Enum.find(native_steps, "", &(&1 =~ "- name: Name the tmux binary"))
+
     [
       {String.contains?(native, "otp-version: ${{ matrix.otp }}") and
          String.contains?(native, "elixir-version: ${{ matrix.elixir }}"),
@@ -165,10 +168,17 @@ defmodule CiWorkflowTest do
       {not Regex.match?(~r/^    if:/m, native),
        "native: the matrix shrinks through the plan, never an if on the job"},
       {field(native, "name") == "${{ matrix.name }}", "native: the job name comes from the plan"},
-      {String.contains?(native, "uses: #{@build_tmux}@") and
-         Regex.match?(@sha, hd(Regex.run(~r/uses: #{@build_tmux}@\S+.*/, native))) and
-         String.contains?(native, "ref: ${{ matrix.ref }}"),
-       "native: tmux comes from the shared build-tmux action, pinned to a full commit, at the plan's ref"}
+      {Regex.match?(
+         ~r/^        uses: #{Regex.escape(@setup_tmux)}@[0-9a-f]{40}(?: # .*)?$/m,
+         setup
+       ), "native: setup-tmux must be pinned to a full commit"},
+      {setup =~ "          version: ${{ matrix.ref }}\n",
+       "native: setup-tmux must install the plan's ref"},
+      {setup =~ "          compile: true\n", "native: setup-tmux must compile from source"},
+      {setup =~ "        id: tmux\n" && setup =~ "          add-to-path: false\n" &&
+         select =~ "TMUX_BINARY: ${{ steps.tmux.outputs.binary }}\n" &&
+         select =~ ~s|echo "LIBTMUX_TEST_TMUX=$TMUX_BINARY" >> "$GITHUB_ENV"|,
+       "native: LIBTMUX_TEST_TMUX must select the setup-tmux binary explicitly"}
     ]
     |> failed()
   end
@@ -265,7 +275,7 @@ defmodule CiWorkflowTest do
           not String.starts_with?(String.trim_leading(line), "#"),
           Regex.match?(@apt, line),
           do:
-            "a run script calls apt or apt-get directly; the build-tmux action runs it with a mirror guard: #{String.trim(line)}"
+            "a run script calls apt or apt-get directly; setup-tmux owns build dependencies: #{String.trim(line)}"
 
     foreign =
       for line <- String.split(scaffold, "\n"),
@@ -390,10 +400,17 @@ defmodule CiWorkflowTest do
      "    needs: plan\n    runs-on: ${{ needs.plan.outputs.os }}",
      "    needs: plan\n    if: github.event_name == 'push'\n    runs-on: ${{ needs.plan.outputs.os }}",
      "never an if on the job"},
-    {"tmux is built from an unpinned action", :scaffold, ~r/(build-tmux)@[0-9a-f]{40}/,
+    {"tmux is built from an unpinned action", :scaffold, ~r/(setup-tmux)@[0-9a-f]{40}/,
      "\\1@main", "pinned to a full commit"},
-    {"the build ignores the plan's ref", :scaffold, "          ref: ${{ matrix.ref }}",
-     "          ref: '3.8'", "at the plan's ref"},
+    {"the build ignores the plan's ref", :scaffold, "          version: ${{ matrix.ref }}",
+     "          version: '3.8'", "must install the plan's ref"},
+    {"the action can choose the prebuilt", :scaffold, "          compile: true\n", "",
+     "must compile from source"},
+    {"the action modifies PATH", :scaffold, "          add-to-path: false\n", "",
+     "must select the setup-tmux binary explicitly"},
+    {"tests select a different binary", :scaffold,
+     "TMUX_BINARY: ${{ steps.tmux.outputs.binary }}", "TMUX_BINARY: /usr/bin/tmux",
+     "must select the setup-tmux binary explicitly"},
     {"a raw apt-get returns", :scaffold, "      - name: Build tmux",
      "      - name: Prerequisites\n        run: sudo apt-get install --yes jq\n      - name: Build tmux",
      "calls apt or apt-get directly"},
