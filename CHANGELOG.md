@@ -18,6 +18,9 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
+- Keep the first failure and its stacktrace when the advanced capture
+  example also fails to close. Set `LIBTMUX_EXAMPLE_TIMEOUT_MS` to change
+  its control call budgets. (#150)
 - Check the daemon incarnation for targeted one-shot actions and snapshots
   without running `after-display-message`. Native listing and mutation
   commands keep their configured hooks. (#146)
