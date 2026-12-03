@@ -54,6 +54,8 @@ Notable changes to `libtmux`.
   (#137)
 - Document the `:ok` result when another process calls `Server.stop/2`
   on an already retired owned server. (#159)
+- Run standalone examples for typed navigation, rename observation, pane
+  input, window creation, renaming, movement and layout. (#147)
 
 ### Development
 

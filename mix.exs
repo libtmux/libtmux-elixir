@@ -74,6 +74,13 @@ defmodule LibTmux.MixProject do
       "docs/advanced-execution.md" => [
         {"../examples/capture_and_read.exs", blob <> "examples/capture_and_read.exs"}
       ],
+      "docs/api-examples.md" =>
+        Enum.map(
+          ~w(navigate watch_window send_keys rename_window create_window move_window set_layout),
+          fn name ->
+            {"../examples/#{name}.exs", blob <> "examples/#{name}.exs"}
+          end
+        ),
       "docs/ownership.md" => [{"../c_src/README.md", blob <> "c_src/README.md"}],
       "docs/owned-program-concept.md" => [
         {"../examples/compare_program_files.exs", blob <> "examples/compare_program_files.exs"},

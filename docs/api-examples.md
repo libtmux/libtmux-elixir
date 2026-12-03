@@ -1,7 +1,252 @@
-# Public value and encoding examples
+# Executable examples
 
-These programs exercise the lower-level reference without an interactive
-session. For ordinary tasks, begin with [capture and filter](first-task.md).
+For ordinary tasks, begin with [capture and filter](first-task.md).
+
+## Run a complete program
+
+These programs run from a checkout on Linux with tmux 3.3 or later on
+`PATH`. Each starts a private server and checks the result before exiting.
+
+| Task | Program | Result |
+| --- | --- | --- |
+| Navigate the typed graph | [navigate.exs](../examples/navigate.exs) | Session name, window ID and pane ID |
+| Watch for a window rename | [watch_window.exs](../examples/watch_window.exs) | The name read after the tmux hook signals |
+| Submit text with Enter | [send_keys.exs](../examples/send_keys.exs) | The note received by the pane program |
+| Rename a window | [rename_window.exs](../examples/rename_window.exs) | The same window ID with its new name |
+| Create a window | [create_window.exs](../examples/create_window.exs) | The new window ID and name |
+| Move a window to index 7 | [move_window.exs](../examples/move_window.exs) | The same window ID at its new session index |
+| Set a layout | [set_layout.exs](../examples/set_layout.exs) | Two full-height panes of equal width within one cell |
+
+```console
+$ mix run examples/navigate.exs
+```
+
+The packed example check runs these programs and verifies that their servers
+and panes exit.
+
+### Navigate the typed graph
+
+<!-- example: examples/navigate.exs -->
+
+```elixir
+alias LibTmux.{Pane, Server, Session, Snapshot, Window}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  %{id: session_id} =
+    Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
+
+  snapshot = Server.snapshot!(server)
+  {:ok, %Session{} = session} = Snapshot.fetch(snapshot, :session, session_id)
+  windows = Snapshot.related(snapshot, :session, session_id, :windows)
+  [%Window{} = window] = windows
+  [%Pane{} = pane] = Snapshot.related(snapshot, :window, window.id, :panes)
+
+  location = %{session: session.name, window: window.id, pane: pane.id}
+  IO.puts(JSON.encode!(location))
+end)
+```
+
+<!-- /example -->
+
+### Submit text with Enter
+
+<!-- example: examples/send_keys.exs -->
+
+```elixir
+alias LibTmux.{Command, Pane, Ref, Selection, Server, Snapshot}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+program = ~S"""
+stty -echo
+"$1" -N -S "$2" wait-for -S ready
+IFS= read -r note || exit 1
+printf '%s\n' "$note" > "$3"
+"$1" -N -S "$2" wait-for -S saved
+exec /bin/cat
+"""
+
+Server.with_owned([executable: tmux], fn server ->
+  receipt = Path.join(Path.dirname(server.socket), "receipt")
+  argv = ["/bin/sh", "-c", program, "notes", tmux, server.socket, receipt]
+  Server.new_session!(server, "notes", command: {:argv, argv})
+
+  {:ok, _} = Server.run(server, Command.new("wait-for", ["ready"]))
+  pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+  {:ok, ref} = Ref.from_observation(pane)
+
+  :ok = Pane.send_text!(server, ref, "first note")
+  :ok = Pane.send_keys!(server, ref, ["Enter"])
+
+  {:ok, _} = Server.run(server, Command.new("wait-for", ["saved"]))
+  "first note\n" = File.read!(receipt)
+  IO.puts(JSON.encode!(%{received: "first note"}))
+end)
+```
+
+<!-- /example -->
+
+### Rename a window
+
+<!-- example: examples/rename_window.exs -->
+
+```elixir
+alias LibTmux.{Ref, Selection, Server, Snapshot, Window}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
+  snapshot = Server.snapshot!(server)
+  window = snapshot |> Snapshot.windows() |> Selection.one!()
+  {:ok, ref} = Ref.from_observation(window)
+
+  :ok = Window.rename!(server, ref, "editor")
+
+  {:ok, %Window{name: "editor"} = updated} =
+    Snapshot.fetch(Server.snapshot!(server), :window, window.id)
+
+  IO.puts(JSON.encode!(%{window: updated.id, name: updated.name}))
+end)
+```
+
+<!-- /example -->
+
+### Create a window
+
+<!-- example: examples/create_window.exs -->
+
+```elixir
+alias LibTmux.{Ref, Server, Session, Snapshot, Window}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  command = [command: {:argv, ["/bin/cat"]}]
+  %{id: session_id} = Server.new_session!(server, "work", command)
+  snapshot = Server.snapshot!(server)
+  {:ok, session} = Snapshot.fetch(snapshot, :session, session_id)
+  {:ok, ref} = Ref.from_observation(session)
+
+  %{id: window_id} = Session.new_window!(server, ref, "logs", command)
+
+  fresh = Server.snapshot!(server)
+  windows = Snapshot.related(fresh, :session, session_id, :windows)
+  window = Enum.find(windows, &(&1.id == window_id))
+  %Window{name: "logs"} = window
+
+  IO.puts(JSON.encode!(%{window: window.id, name: window.name}))
+end)
+```
+
+<!-- /example -->
+
+### Watch for a window rename
+
+Install a window-scoped tmux hook before starting the writer. The hook wakes
+the waiting client, which reads the window's current name from a fresh
+snapshot. Multiple changes can happen between the signal and the snapshot.
+
+<!-- example: examples/watch_window.exs -->
+
+```elixir
+alias LibTmux.{Command, Ref, Selection, Server, Snapshot, Window}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
+  snapshot = Server.snapshot!(server)
+  window = snapshot |> Snapshot.windows() |> Selection.one!()
+  {:ok, ref} = Ref.from_observation(window)
+  :ok = Window.rename!(server, ref, "draft")
+
+  # tmux remembers the signal even if the rename happens before the wait.
+  hook = ["-w", "-t", window.id, "window-renamed", "wait-for -S renamed"]
+  {:ok, _} = Server.run(server, Command.new("set-hook", hook))
+  writer = Task.async(fn -> Window.rename!(server, ref, "ready") end)
+  {:ok, _} = Server.run(server, Command.new("wait-for", ["renamed"]))
+  :ok = Task.await(writer)
+
+  {:ok, %Window{name: "ready"} = changed} =
+    Snapshot.fetch(Server.snapshot!(server), :window, window.id)
+
+  IO.puts(JSON.encode!(%{window: changed.id, name: changed.name}))
+end)
+```
+
+<!-- /example -->
+
+### Move a window to another index
+
+Run tmux's `move-window` on the private session and check its memberships.
+The old index disappears and the window keeps its ID.
+
+<!-- example: examples/move_window.exs -->
+
+```elixir
+alias LibTmux.{Command, Selection, Server, Snapshot}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
+  before = Server.snapshot!(server)
+  link = before |> Snapshot.window_links() |> Selection.one!()
+  source = "#{link.session_id}:#{link.index}"
+  destination = "#{link.session_id}:7"
+  args = ["-s", source, "-t", destination]
+  {:ok, _} = Server.run(server, Command.new("move-window", args))
+
+  after_move = Server.snapshot!(server)
+  moved = after_move |> Snapshot.window_links() |> Selection.one!()
+  true = moved.id == {link.session_id, 7, link.window_id}
+  true = moved.index != link.index
+
+  IO.puts(JSON.encode!(%{window: moved.window_id, from: link.index, to: 7}))
+end)
+```
+
+<!-- /example -->
+
+### Set a layout
+
+Apply tmux's `even-horizontal` layout to two stacked panes. Read back each
+pane's height and width, including the column between the panes.
+
+<!-- example: examples/set_layout.exs -->
+
+```elixir
+alias LibTmux.{Command, Pane, Ref, Selection, Server, Snapshot, Window}
+
+tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+
+Server.with_owned([executable: tmux], fn server ->
+  command = [command: {:argv, ["/bin/cat"]}]
+  Server.new_session!(server, "work", command)
+  before = Server.snapshot!(server)
+  pane = before |> Snapshot.panes() |> Selection.one!()
+  {:ok, ref} = Ref.from_observation(pane)
+  Pane.split!(server, ref, Keyword.put(command, :axis, :vertical))
+
+  layout = "even-horizontal"
+  args = ["-t", pane.window_id, layout]
+  {:ok, _} = Server.run(server, Command.new("select-layout", args))
+
+  after_layout = Server.snapshot!(server)
+  {:ok, window} = Snapshot.fetch(after_layout, :window, pane.window_id)
+  [left, right] = after_layout |> Window.panes(window) |> Enum.to_list()
+  true = left.height == window.height and right.height == window.height
+  true = left.width + 1 + right.width == window.width
+  true = abs(left.width - right.width) <= 1
+
+  IO.puts(JSON.encode!(%{layout: layout, panes: [left.id, right.id]}))
+end)
+```
+
+<!-- /example -->
 
 ## Local graph and filtering
 
