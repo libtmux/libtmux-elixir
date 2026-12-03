@@ -42,6 +42,48 @@ Capture, filter and act on tmux sessions, windows and panes.
 
 Plan and apply session and window descriptions against a running tmux server. The [package guide](packages/workspace/README.md) is available in the source checkout.
 
+## Test a program in a pane
+
+From a repository checkout with the [requirements](#installation) installed
+and dependencies fetched, run the notebook test on a private tmux server.
+
+```console
+$ mix run examples/interactive.exs
+```
+
+The test prints `SAVED 1`. The [program](examples/interactive.exs) waits for
+the notebook's `READY` line, types a note with [`Pane.send_text!/4`][text],
+and submits it with [`Pane.send_keys!/4`][keys]. Its `await_line` helper
+reads the screen until it sees the receipt or the wait expires.
+
+<!-- example: examples/interactive.exs#submit -->
+
+```elixir
+Pane.send_text!(server, pane, "buy milk")
+unless omit_enter?, do: Pane.send_keys!(server, pane, ["Enter"])
+
+InteractiveDemo.await_line(server, pane, "SAVED 1", timeout)
+```
+
+<!-- /example -->
+
+Run with `--omit-enter` to skip the named key. The text reaches the pane.
+The notebook still waits for a complete line, so the test prints its last
+screen and exits with status 124.
+
+```console
+$ mix run examples/interactive.exs --omit-enter
+```
+
+```text
+Timed out after 650 ms waiting for SAVED 1. Last screen:
+READY
+Type a note and press Enter.
+```
+
+The example stops its private server and removes the notebook's temporary
+data in both cases.
+
 ## Installation
 
 Add the package to your Mix dependencies:

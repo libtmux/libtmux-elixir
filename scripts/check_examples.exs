@@ -421,29 +421,52 @@ defmodule LibTmux.ExampleCheck do
           {"managed_control", "examples/managed_control.exs"},
           {"recover_command", "examples/recover_command.exs"}
         ] do
-      sandbox = sandbox(context)
+      {output, 0} = run_mix_example(context, mix, [script])
 
-      try do
-        env = [{"MIX_ENV", "prod"} | sandbox.env]
+      # Mix prints compile progress before the program's own line.
+      [result] =
+        output
+        |> String.split("\n")
+        |> Enum.filter(&String.starts_with?(&1, "{"))
+        |> Enum.map(&JSON.decode!/1)
 
-        {output, 0} =
-          System.cmd(mix, ["run", script], cd: consumer, env: env, stderr_to_stdout: true)
-
-        # Mix prints compile progress before the program's own line.
-        [result] =
-          output
-          |> String.split("\n")
-          |> Enum.filter(&String.starts_with?(&1, "{"))
-          |> Enum.map(&JSON.decode!/1)
-
-        check(name, result)
-        check_cleanup(sandbox.tmp)
-      after
-        File.rm_rf!(sandbox.root)
-      end
+      check(name, result)
     end
 
+    check_interactive_readme(context, mix)
     IO.puts("PASS: documented Mix commands in a separate installed consumer")
+  end
+
+  defp check_interactive_readme(context, mix) do
+    script = "examples/interactive.exs"
+
+    diagnostic = """
+    Timed out after 650 ms waiting for SAVED 1. Last screen:
+    READY
+    Type a note and press Enter.
+    """
+
+    {"SAVED 1\n", 0} = run_mix_example(context, mix, [script])
+    {^diagnostic, 124} = run_mix_example(context, mix, [script, "--omit-enter"])
+    IO.puts("PASS: packed README terminal test; receipt, missing Enter and cleanup")
+  end
+
+  defp run_mix_example(context, mix, arguments) do
+    sandbox = sandbox(context)
+
+    try do
+      result =
+        System.cmd(mix, ["run" | arguments],
+          cd: context.consumer,
+          env: [{"MIX_ENV", "prod"} | sandbox.env],
+          stderr_to_stdout: true
+        )
+
+      check_cleanup(sandbox.tmp)
+      result
+    after
+      File.rm_rf!(sandbox.root)
+    end
   end
 
   # Nothing of the example's server may remain: no directory, no listening

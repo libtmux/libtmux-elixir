@@ -59,6 +59,7 @@ defmodule LibTmux.MixProject do
         {"packages/workspace", @source_url <> "/tree/" <> source_ref <> "/packages/workspace"},
         {"packages/workspace/README.md", blob <> "packages/workspace/README.md"},
         {"examples/readme.exs", blob <> "examples/readme.exs"},
+        {"examples/interactive.exs", blob <> "examples/interactive.exs"},
         {"assets/README.md", blob <> "assets/README.md"},
         {"examples/capabilities.exs", blob <> "examples/capabilities.exs"}
       ],
