@@ -1,6 +1,6 @@
 defmodule LibTmux.ControlTargetIntegrationTest do
   use ExUnit.Case, async: true
-  alias LibTmux.{Codec, Control, Operation, Ref, Server}
+  alias LibTmux.{Codec, Control, Ref, Server}
   alias LibTmux.Control.{Births, Request}
   alias LibTmux.Test.OwnedTmux
 
@@ -31,6 +31,7 @@ defmodule LibTmux.ControlTargetIntegrationTest do
                server: server,
                session: {:existing, "$0"},
                lane: :host_qualified,
+               capacity: 1,
                timeout: 800
              )
 
@@ -91,9 +92,6 @@ defmodule LibTmux.ControlTargetIntegrationTest do
   end
 
   defp read(control, field, target) do
-    assert {:ok, operation} = Control.submit(control, Request.field(field, target), timeout: 800)
-    assert {:ok, result} = Operation.await(operation, timeout: 800)
-    assert :ok = Operation.forget(operation, timeout: 800)
-    result
+    Control.execute!(control, Request.field(field, target), timeout: 800)
   end
 end
