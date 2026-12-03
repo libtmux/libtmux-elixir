@@ -64,6 +64,55 @@ Field notes:
   can report zero for an empty pane, or a historical PID for a dead one.
   Neither a PID nor its absence proves a process is alive or cleaned up.
 
+## Compare two snapshots
+
+This example links one physical window into a second session at indexes 7
+and 8. It captures the graph, unlinks index 7, then captures again.
+
+Compare `WindowLink.id` values to find added and removed memberships. Each key
+contains the session ID, index and physical window ID, so replacing the
+window at an index gives a removal and an addition. Require complete window
+link coverage in both captures and check that they came from the same
+server incarnation before comparing their IDs.
+
+<!-- example: examples/snapshot_changes.exs#memberships -->
+
+```elixir
+unless before.server_instance == later.server_instance do
+  raise "the captures describe different tmux servers"
+end
+
+link_ids = fn snapshot ->
+  :ok = Snapshot.require_complete!(snapshot, :window_link)
+  Enum.map(Snapshot.window_links(snapshot), & &1.id)
+end
+
+before_ids = link_ids.(before)
+later_ids = link_ids.(later)
+removed = before_ids -- later_ids
+added = later_ids -- before_ids
+```
+
+<!-- /example -->
+
+From this checkout, with tmux on `PATH`:
+
+```console
+$ mix run examples/snapshot_changes.exs
+```
+
+It prints:
+
+```text
+{"removed":[["$1",7,"@0"]],"added":[],"window":"@0","panes":["%0","%2"],"destination_indexes":[8],"held_destination_indexes":[7,8],"same_panes":true}
+```
+
+Only the membership at index 7 disappeared. Index 8 still points to the
+same window with both original panes. The held snapshot still has both
+memberships. The comparison reports differences between captured keys.
+Changes to fields such as the active flag, and an unlink and relink of the
+same key between captures, are outside that comparison.
+
 ## Coverage and construction
 
 - `Snapshot.new/2` validates fixture or adapter observations without I/O.

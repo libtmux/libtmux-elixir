@@ -289,7 +289,8 @@ active_ids =
 `active_ids` is `["%0"]`: the demo server starts with one pane. Capture again
 when you need fresh state.
 
-More: [Captured state](docs/observations.md).
+More: [Captured state](docs/observations.md) and
+[compare two snapshots](docs/observations.md#compare-two-snapshots).
 
 ### [`Selection.where/2`][where]: filter by data
 
