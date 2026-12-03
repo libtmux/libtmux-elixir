@@ -100,6 +100,7 @@ defmodule LibTmux.ExampleCheck do
     singleton_argv(context)
     failure_paths(context)
     check_mix_recipes(context)
+    check_cli_delivery(context)
 
     {output, status} =
       System.cmd(
@@ -567,4 +568,107 @@ defmodule LibTmux.ExampleCheck do
          "connectionRetired" => true
        }),
        do: :ok
+
+  defp check_cli_delivery(context) do
+    mix = System.find_executable("mix") || raise "Mix is required"
+    sandbox = sandbox(context)
+    project = Path.join(sandbox.root, "source")
+    delivery = Path.join(sandbox.root, "delivery")
+    env = List.keystore(sandbox.env, "MIX_ENV", 0, {"MIX_ENV", "prod"})
+    options = [cd: project, env: env, stderr_to_stdout: true]
+    expression = "PaneDemo.main([])"
+
+    try do
+      File.mkdir_p!(Path.join(project, "lib"))
+      File.mkdir!(delivery)
+
+      File.write!(Path.join(project, "mix.exs"), """
+      defmodule PaneDemo.MixProject do
+        use Mix.Project
+
+        def project do
+          [
+            app: :pane_demo,
+            version: "0.1.0",
+            deps: [{:libtmux, path: #{inspect(context.package)}}],
+            escript: [main_module: EscriptProbe, include_priv_for: [:libtmux]]
+          ]
+        end
+      end
+      """)
+
+      File.cp!(
+        Path.join(context.package, "examples/pane_demo.exs"),
+        Path.join(project, "lib/pane_demo.ex")
+      )
+
+      # The exception message is shared by several launch errors. Print the
+      # structured failure so the escript check can distinguish helper open
+      # from a failure earlier in daemon startup.
+      File.write!(Path.join(project, "lib/escript_probe.ex"), """
+      defmodule EscriptProbe do
+        def main(arguments) do
+          PaneDemo.main(arguments)
+        rescue
+          error in LibTmux.Error ->
+            failure = {error.kind, error.phase, error.details[:reason]}
+            IO.puts(:stderr, inspect(failure))
+            reraise error, __STACKTRACE__
+        end
+      end
+      """)
+
+      {output, 0} = System.cmd(mix, ["run", "-e", expression], options)
+      true = String.ends_with?(output, "%0\n")
+      check_cleanup(sandbox.tmp)
+
+      {_, 0} = System.cmd(mix, ["release"], options)
+      {_, 0} = System.cmd(mix, ["escript.build"], options)
+
+      File.rename!(
+        Path.join(project, "_build/prod/rel/pane_demo"),
+        Path.join(delivery, "release")
+      )
+
+      File.rename!(Path.join(project, "pane_demo"), Path.join(delivery, "pane_demo"))
+      File.rename!(project, Path.join(sandbox.root, "moved-source"))
+
+      [helper] =
+        Path.wildcard(Path.join(delivery, "release/lib/libtmux-*/priv/native/*/libtmux_io"))
+
+      {:ok, %{type: :regular}} = File.lstat(helper)
+      options = Keyword.replace!(options, :cd, delivery)
+
+      release = Path.join(delivery, "release/bin/pane_demo")
+      {output, status} = System.cmd(release, ["eval", expression], options)
+
+      unless {output, status} == {"%0\n", 0} do
+        raise "packed CLI release expected pane %0, exited #{status}\n#{output}"
+      end
+
+      check_cleanup(sandbox.tmp)
+
+      [metadata] = Path.wildcard(Path.join(delivery, "release/releases/*/pane_demo.rel"))
+      {:ok, [{:release, _, _, applications}]} = :file.consult(String.to_charlist(metadata))
+      true = List.keymember?(applications, :crypto, 0)
+
+      escript = Path.join(delivery, "pane_demo")
+      {:ok, parts} = :escript.extract(String.to_charlist(escript), [])
+      {:ok, entries} = :zip.list_dir(Keyword.fetch!(parts, :archive))
+
+      [_helper] =
+        for {:zip_file, name, _, _, _, _} <- entries,
+            List.ends_with?(name, ~c"/libtmux_io"),
+            do: name
+
+      {"pure: ok\n", 0} = System.cmd(escript, ["--pure"], options)
+      {output, 1} = System.cmd(escript, [], options)
+      true = String.starts_with?(output, "{:launch_failed, :spawn, :open_failed}\n")
+      check_cleanup(sandbox.tmp)
+    after
+      File.rm_rf!(sandbox.root)
+    end
+
+    IO.puts("PASS: packed CLI from Mix and relocated release; escript boundary reproduced")
+  end
 end
