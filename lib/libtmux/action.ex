@@ -5,8 +5,8 @@ defmodule LibTmux.Action do
   Pass a `LibTmux.Server` for one-shot execution or a `LibTmux.Control` for
   managed execution in its qualified connection. No action changes transport,
   replays a mutation or refreshes an observation. Targeted one-shot actions
-  check the server incarnation before execution; that check leaves a
-  check/use race.
+  check the server incarnation with an unaliased native `list-commands` read.
+  The check leaves a check/use race. Hooks on the requested action still run.
 
   Ordinary actions return `{:ok, result}` only for completed commands.
   Failed, skipped and unknown outcomes return
@@ -43,18 +43,22 @@ defmodule LibTmux.Action do
 
   Optional session context checks physical membership at tmux's command
   resolution. It does not bind a particular WindowLink index when a window
-  has multiple links in that session. WindowLink references are rejected.
+  has multiple links in that session. `LibTmux.WindowLink.unlink/3` acts on one
+  captured binding.
   See `LibTmux.Pane.split/3`, `LibTmux.Pane.send_text/4` and
   `LibTmux.Window.rename/4` for caller examples.
   """
-  alias LibTmux.{Codec, Command, Control, Deadline, Error, Format, ProcessIdentity, Ref, Server}
+  alias LibTmux.{Command, Control, Deadline, Error, Format, ProcessIdentity, Ref, Server}
   alias LibTmux.Control.Request
+  alias LibTmux.Server.Probe
   alias LibTmux.Transport.Native
 
   @typedoc "Explicitly selected one-shot descriptor or pinned qualified connection."
   @type connection :: Server.t() | Control.t()
   @typedoc "A 1..600000ms execution budget, default 5000ms; optional exact session context for physical targets."
   @type option :: {:timeout, 1..600_000} | {:session, Ref.t()}
+  @typedoc "One deadline for an exact window membership action."
+  @type membership_option :: {:timeout, 1..600_000}
   @typedoc "Detached creation on an existing server; default command/shell and directory unless supplied."
   @type creation_option ::
           {:timeout, 1..600_000}
@@ -95,6 +99,9 @@ defmodule LibTmux.Action do
 
   @keys ~w(Enter Space Tab BTab BSpace Escape Up Down Left Right Home End PageUp PageDown Insert Delete)
   @modified_keys ~w(Up Down Left Right Home End PageUp PageDown Insert Delete)
+  @ungrouped_session ~S"#{!=:#{session_grouped},1}"
+  @grouped_reply "libtmux: grouped session"
+  @stale_link_reply "libtmux: stale window link"
 
   @doc false
   def run(kind, %Control{}, _target, _value, _options)
@@ -102,6 +109,8 @@ defmodule LibTmux.Action do
              :capture,
              :new_session,
              :new_window,
+             :link_window,
+             :unlink_window,
              :kill_server,
              :kill_session,
              :kill_window,
@@ -148,7 +157,7 @@ defmodule LibTmux.Action do
 
         %Server{} ->
           with {:ok, _payload} <- Server.prepare_command(connection, command),
-               {:ok, _payload} <- Server.prepare_command(connection, identity_command()),
+               {:ok, _payload} <- Server.prepare_command(connection, Probe.profile_command()),
                :ok <- identify(connection, target, deadline) do
             execute(connection, kind, command, options, deadline)
           end
@@ -230,6 +239,8 @@ defmodule LibTmux.Action do
 
   defp defaults(kind) when kind in [:rename_session, :kill_server, :kill_session], do: []
 
+  defp defaults(kind) when kind in [:link_window, :unlink_window], do: []
+
   defp defaults(kind) when kind in [:new_session, :new_window],
     do: [cwd: nil, command: :default]
 
@@ -248,8 +259,9 @@ defmodule LibTmux.Action do
     expected =
       case kind do
         kind when kind in [:rename_session, :new_window, :kill_session] -> :session
-        kind when kind in [:rename_window, :kill_window] -> :window
+        kind when kind in [:rename_window, :link_window, :kill_window] -> :window
         kind when kind in [:split, :send_text, :send_keys, :capture, :kill_pane] -> :pane
+        :unlink_window -> :window_link
       end
 
     if expected == entity, do: Ref.validate(target, instance), else: failure(:invalid_target)
@@ -266,6 +278,8 @@ defmodule LibTmux.Action do
               :capture,
               :new_session,
               :new_window,
+              :link_window,
+              :unlink_window,
               :kill_server,
               :kill_session,
               :kill_window,
@@ -393,6 +407,54 @@ defmodule LibTmux.Action do
     new_command!("capture-pane", args)
   end
 
+  defp build(:link_window, source, {%Ref{entity: :session} = destination, index}, _options) do
+    case Ref.validate(destination, source.server_instance) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
+    session = destination.id <> ":"
+    target = session <> window_index!(index)
+    link = new_command!("link-window", ["-d", "-s", source.id, "-t", target])
+    refusal = Server.probe_command({:literal, @grouped_reply})
+    guarded_membership(session, @ungrouped_session, link, refusal)
+  end
+
+  defp build(:link_window, _source, _destination, _options),
+    do: invalid!([:destination], "expected an exact session reference")
+
+  defp build(:unlink_window, %Ref{id: {session, index, window}}, _value, _options) do
+    target = session <> ":" <> window_index!(index)
+
+    # Match the tuple in tmux's queue so a reused index cannot select another window.
+    binding =
+      ~S"#{==:#{session_id}:#{window_index}:#{window_id}," <> target <> ":" <> window <> "}"
+
+    unlink = new_command!("unlink-window", ["-t", target])
+    grouped = Server.probe_command({:literal, @grouped_reply})
+    stale = Server.probe_command({:literal, @stale_link_reply})
+
+    ungrouped = guarded_membership(target, @ungrouped_session, unlink, grouped)
+    guarded_membership(target, binding, ungrouped, stale)
+  end
+
+  defp guarded_membership(target, condition, command, refusal) do
+    new_command!("if-shell", [
+      "-F",
+      "-t",
+      target,
+      condition,
+      Command.render(command),
+      Command.render(refusal)
+    ])
+  end
+
+  defp window_index!(index) when is_integer(index) and index in 0..2_147_483_647,
+    do: Integer.to_string(index)
+
+  defp window_index!(_index),
+    do: invalid!([:index], "expected an integer window index in 0..2147483647")
+
   defp name!(name) do
     unless is_binary(name) and byte_size(name) in 1..1024 and String.valid?(name) and
              not Regex.match?(~r/\p{Cc}/u, name),
@@ -517,15 +579,8 @@ defmodule LibTmux.Action do
 
   defp key?(_key), do: false
 
-  defp identity_command, do: Command.new("display-message", ["-p", ~S"#{pid}"])
-
   defp identify(server, target, deadline) do
-    with {:ok, output} <-
-           Server.run(server, identity_command(),
-             deadline: deadline,
-             max_stdout_bytes: 64
-           ),
-         {:ok, pid} <- Codec.decode_field(output.stdout, :integer, min: 1, max: 2_147_483_647),
+    with {:ok, _release, pid} <- Probe.profile(server, deadline),
          {:ok, instance} <- ProcessIdentity.read(pid),
          :ok <- Ref.validate(target, instance) do
       :ok
@@ -574,6 +629,12 @@ defmodule LibTmux.Action do
   end
 
   defp decode(:capture, bytes), do: {:ok, bytes}
+
+  defp decode(:unlink_window, @stale_link_reply <> "\n"),
+    do: {:error, %Error{kind: :stale_target, phase: :command, certainty: :no_write}}
+
+  defp decode(kind, @grouped_reply <> "\n") when kind in [:link_window, :unlink_window],
+    do: {:error, %Error{kind: :grouped_session, phase: :command, certainty: :no_write}}
 
   defp decode(kind, bytes) when kind in [:split, :new_session, :new_window] do
     case :binary.split(bytes, "\n") do

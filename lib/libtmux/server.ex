@@ -142,6 +142,7 @@ defmodule LibTmux.Server do
   Control connection for mutations bound to one daemon instance.
 
   - Build: `LibTmux.Command.new/2`
+  - Build an identity probe or literal reply: `probe_command/1`
   - Run: `run/3`
 
   ## Examples
@@ -191,7 +192,8 @@ defmodule LibTmux.Server do
   the [owned-server recipe](owned-server.html).
   """
 
-  alias LibTmux.{Capture, Command, Error}
+  alias LibTmux.{Capture, Command, Error, Format}
+  alias LibTmux.Server.Probe
   alias LibTmux.Transport.OneShot
 
   @invalid_paths "server executable, socket and cwd must be absolute NUL-free paths"
@@ -473,6 +475,36 @@ defmodule LibTmux.Server do
           LibTmux.Action.creation_value()
   def new_session!(server, name, options \\ []),
     do: server |> new_session(name, options) |> LibTmux.Action.unwrap()
+
+  @doc """
+  Builds a command that prints the daemon's identity or a literal reply.
+
+  `:daemon_identity` prints the native PID and start time in Unix seconds,
+  separated by a space. `{:literal, text}` prints 1–128 printable ASCII
+  bytes. Both end with one newline. Construction performs no I/O and raises
+  `ArgumentError` for an invalid input.
+
+  Keep the native `list-commands` command unaliased. The required tmux
+  releases define no `after-list-commands` hook. `run/3` runs the probe on
+  an existing daemon. `LibTmux.Command.render/2` can also put the command
+  into a trusted conditional. The surrounding commands keep their own hooks.
+  """
+  @spec probe_command(:daemon_identity | {:literal, binary()}) :: Command.t()
+  def probe_command(:daemon_identity), do: Probe.command(~S"#{pid} #{start_time}")
+
+  def probe_command({:literal, text}) when is_binary(text) and byte_size(text) in 1..128 do
+    if Regex.match?(~r/\A[\x20-\x7E]+\z/, text) do
+      Probe.command(Format.literal(text))
+    else
+      invalid_probe!()
+    end
+  end
+
+  def probe_command(_probe), do: invalid_probe!()
+
+  defp invalid_probe!() do
+    raise ArgumentError, "expected :daemon_identity or a literal of 1..128 printable ASCII bytes"
+  end
 
   @doc """
   Runs one trusted command without attaching; returns bounded output and exit evidence.

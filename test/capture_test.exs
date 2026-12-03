@@ -8,6 +8,43 @@ defmodule LibTmux.CaptureTest do
   @moduletag reason:
                "Captures linked topology and qualifies bounded reconciliation on an owned tmux server"
 
+  @tag :capture_identity
+  test "identity observations leave display hooks alone and preserve listing hooks" do
+    fixture = start_supervised!({OwnedTmux, []})
+    info = OwnedTmux.info(fixture)
+    server = server(info)
+
+    try do
+      for {event, option} <- [
+            {"after-display-message", "@identity_witness"},
+            {"after-list-windows", "@listing_witness"}
+          ] do
+        assert {"", 0} =
+                 OwnedTmux.command(fixture, [
+                   "set-hook",
+                   "-g",
+                   event,
+                   "set-option -s #{option} fired"
+                 ])
+      end
+
+      assert {:ok, %Snapshot{server_instance: instance}} =
+               Server.snapshot(server, max_commands: 13)
+
+      assert {:ok, ^instance} = LibTmux.ProcessIdentity.read(info.server_pid)
+
+      assert {"", 0} = OwnedTmux.command(fixture, ["show-options", "-sqv", "@identity_witness"])
+
+      assert {"fired\n", 0} =
+               OwnedTmux.command(fixture, ["show-options", "-sqv", "@listing_witness"])
+    after
+      watch = OwnedTmux.watch_processes([info.server_pid, info.helper_pid, info.pane_pid])
+      assert {:ok, %{server_exited: true, pane_exited: true}} = OwnedTmux.close(fixture)
+      assert :ok = OwnedTmux.await_exit(watch)
+      refute File.exists?(Path.dirname(info.socket))
+    end
+  end
+
   for pane_kind <- [:empty, :dead] do
     @tag pane_kind: pane_kind
     @tag :pid_capture

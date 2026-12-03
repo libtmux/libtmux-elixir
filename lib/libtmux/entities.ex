@@ -249,6 +249,12 @@ defmodule LibTmux.Window do
   - Rename: `rename/4`
   - Raise on failure: `rename!/4`
 
+  **Sharing.** Link this physical window at a specific session index through
+  a Server. Use `LibTmux.WindowLink.unlink/3` to remove one membership.
+
+  - Link: `link/5`
+  - Raise on failure: `link!/5`
+
   **Killing.** Kill the window, with its panes, in every session that links it,
   through a Server. A Control connection returns `unsupported_transport`.
 
@@ -333,6 +339,43 @@ defmodule LibTmux.Window do
     do: connection |> rename(ref, name, options) |> LibTmux.Action.unwrap()
 
   @doc """
+  Links an exact physical window at the given index in an exact session.
+
+  The two references must name the same live server incarnation. The index
+  is in 0..2147483647. tmux preserves the active window and reports a failed
+  outcome if the destination index is occupied. The window and its panes
+  remain shared across their memberships.
+
+  This action uses a Server. A Control connection returns
+  `:unsupported_transport`. A grouped destination returns `:grouped_session`
+  because tmux synchronizes membership across sessions in the group. The
+  default timeout is 5000ms. An incarnation check precedes the native
+  action and leaves the usual one-shot check/use race.
+
+  See the [worked example](one-shot-actions.html#share-a-physical-window).
+  """
+  @spec link(
+          LibTmux.Action.connection(),
+          LibTmux.Ref.t(),
+          LibTmux.Ref.t(),
+          0..2_147_483_647,
+          [LibTmux.Action.membership_option()]
+        ) :: {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def link(connection, window, destination, index, options \\ []),
+    do: LibTmux.Action.run(:link_window, connection, window, {destination, index}, options)
+
+  @doc "Returns `:ok` for a completed link or raises the action error."
+  @spec link!(
+          LibTmux.Action.connection(),
+          LibTmux.Ref.t(),
+          LibTmux.Ref.t(),
+          0..2_147_483_647,
+          [LibTmux.Action.membership_option()]
+        ) :: :ok
+  def link!(connection, window, destination, index, options \\ []),
+    do: connection |> link(window, destination, index, options) |> LibTmux.Action.unwrap()
+
+  @doc """
   Kills an exact window through one-shot execution.
 
   Returns `{:ok, result}` on command completion. Optional `session: session_ref` requires membership in that exact session and `timeout` defaults to 5000ms. Killing a window removes it from every session that links it. The reference is
@@ -359,7 +402,12 @@ defmodule LibTmux.Window do
 end
 
 defmodule LibTmux.WindowLink do
-  @moduledoc "An observed session/index/window binding. Its key is not a link lifetime ID."
+  @moduledoc """
+  An observed session/index/window binding with an explicit unlink action.
+
+  A binding identifies a slot and physical window, with the same key after
+  the same window is relinked there. Capture again to see any changes.
+  """
   @enforce_keys [:id, :server_instance]
   defstruct [
     :id,
@@ -379,6 +427,34 @@ defmodule LibTmux.WindowLink do
           index: LibTmux.Schema.observed(non_neg_integer()),
           active: LibTmux.Schema.observed(boolean())
         }
+
+  @doc """
+  Removes one observed session/index/window binding.
+
+  tmux checks the full tuple and unlinks in the same command queue. A missing
+  or reoccupied slot returns `:stale_target`. tmux refuses removal of
+  the physical window's final link, and may close a session that loses its
+  sole window while the window remains linked elsewhere.
+
+  This action uses a Server with the usual incarnation check/use race.
+  A Control connection returns `:unsupported_transport`. A grouped session
+  returns `:grouped_session`, since unlinking would also change its peers.
+  The default timeout is 5000ms. A newly created binding with the same
+  tuple is indistinguishable from the original.
+
+  See the [worked example](one-shot-actions.html#share-a-physical-window).
+  """
+  @spec unlink(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.membership_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def unlink(connection, ref, options \\ []),
+    do: LibTmux.Action.run(:unlink_window, connection, ref, nil, options)
+
+  @doc "Returns `:ok` for a completed unlink or raises the action error."
+  @spec unlink!(LibTmux.Action.connection(), LibTmux.Ref.t(), [
+          LibTmux.Action.membership_option()
+        ]) :: :ok
+  def unlink!(connection, ref, options \\ []),
+    do: connection |> unlink(ref, options) |> LibTmux.Action.unwrap()
 end
 
 defmodule LibTmux.Pane do
