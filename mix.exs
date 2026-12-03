@@ -64,6 +64,8 @@ defmodule LibTmux.MixProject do
         {"examples/capabilities.exs", blob <> "examples/capabilities.exs"}
       ],
       ".github/CONTRIBUTING.md" => [
+        {@source_url <> "/blob/main/scripts/generate_release_map/README.md",
+         blob <> "scripts/generate_release_map/README.md"},
         {"../.tool-versions", blob <> ".tool-versions"},
         {"../mix.exs", blob <> "mix.exs"},
         {"../test/test_helper.exs", blob <> "test/test_helper.exs"}

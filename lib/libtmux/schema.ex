@@ -36,7 +36,7 @@ defmodule LibTmux.Schema do
           wire: String.t(),
           format: String.t() | nil,
           type: value_type(),
-          since: String.t(),
+          first_listed_release: String.t() | nil,
           nullable: boolean()
         }
   @typedoc "The cardinality and target entity of one indexed graph relation."
@@ -108,6 +108,14 @@ defmodule LibTmux.Schema do
       {:control_mode, "controlMode", "client_control_mode", :boolean}
     ]
   }
+  @format_floor (for {_entity, fields} <- @fields,
+                     {_name, _wire, format, _type} <- fields,
+                     is_binary(format),
+                     into: %{} do
+                   {:ok, [first | _]} = LibTmux.ReleaseMap.releases({:format, format})
+                   {format, first}
+                 end)
+
   @relations %{
     session: %{
       active_window: {:one, :window},
@@ -168,6 +176,9 @@ defmodule LibTmux.Schema do
   @doc """
   Returns the whitelisted field metadata for an entity.
 
+  `first_listed_release` identifies the earliest indexed native format definition.
+  Derived fields have no native release.
+
   See the [worked example](api-examples.html#local-graph-and-filtering).
   """
   @spec fields(entity_selector()) :: %{atom() => field()}
@@ -179,7 +190,7 @@ defmodule LibTmux.Schema do
          wire: wire,
          format: format,
          type: type,
-         since: "3.3",
+         first_listed_release: @format_floor[format],
          nullable: type == :nullable_integer
        }}
     end)

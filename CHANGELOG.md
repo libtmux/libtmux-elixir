@@ -10,6 +10,8 @@ Notable changes to `libtmux`.
   `Server.capabilities/2` or `Control.capabilities/2`. Optional server
   inventory reports native command names, aliases and usage for that daemon.
   See [daemon capabilities](docs/capabilities.md). (#94)
+- Look up native commands, flags, settings, hooks and formats by tagged tmux
+  release with `LibTmux.ReleaseMap`. (#148)
 - Run literal argv to exit with `Program.run/4` on a private Linux tmux
   3.8 daemon. Use an owned handle to send input, read the bounded pane
   screen, cancel the application and retire its pane.
@@ -28,6 +30,11 @@ Notable changes to `libtmux`.
 - Wait for literal bytes or a complete line on a pane's bounded screen
   with `LibTmux.Pane.wait_for_text/4`. An expired wait returns its last
   completed screen. (#144)
+
+### Changed
+
+- Read `:first_listed_release` in `Schema.fields/1` in place of `:since`.
+  Derived fields return `nil` for the release. (#148)
 
 ### Fixed
 

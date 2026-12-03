@@ -256,6 +256,10 @@ $ time mix run scripts/generate_schema.exs --check
 
 Regenerate it with `mix run scripts/generate_schema.exs` before the check.
 
+When updating native release coverage, run the
+[release map generator](https://github.com/libtmux/libtmux-elixir/blob/main/scripts/generate_release_map/README.md)
+against a local tmux checkout.
+
 The default suite excludes the `integration` tag. Linux integration fixtures
 need an explicit tmux executable or tmux on PATH. The fixture starts its server
 with `LibTmux.Server.start/1`, in a private directory, and stops it with
