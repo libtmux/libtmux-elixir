@@ -1,9 +1,4 @@
-{_, diagnostics} =
-  Code.with_diagnostics([log: true], fn ->
-    Code.require_file("generator.exs", __DIR__)
-  end)
-
-if Enum.any?(diagnostics, &(&1.severity == :warning)),
-  do: raise("release map generator emitted warnings")
-
-LibTmux.ReleaseMap.Generator.main(System.argv())
+loader = Path.expand("../support/script.exs", __DIR__)
+{_, diagnostics} = Code.with_diagnostics([log: true], fn -> Code.require_file(loader) end)
+LibTmux.Script.reject_warnings!(loader, diagnostics)
+LibTmux.Script.run!(__ENV__.file, "generator.exs", LibTmux.ReleaseMap.Generator)
