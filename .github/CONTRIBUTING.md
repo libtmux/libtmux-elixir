@@ -277,6 +277,7 @@ BEAM schedulers to fit the Linux runner. The native tests still exercise
 their explicit concurrent fault schedules. Source download, prerequisites
 and tmux compilation run before the timed test step. These cells qualify
 implemented cases; they do not establish unimplemented API support.
+The queued-reply signal tests use Linux `pidfd_open` and `pidfd_send_signal`.
 
 Check packed-core consumption and metadata outside the checkout:
 

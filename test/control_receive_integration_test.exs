@@ -8,8 +8,14 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
   @moduletag reason:
                "Disconnects an owned real control client while its multi-chunk reply is queued"
 
+  setup_all do
+    signal = Processes.build_pidfd_signal!()
+    on_exit(fn -> File.rm!(signal) end)
+    {:ok, signal: signal}
+  end
+
   @tag :queued_reply
-  test "native exit preserves a queued large reply and its registered waiter" do
+  test "native exit preserves a queued large reply and its registered waiter", %{signal: signal} do
     fixture = start_supervised!({OwnedTmux, []})
     %{socket: socket} = OwnedTmux.info(fixture)
     executable = LibTmux.Test.TmuxPath.executable()
@@ -43,9 +49,10 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
     monitors = for pid <- actors, do: {pid, Process.monitor(pid)}
     guardian = :sys.get_state(roles.guardian, 500)
     {:os_pid, helper} = Port.info(guardian.handle, :os_pid)
-    watcher = watch_native(helper, guardian.child)
+    watcher = watch_native(helper, guardian.child, signal)
     gate = hold_first_chunk(roles.router, endpoint.epoch, roles.guardian)
     watch_queued_tail(roles.guardian, gate)
+    watch_drain_exit(roles.guardian, gate)
     deadline = Deadline.new(800)
     observer = self()
 
@@ -74,13 +81,11 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
         assert_receive {^waiter_marker, :registered}, Deadline.remaining(deadline)
         assert_receive {^gate, :tail_queued}, Deadline.remaining(deadline)
         assert :pending = Operation.result(operation)
-        IO.puts(JSON.encode!(%{stage: :queued_reply, waiter_registered: true}))
-        watch_drain_exit(roles.guardian, gate)
+        queued_at = System.monotonic_time(:microsecond)
+        exit = Processes.terminate_native(watcher, deadline, queued_at)
 
-        assert %{"kind" => "exited", "milliseconds" => native_ms} =
-                 exit = Processes.terminate_native(watcher)
-
-        IO.puts(JSON.encode!(exit))
+        IO.puts(JSON.encode!(Map.merge(exit, %{stage: :queued_reply, waiter_registered: true})))
+        assert %{"signal" => "delivered", "milliseconds" => native_ms} = exit
         assert native_ms < 750
         assert {:ok, %{phase: :ready}} = Control.status(control)
         assert_receive {^gate, :drain_exited}, Deadline.remaining(deadline)
@@ -154,9 +159,36 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
     end
   end
 
+  test "a late TERM request names an already retired client", %{signal: signal} do
+    fixture = start_supervised!({OwnedTmux, []})
+    %{socket: socket} = OwnedTmux.info(fixture)
+    executable = LibTmux.Test.TmuxPath.executable()
+    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    options = [server: server, session: {:existing, "$0"}, lane: :host_qualified]
+
+    assert {:ok, watcher} =
+             Control.with_connection(options, fn control ->
+               {:ok, %{roles: roles}} = Births.snapshot(control.endpoint.births)
+               guardian = :sys.get_state(roles.guardian, 500)
+               {:os_pid, helper} = Port.info(guardian.handle, :os_pid)
+               watch_native(helper, guardian.child, signal)
+             end)
+
+    assert :ok = Processes.await_exit([watcher.helper, watcher.client])
+    retired_at = System.monotonic_time(:microsecond)
+    exit = Processes.terminate_native(watcher, Deadline.new(750), retired_at)
+    IO.puts(JSON.encode!(Map.put(exit, :stage, :late_term)))
+    assert %{"kind" => "exited", "signal" => "retired"} = exit
+    assert OwnedTmux.alive?(fixture)
+    assert {:ok, %{server_exited: true, pane_exited: true}} = OwnedTmux.close(fixture)
+  end
+
   for mode <- [:expiry, :explicit_close, :router_owner_loss] do
     @tag drain_abort: mode
-    test "#{mode} during queued EOF preserves an established result", %{drain_abort: mode} do
+    test "#{mode} during queued EOF preserves an established result", %{
+      drain_abort: mode,
+      signal: signal
+    } do
       fixture = start_supervised!({OwnedTmux, []})
       %{socket: socket} = OwnedTmux.info(fixture)
       executable = LibTmux.Test.TmuxPath.executable()
@@ -194,7 +226,7 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
       watch_manager_drain(endpoint.manager, endpoint.epoch, roles.guardian, gate)
       guardian = :sys.get_state(roles.guardian, 500)
       {:os_pid, helper} = Port.info(guardian.handle, :os_pid)
-      watcher = watch_native(helper, guardian.child)
+      watcher = watch_native(helper, guardian.child, signal)
 
       monitors =
         for name <- [:router, :guardian, :epoch_supervisor],
@@ -214,10 +246,10 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
           watch_record_retirement(endpoint.manager, unfinished, gate)
           watch_drain_exit(roles.guardian, gate)
 
-          assert %{"kind" => "exited", "milliseconds" => native_ms} =
-                   exit = Processes.terminate_native(watcher)
-
+          queued_at = System.monotonic_time(:microsecond)
+          exit = Processes.terminate_native(watcher, deadline, queued_at)
           IO.puts(JSON.encode!(exit))
+          assert %{"signal" => "delivered", "milliseconds" => native_ms} = exit
           assert native_ms < 750
           assert_receive {^gate, :drain_exited}, Deadline.remaining(deadline)
 
@@ -317,8 +349,8 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
     end
   end
 
-  defp watch_native(helper, client) do
-    watcher = Processes.watch_native(helper, client)
+  defp watch_native(helper, client, signal) do
+    watcher = Processes.watch_native(helper, client, signal)
     IO.puts(JSON.encode!(watcher.ready))
     watcher
   end
