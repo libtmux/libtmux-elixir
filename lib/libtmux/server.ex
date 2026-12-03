@@ -206,9 +206,9 @@ defmodule LibTmux.Server do
   @typedoc """
   A local server descriptor; constructing it neither connects nor reserves server identity.
 
-  At most one of `:socket` and `:socket_name` is set. Both are `nil` when tmux
-  chooses its default socket. `daemon` names the process that owns a server
-  created by `start/1`, and is `nil` for every other Server.
+  At most one of `:socket` and `:socket_name` is set. When both are `nil`,
+  tmux chooses the socket from its environment. `daemon` names the process
+  that owns a server created by `start/1` and is `nil` for every other Server.
   """
   @type t :: %__MODULE__{
           executable: String.t(),
@@ -234,10 +234,10 @@ defmodule LibTmux.Server do
   @doc """
   Constructs a descriptor for an existing server without connecting or creating it.
 
-  `:socket` selects the socket by path and `:socket_name` by name; pass at most
-  one. With neither, the descriptor reads `LIBTMUX_SOCKET_PATH`, then
-  `LIBTMUX_SOCKET`, from `:env`, and selects no socket when neither is set, so
-  tmux uses its default. See "Choosing the server" in the module
+  Pass a socket path in `:socket` or a name in `:socket_name`. With neither
+  option, the descriptor reads `LIBTMUX_SOCKET_PATH`, then `LIBTMUX_SOCKET`,
+  from `:env`. If both are unset, tmux follows `TMUX` in that environment
+  or uses its default socket. See "Choosing the server" in the module
   documentation. Raises `ArgumentError` for conflicting or invalid input,
   naming a variable but never its value.
 
