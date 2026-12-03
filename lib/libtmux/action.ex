@@ -148,18 +148,15 @@ defmodule LibTmux.Action do
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
          {:ok, command} <- command(kind, target, value, options, target.server_instance, lane) do
-      case {connection, kind, options[:verify]} do
-        {%Control{}, _, _} ->
+      case connection do
+        %Control{} ->
           request = Request.action(kind, target, value, options)
 
           with {:ok, result} <- Control.execute_deadline(connection, request, deadline),
                do: {:ok, result(result, :control, action_value(kind, result))}
 
-        {%Server{}, :capture, :same_client} ->
-          capture_on_one_client(connection, target, command, options, deadline)
-
-        {%Server{}, _, _} ->
-          with :ok <- prepare_targeted(connection, command) do
+        %Server{} ->
+          with :ok <- prepare_targeted(connection, command, options[:verify]) do
             execute_targeted(connection, kind, target, command, options, deadline)
           end
       end
@@ -180,7 +177,7 @@ defmodule LibTmux.Action do
          {:ok, match, interval, capture_options} <- text_wait_options(text, options),
          {:ok, command} <-
            command(:capture, target, nil, capture_options, target.server_instance, :one_shot),
-         :ok <- prepare_targeted(server, command) do
+         :ok <- prepare_targeted(server, command, capture_options[:verify]) do
       wait = %{
         server: server,
         target: target,
@@ -716,15 +713,23 @@ defmodule LibTmux.Action do
 
   defp key?(_key), do: false
 
-  defp prepare_targeted(server, command) do
+  defp prepare_targeted(_server, _command, :same_client), do: :ok
+
+  defp prepare_targeted(server, command, _verification) do
     with {:ok, _payload} <- Server.prepare_command(server, command),
          {:ok, _payload} <- Server.prepare_command(server, Probe.profile_command()),
          do: :ok
   end
 
   defp execute_targeted(server, kind, target, command, options, deadline) do
-    with :ok <- identify(server, target, deadline),
-         do: execute(server, kind, command, options, deadline)
+    case {kind, options[:verify]} do
+      {:capture, :same_client} ->
+        capture_on_one_client(server, target, command, options, deadline)
+
+      _ ->
+        with :ok <- identify(server, target, deadline),
+             do: execute(server, kind, command, options, deadline)
+    end
   end
 
   defp identify(server, target, deadline) do

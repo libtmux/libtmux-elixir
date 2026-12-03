@@ -76,6 +76,21 @@ defmodule LibTmux.PaneTextWaitIntegrationTest do
     end)
   end
 
+  test "same-client waits verify the daemon on the capture client" do
+    with_note_pane(fn server, ref ->
+      options = [match: :line, verify: :same_client]
+      assert Pane.wait_for_text!(server, ref, "READY", options) =~ "READY"
+
+      stale = %{ref | server_instance: "different-daemon"}
+
+      assert {:error, %Error{kind: :stale_target, certainty: :observed}} =
+               Pane.wait_for_text(server, stale, "READY", options)
+
+      assert {:error, %Error{kind: :stale_target, certainty: :no_write}} =
+               Pane.wait_for_text(server, stale, "READY", match: :line)
+    end)
+  end
+
   test "an in-flight capture timeout keeps its evidence and the prior screen" do
     with_note_pane(fn server, ref ->
       assert Pane.wait_for_text!(server, ref, "READY") =~ "READY"

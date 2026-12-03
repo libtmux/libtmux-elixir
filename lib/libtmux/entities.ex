@@ -569,7 +569,7 @@ defmodule LibTmux.Pane do
           | {:max_bytes, 0..1_048_576}
           | {:verify, :preflight | :same_client}
 
-  @typedoc "Screen range and byte options plus the literal match and polling interval."
+  @typedoc "Capture options plus the literal match and polling interval."
   @type text_wait_option ::
           capture_option()
           | {:match, :substring | :line}
@@ -732,8 +732,8 @@ defmodule LibTmux.Pane do
   To wait for an application receipt, choose text that typed input cannot
   echo. The result observes the screen and carries no program exit status.
 
-  Range and byte options follow `capture/3`. The default interval is 100ms
-  after a nonmatching capture. Identity checks, capture calls and intervals
+  Range, byte and verification options follow `capture/3`. The default interval
+  is 100ms after a nonmatching capture. Identity checks, capture calls and intervals
   share the original `timeout`, which defaults to 5000ms. Native retirement
   can take its separate cleanup allowance. A Control connection returns
   `unsupported_transport` before I/O.
