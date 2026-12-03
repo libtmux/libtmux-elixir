@@ -93,6 +93,8 @@ Notable changes to `libtmux`.
 
 ### Development
 
+- Run all discovered maintainer script tests in one CI step or locally
+  with `elixir scripts/test.exs`. (#165)
 - Fail maintainer entry points on compiler warnings and name failure
   stages or missing tmux data in packed checks. Test HexDocs responses
   in-process. Render maintainer guides in source and omit them from

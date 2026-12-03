@@ -266,9 +266,10 @@ defmodule CiWorkflowTest do
     core = jobs["scaffold"]
 
     tests =
-      for script <- ~w(ci_plan_test ci_workflow_test ci_docs_test),
-          not String.contains?(core, "scripts/ci_plan/tests/#{script}.exs"),
-          do: "scaffold: must run scripts/ci_plan/tests/#{script}.exs"
+      failed([
+        {String.contains?(core, "run: time elixir scripts/test.exs"),
+         "scaffold: must run the discovered maintainer script suite"}
+      ])
 
     raw_apt =
       for line <- String.split(scaffold, "\n"),
