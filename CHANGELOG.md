@@ -37,6 +37,8 @@ Notable changes to `libtmux`.
   compiling a development checkout. (#154)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
   tmux 3.4 package with `libutempter`. (#152)
+- Document the `:ok` result when another process calls `Server.stop/2`
+  on an already retired owned server. (#159)
 
 ### Development
 

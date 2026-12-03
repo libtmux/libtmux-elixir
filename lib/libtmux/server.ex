@@ -366,8 +366,9 @@ defmodule LibTmux.Server do
   it returns `{:error, error}` and keeps the directory; call it again to
   retry.
 
-  Returns `{:error, error}` with kind `:not_owned` for a Server that `new/1`
-  built or that another process started and already stopped.
+  Any process holding the retired descriptor from `start/1` can call
+  `stop/2` again and receive `:ok`. A descriptor built by `new/1` returns
+  `{:error, error}` with kind `:not_owned`, even for the same socket.
   """
   @spec stop(t(), [{:timeout, 1..600_000}]) :: :ok | {:error, Error.t()}
   def stop(server, options \\ []) do
