@@ -67,13 +67,15 @@ qualification. Neither call inspects or repairs those prerequisites. See
 | `Filter` | Validated portable data, keyword/map normalization, correlated relations, explicit wire names and path errors. No atom creation or implicit regex dialect. |
 | `Query` | Non-enumerable plan with explicit fetch. Explain coverage, identity, order, attachment effects and error-equivalence status. |
 | `Command` and `Format` | Distinct argv, tmux syntax and format encoding. Raw syntax is a trusted escape hatch and cannot silently enter a reusable qualified lane. |
+| `Settings` | Pure option and hook catalogues for the pinned tmux releases. Exact names, scope and value shape come from each upstream option table. |
+| `Option` and `Hook` | Named one-shot reads and writes with release-specific scope checks. Local, inherited and effective option values have separate read modes. Hook writes acknowledge a configured command. |
 | `Batch`, `Group`, `Plan` | One command representation with stable node IDs. Independent continue-on-error, ordered fail-fast and output dependencies remain distinct. |
 | `Operation` | Bounded admission and retained inspection, one caller settlement, one final node classification and separate wire retirement. |
 | `Observation` | Explicit registration before action, bounded retention/demand and cursor/gap semantics. Capture is separate screen state. |
 | `Tracker` | Optional owner of the same Snapshot graph. Retained reads expose status and never refresh or wait for readiness. |
 | `Program` | Private tmux 3.8 pane, literal argv, gated application release, guarded input and capture, direct exit evidence and owned cancellation. |
 
-Future server/session/window/pane/client operations extend to options, hooks
+Future server/session/window/pane/client operations extend managed settings
 and formats. The current domain surface covers detached session/window creation
 on existing servers, split, rename, separate literal
 and named input, and bounded one-shot screen capture. Preserve server/session/window scope and local/inherited/effective
