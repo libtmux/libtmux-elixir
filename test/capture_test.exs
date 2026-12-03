@@ -1,8 +1,8 @@
 defmodule LibTmux.CaptureTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Command, Error, Format, Selection, Server, Snapshot}
-  alias LibTmux.Test.OwnedTmux
+  alias LibTmux.{Command, Error, Format, Ref, Schema, Selection, Server, Session, Snapshot}
+  alias LibTmux.Test.{OwnedTmux, Processes, TmuxPath}
 
   @moduletag :integration
   @moduletag reason:
@@ -167,6 +167,86 @@ defmodule LibTmux.CaptureTest do
       end
     end
   end
+
+  test "capture covers a live daemon before its first session and after its last" do
+    {server, daemon} =
+      Server.with_owned([executable: TmuxPath.executable()], fn server ->
+        daemon = process(server, ~S"#{pid}")
+        assert_empty_capture(server, daemon)
+
+        %{id: id} = Server.new_session!(server, "occupied", command: {:argv, ["/bin/cat"]})
+        pane = process(server, ~S"#{pane_pid}")
+        assert {:ok, snapshot} = Server.snapshot(server, max_commands: 13)
+        assert snapshot.server_instance == elem(daemon, 1)
+        assert [%Session{id: ^id} = session] = Enum.to_list(Snapshot.sessions(snapshot))
+        assert {:ok, ref} = Ref.from_observation(session)
+        assert :ok = Session.kill!(server, ref)
+        assert :ok = Processes.await_exit([pane])
+
+        assert_empty_capture(server, daemon)
+
+        assert {:error, %Error{kind: :resource_limit, details: %{reason: :commands}}} =
+                 Server.snapshot(server, max_commands: 3)
+
+        {server, daemon}
+      end)
+
+    assert :ok = Processes.await_exit([daemon])
+    refute File.exists?(Path.dirname(server.socket))
+
+    assert {:error, %Error{kind: :command_error, phase: :command, details: %{code: :other}}} =
+             Server.snapshot(server)
+  end
+
+  test "capture retries when another client creates a session after the empty listing" do
+    {server, processes} =
+      Server.with_owned([executable: TmuxPath.executable()], fn server ->
+        daemon = process(server, ~S"#{pid}")
+
+        # Pause the first listing after ls, and let its trailing -F reach a filtered listing.
+        alias_option = "command-alias[100]"
+
+        command_alias =
+          "list-sessions=ls; set-option -su #{alias_option}; " <>
+            "wait-for -S listed; wait-for created; ls -f 0"
+
+        assert {:ok, _} = run(server, "set-option", ["-s", alias_option, command_alias])
+
+        capture = Task.async(fn -> Server.snapshot(server) end)
+        assert {:ok, _} = run(server, "wait-for", ["listed"])
+        %{id: id} = Server.new_session!(server, "arriving", command: {:argv, ["/bin/cat"]})
+        pane = process(server, ~S"#{pane_pid}")
+        assert {:ok, _} = run(server, "wait-for", ["-S", "created"])
+
+        assert {:ok, snapshot} = Task.await(capture)
+        assert snapshot.server_instance == elem(daemon, 1)
+        assert [%Session{id: ^id}] = Enum.to_list(Snapshot.sessions(snapshot))
+
+        {server, [daemon, pane]}
+      end)
+
+    assert :ok = Processes.await_exit(processes)
+    refute File.exists?(Path.dirname(server.socket))
+  end
+
+  defp assert_empty_capture(server, {_pid, instance}) do
+    assert {:ok, %Snapshot{server_instance: ^instance} = snapshot} =
+             Server.snapshot(server, max_commands: 4)
+
+    for entity <- Schema.entities() do
+      assert %{complete: true, ids: ids, fields: fields} = snapshot.coverage.entities[entity]
+      assert MapSet.size(ids) == 0
+      assert fields == Map.new(Schema.fields(entity), fn {field, _} -> {field, :loaded} end)
+      assert Selection.size(Selection.new(snapshot, entity)) == 0
+    end
+  end
+
+  defp process(server, format) do
+    assert {:ok, %{stdout: pid}} = run(server, "display-message", ["-p", format])
+    pid |> String.trim() |> String.to_integer() |> Processes.identity!()
+  end
+
+  defp run(server, name, arguments), do: Server.run(server, Command.new(name, arguments))
 
   test "capture batches text fields while counting every tmux command" do
     fixture = start_supervised!({OwnedTmux, []})

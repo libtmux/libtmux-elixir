@@ -89,6 +89,8 @@ index or active membership flag.
 - Capture reads topology, then named fields, then topology again. It checks
   the tmux PID against Linux boot identity and process start ticks before and
   after those reads.
+- Two empty session listings from the same server incarnation yield a complete
+  graph with all entity sets empty. These reads use the same capture budgets.
 - A replaced server or changing references trigger finite read retries, as
   does a disappearing read target. Invalid encoding and other decoding errors
   stay visible.

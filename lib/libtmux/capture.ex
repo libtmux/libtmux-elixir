@@ -10,8 +10,9 @@ defmodule LibTmux.Capture do
   Defaults: 1024 topology rows, 512 commands, 8 MiB total response bytes,
   64 KiB per response and 5000 ms. Exhausted capture-wide budgets return an
   error, never a partial success. Both topology scans count contextual linked rows.
-  Free-form fields use one encoded listing per entity kind. One successful
-  attempt uses 13 commands when those three listings fit. After a listing
+  With no sessions, a second empty session listing and the same server
+  identity establish an empty graph. Populated captures use one encoded
+  text listing per entity kind and take 13 commands when they fit. After a listing
   exceeds the response ceiling and its client retires, capture reads that
   kind's physical entities individually. The failed listing still consumes
   commands, bytes and time. Duplicate linked text rows consume bytes.
@@ -165,7 +166,15 @@ defmodule LibTmux.Capture do
 
   defp topology(state) do
     {sessions, state} = list(state, "list-sessions", [], :session, @session_fields)
+    topology(sessions, state)
+  end
 
+  # The other listings require a current target, and clients in the graph
+  # belong to sessions.
+  defp topology([], state),
+    do: {%{session: [], window: [], window_link: [], pane: [], client: []}, state}
+
+  defp topology(sessions, state) do
     formats =
       Enum.map(@link_fields, &format(:window_link, &1)) ++
         Enum.map(@window_fields, &format(:window, &1))
@@ -265,6 +274,8 @@ defmodule LibTmux.Capture do
       do: Format.field(metadata.format),
       else: ~S"#{" <> metadata.format <> "}"
   end
+
+  defp text_fields(%{session: []} = rows, state), do: {rows, state}
 
   defp text_fields(rows, state) do
     Enum.reduce(@strings, {rows, state}, fn {entity, fields}, {rows, state} ->
