@@ -77,14 +77,136 @@ boundaries.
 ## Building and distribution
 
 Mix builds the shipped C source with a C11 compiler and Linux headers.
-`CC` may name one compiler executable. Generated binaries are excluded from
-Hex archives and rebuilt during dependency compilation. No third-party
-runtime package or NIF is added.
+`CC` may name one compiler executable. Dependency compilation generates
+the executable in the application's build `ebin` directory, which a Mix
+release copies with its mode intact. An external writable `MIX_BUILD_PATH`
+allows the source to stay read-only. Hex archives ship the source.
 
 Packed-core checks must compile and execute outside the checkout.
-The [CLI shipping guide](ship-a-cli.md) shows how to check a relocated Mix
-release and reproduce the native launch error in an escript. Other
-platforms remain unqualified.
+The [CLI shipping guide](ship-a-cli.md) also checks a Mix release and
+a plain escript built with the published libtmux 0.1.3 package.
+
+### Deploy an escript with its helper
+
+On Linux, build on a system compatible with the target architecture and C
+library. The target needs Erlang's `escript` command and tmux on `PATH`.
+In a Mix project named `escript_pane`, use the libtmux source as a path
+dependency and set `escript: [main_module: EscriptPane]` in `project/0`.
+Save the program as `lib/escript_pane.ex`.
+
+<!-- example: examples/escript_pane.exs -->
+
+```elixir
+defmodule EscriptPane do
+  @moduledoc "Prints the pane ID from a private tmux server."
+
+  alias LibTmux.{Selection, Server, Snapshot}
+
+  @doc "Runs the smoke test with the helper deployed beside the escript."
+  def main([]) do
+    directory = :escript.script_name() |> Path.expand() |> Path.dirname()
+    tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+    helper = Path.join(directory, "libtmux_io")
+    options = [executable: tmux, native_helper: helper]
+
+    pane =
+      Server.with_owned(options, fn server ->
+        Server.new_session!(server, "demo", command: {:argv, ["/bin/cat"]})
+        server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+      end)
+
+    IO.puts(pane.id)
+  end
+end
+```
+
+<!-- /example -->
+
+Build the escript and put the two files together in a trusted directory.
+
+```console
+$ MIX_ENV=prod mix escript.build
+```
+
+```console
+$ mkdir -m 700 delivery
+```
+
+```console
+$ install -m 755 escript_pane delivery/escript_pane
+```
+
+```console
+$ MIX_ENV=prod mix run --no-start \
+    -e 'File.cp!(LibTmux.Transport.Native.executable(), "delivery/libtmux_io")'
+```
+
+```console
+$ chmod 755 delivery/libtmux_io
+```
+
+Move the directory away from the project, then run this command from
+inside it. It prints `%0` after stopping its private server.
+
+```console
+$ ./escript_pane
+```
+
+Pass the absolute sidecar path as `:native_helper` to `Server.start/1`
+for a private server or to `Server.new/1` for an existing server. Keep
+the helper from the same libtmux build at that path while tmux can
+respawn panes with a singleton-argv command.
+
+### Deploy a single-file escript
+
+Use a single file when the CLI owns the server and finishes native work
+before it exits. In the same Mix project, set `main_module` to
+`EmbeddedEscriptPane` and save this program as `lib/embedded_escript_pane.ex`.
+It reads the compiled helper at build time, so the escript carries the
+bytes for the target system.
+
+<!-- example: examples/embedded_escript_pane.exs -->
+
+```elixir
+defmodule EmbeddedEscriptPane do
+  @moduledoc "Prints a private pane ID using the helper built into the escript."
+
+  alias LibTmux.{Selection, Server, Snapshot}
+  alias LibTmux.Transport.Native
+
+  @helper_path Native.executable()
+  @external_resource @helper_path
+  @helper File.read!(@helper_path)
+
+  @doc "Runs the server with an embedded helper in its private directory."
+  def main([]) do
+    tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+    options = [executable: tmux, native_helper: {:embedded, @helper}]
+
+    pane =
+      Server.with_owned(options, fn server ->
+        Server.new_session!(server, "demo", command: {:argv, ["/bin/cat"]})
+        server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+      end)
+
+    IO.puts(pane.id)
+  end
+end
+```
+
+<!-- /example -->
+
+Build with `MIX_ENV=prod mix escript.build` and copy `escript_pane` to
+the destination. Run it from any working directory. The target needs
+`escript` and tmux on `PATH`. Set `TMPDIR` to a trusted writable directory
+on a filesystem that allows execution if the default does not meet
+those conditions. The deployed file and its directory can be read-only.
+
+`Server.start/1` writes the embedded helper in the private server directory
+with mode 0700. Commands and control clients on that descriptor use its
+helper. After the server retires, libtmux removes its directory and helper.
+An uncertain retirement or abrupt VM exit can leave the directory behind.
+A successful run prints `%0` after teardown.
 
 ## Persistent connection components
 

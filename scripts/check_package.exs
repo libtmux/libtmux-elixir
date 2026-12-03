@@ -17,6 +17,7 @@ try do
   archive = Path.join(root, "libtmux.tar")
   mix = System.find_executable("mix") || raise "mix is required"
   elixir = System.find_executable("elixir") || raise "elixir is required"
+  ebin = "_build/prod/lib/libtmux/ebin"
   {build_output, 0} = System.cmd(mix, ["hex.build", "--output", archive], stderr_to_stdout: true)
   IO.write(build_output)
   {:ok, entries} = :erl_tar.extract(String.to_charlist(archive), [:memory])
@@ -63,6 +64,29 @@ try do
     )
 
   IO.write(compile_output)
+
+  if :os.type() == {:unix, :linux} do
+    helper = Path.join([package, ebin, "libtmux_io"])
+    File.chmod!(helper, 0o644)
+
+    for extra <- [[], ["--force"]] do
+      %{inode: previous_inode} = File.lstat!(helper)
+
+      {output, status} =
+        System.cmd(mix, ["compile", "--warnings-as-errors" | extra],
+          cd: package,
+          env: [{"MIX_ENV", "prod"}],
+          stderr_to_stdout: true
+        )
+
+      if status != 0, do: raise("packed helper rebuild exited #{status}\n#{output}")
+      %File.Stat{type: :regular, mode: mode, inode: inode} = File.lstat!(helper)
+      0o755 = Bitwise.band(mode, 0o777)
+      if inode == previous_inode, do: raise("packed compile reused the native helper")
+    end
+
+    false = File.exists?(Path.join(package, "priv/native"))
+  end
 
   code = ~S"""
   {:ok, _} = Application.ensure_all_started(:libtmux)
@@ -119,7 +143,7 @@ try do
   {"packed core consumer: ok\n", 0} =
     System.cmd(
       elixir,
-      ["-pa", Path.join(package, "_build/prod/lib/libtmux/ebin"), "-e", code],
+      ["-pa", Path.join(package, ebin), "-e", code],
       cd: consumer,
       stderr_to_stdout: true
     )

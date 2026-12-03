@@ -72,7 +72,12 @@ defmodule LibTmux.Control.Start do
 
     %{start: {ConnectionSupervisor, :start_link, [root_options]}} =
       ConnectionSupervisor.child_spec(
-        settings ++ [deadline: %Deadline{expires_at: 0}, payload: payload]
+        settings ++
+          [
+            deadline: %Deadline{expires_at: 0},
+            payload: payload,
+            native_helper: Server.native_helper(server)
+          ]
       )
 
     %__MODULE__{options: Keyword.delete(root_options, :deadline), timeout: timeout}

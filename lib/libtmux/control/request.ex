@@ -45,22 +45,28 @@ defmodule LibTmux.Control.Request do
     do: %__MODULE__{kind: :action, value: {kind, value, options}, target: target}
 
   @doc false
-  def prepare(%__MODULE__{} = request, instance) do
-    with {:ok, line} <- encode(request, instance),
+  def prepare(%__MODULE__{} = request, instance, helper \\ nil) do
+    with {:ok, line} <- encode(request, instance, helper),
          {:ok, request} <- LibTmux.Control.OwnedTerm.copy(request, 20_000),
          do: {:ok, request, line}
   end
 
   # Rebuilt at both publication boundaries; a struct is not a lane certificate.
   @doc false
-  def encode(%__MODULE__{kind: :action, value: {kind, value, options}, target: target}, instance) do
+  def encode(request, instance, helper \\ nil)
+
+  def encode(
+        %__MODULE__{kind: :action, value: {kind, value, options}, target: target},
+        instance,
+        helper
+      ) do
     with {:ok, command} <-
-           LibTmux.Action.command(kind, target, value, options, instance, :control) do
+           LibTmux.Action.command(kind, target, value, options, instance, :control, helper) do
       render_action(command)
     end
   end
 
-  def encode(%__MODULE__{} = request, instance) do
+  def encode(%__MODULE__{} = request, instance, _helper) do
     with :ok <- target(request, instance) do
       command =
         case request do

@@ -46,6 +46,9 @@ defmodule LibTmux.Control do
   @typedoc "A handle pinned to one owner and connection epoch; it never follows a replacement."
   @opaque t :: %__MODULE__{}
 
+  @doc false
+  def native_helper(%__MODULE__{endpoint: endpoint}), do: endpoint[:native_helper]
+
   @typedoc "Explicit attachment policy and bounded startup settings; capacities count slots and timeouts use milliseconds."
   @type start_option ::
           {:server, LibTmux.Server.t()}
@@ -302,7 +305,8 @@ defmodule LibTmux.Control do
     with :ok <- unexpired(deadline),
          {:ok, endpoint} <- current(control),
          :ok <- ready(endpoint),
-         {:ok, request, line} <- Request.prepare(request, endpoint.instance),
+         {:ok, request, line} <-
+           Request.prepare(request, endpoint.instance, endpoint[:native_helper]),
          {:ok, template} <- Operation.prepare(endpoint),
          {:ok, lease} <-
            Admission.claim(

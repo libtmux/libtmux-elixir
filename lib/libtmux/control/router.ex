@@ -30,6 +30,7 @@ defmodule LibTmux.Control.Router do
        generation: Keyword.fetch!(options, :generation),
        pool: Keyword.fetch!(options, :pool),
        records: Keyword.fetch!(options, :records),
+       native_helper: options[:native_helper],
        bootstrap_token: Keyword.fetch!(options, :bootstrap),
        bootstrap: Bootstrap.new(deadline),
        deadline: deadline,
@@ -105,7 +106,7 @@ defmodule LibTmux.Control.Router do
       ) do
     # A closed epoch can leave bounded publications ahead of its close message.
     if Lifetime.allows_write?(state.lifetime, state.generation) do
-      with {:ok, line} <- Request.encode(request, state.instance),
+      with {:ok, line} <- Request.encode(request, state.instance, state.native_helper),
            true <- byte_size(line) <= lease.bytes,
            true <- lease.epoch == epoch and lease.destination == self(),
            :ok <- Admission.consume(state.pool, lease, byte_size(line)) do

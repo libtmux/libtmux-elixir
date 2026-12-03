@@ -212,7 +212,8 @@ defmodule LibTmux.MixProject do
           LibTmux.Protocol,
           LibTmux.Schema,
           LibTmux.Wire,
-          LibTmux.Transport.OneShot
+          LibTmux.Transport.OneShot,
+          LibTmux.Transport.Native
         ]
       ],
       extras: extras

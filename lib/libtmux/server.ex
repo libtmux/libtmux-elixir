@@ -194,14 +194,14 @@ defmodule LibTmux.Server do
 
   alias LibTmux.{Capture, Command, Error, Format}
   alias LibTmux.Server.Probe
-  alias LibTmux.Transport.OneShot
+  alias LibTmux.Transport.{Native, OneShot}
 
   @invalid_paths "server executable, socket and cwd must be absolute NUL-free paths"
   @invalid_name "one file name with no slash or NUL byte, and not a dot directory entry"
 
   @enforce_keys [:executable, :cwd, :env]
   @derive {Inspect, only: []}
-  defstruct [:executable, :socket, :socket_name, :cwd, :env, :daemon]
+  defstruct [:executable, :socket, :socket_name, :cwd, :env, :daemon, :native_helper]
 
   @typedoc """
   A local server descriptor; constructing it neither connects nor reserves server identity.
@@ -216,16 +216,19 @@ defmodule LibTmux.Server do
           socket_name: String.t() | nil,
           cwd: String.t(),
           env: %{optional(binary()) => binary()},
-          daemon: pid() | nil
+          daemon: pid() | nil,
+          native_helper: Path.t() | nil
         }
   @typedoc """
   Descriptor inputs.
 
   The executable, `:socket` and cwd are absolute NUL-free paths. `:socket_name`
   is a single file name without a slash or NUL that is not `.` or `..`.
+  `:native_helper` is an absolute path to a trusted helper from the same
+  libtmux build. Omit it for the installed application's helper.
   """
   @type option ::
-          {:executable | :socket | :socket_name | :cwd, String.t()}
+          {:executable | :socket | :socket_name | :cwd | :native_helper, String.t()}
           | {:env, %{optional(binary()) => binary()}}
 
   @doc """
@@ -247,6 +250,7 @@ defmodule LibTmux.Server do
         :executable,
         :socket,
         :socket_name,
+        :native_helper,
         cwd: File.cwd!(),
         env: System.get_env()
       ])
@@ -255,6 +259,9 @@ defmodule LibTmux.Server do
 
     unless path?(executable) and path?(options[:cwd]),
       do: raise(ArgumentError, @invalid_paths)
+
+    helper = options[:native_helper]
+    if helper != nil, do: Native.executable(helper)
 
     {socket, socket_name} =
       case Keyword.take(options, [:socket, :socket_name]) do
@@ -269,7 +276,8 @@ defmodule LibTmux.Server do
       socket: socket,
       socket_name: socket_name,
       cwd: options[:cwd],
-      env: options[:env]
+      env: options[:env],
+      native_helper: helper
     }
   end
 
@@ -318,12 +326,16 @@ defmodule LibTmux.Server do
   directory and defaults to `System.tmp_dir!/0`. `:config_file` defaults to
   `"/dev/null"`. `:env` overlays the daemon's environment; `TMUX` and
   `TMUX_PANE` never reach it. `:timeout` bounds startup, in milliseconds.
+  `:native_helper` accepts an absolute helper path or `{:embedded, bytes}`
+  from the same libtmux build. Embedded bytes are staged in the private
+  server directory and retained until server retirement is proved.
   """
   @type start_option ::
           {:executable, String.t()}
           | {:root, String.t()}
           | {:config_file, String.t()}
           | {:env, %{optional(binary()) => binary()}}
+          | {:native_helper, Path.t() | {:embedded, binary()}}
           | {:timeout, 1..600_000}
 
   @doc """
@@ -344,8 +356,9 @@ defmodule LibTmux.Server do
 
   Returns `{:error, error}` for an invalid option, a socket path that would
   exceed the 107 usable bytes of `sun_path`, a daemon that cannot start or
-  exits before it answers, and a timeout. A failed start leaves no directory
-  behind. It starts only on Linux, like the rest of libtmux.
+  exits before it answers, and a timeout. When startup fails after launch,
+  the private directory remains if retirement is unknown. It starts only
+  on Linux.
 
       alias LibTmux.Server
 
@@ -511,8 +524,8 @@ defmodule LibTmux.Server do
   Runs one trusted command without attaching; returns bounded output and exit evidence.
 
   The options are those of `LibTmux.Transport.OneShot.run/3`, except
-  `:keep_tmux_context`: the Server decides it from its socket, and a value
-  passed here is ignored. Raises `ArgumentError` for a Server built by hand
+  `:keep_tmux_context` and `:native_helper`, which belong to the descriptor.
+  Raises `ArgumentError` for a Server built by hand
   whose `socket` or `socket_name` is not `nil` or a string, or that sets both.
 
   See the [worked example](advanced-execution.html).
@@ -523,6 +536,7 @@ defmodule LibTmux.Server do
       [cwd: server.cwd, env: server.env]
       |> Keyword.merge(options)
       |> Keyword.put(:keep_tmux_context, follows_tmux?(server))
+      |> Keyword.put(:native_helper, native_helper(server))
 
     case OneShot.run(server.executable, arguments(server, command), options) do
       {:ok, %{exit_status: 0} = result} ->
@@ -544,7 +558,7 @@ defmodule LibTmux.Server do
 
   @doc false
   @spec native_helper(t()) :: Path.t()
-  def native_helper(%__MODULE__{}), do: LibTmux.Transport.Native.executable()
+  def native_helper(%__MODULE__{native_helper: helper}), do: Native.executable(helper)
 
   @doc false
   def prepare_command(%__MODULE__{} = server, %Command{} = command) do

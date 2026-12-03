@@ -109,8 +109,8 @@ It needs:
 The exact floors and tested releases are in
 [Packages and support](docs/implementation.md#packages-and-support).
 
-[Ship a CLI](docs/ship-a-cli.md) walks through a Mix consumer, a relocated
-release and the escript limit.
+[Ship a CLI](docs/ship-a-cli.md) covers a Mix consumer, a relocated release
+and the escript delivery choices for owned and existing tmux servers.
 
 ## Try the examples
 
