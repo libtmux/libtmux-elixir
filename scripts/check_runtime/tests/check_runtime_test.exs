@@ -23,6 +23,16 @@ defmodule CheckRuntimeTest do
     assert identity["elixir"] == System.version()
   end
 
+  test "installation guides name the supported runtime floors" do
+    support = @root |> Path.join("priv/tmux/support.json") |> File.read!() |> JSON.decode!()
+
+    for path <- ["README.md", ".github/CONTRIBUTING.md"] do
+      guide = @root |> Path.join(path) |> File.read!() |> String.replace("`", "")
+      assert guide =~ "Elixir #{support["elixir"]["minimum"]}"
+      assert guide =~ "OTP #{support["otp"]["minimum"]}"
+    end
+  end
+
   test "an unknown profile is refused" do
     {output, status} = check(["everything"])
     assert status != 0

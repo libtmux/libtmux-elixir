@@ -8,7 +8,8 @@ implemented behavior.
 ## Setup
 
 Use mise with the ranges in [`.tool-versions`](../.tool-versions): Erlang/OTP
-`29.x` and Elixir `1.20.x`. The Mix project requires at least Elixir `1.20.4`.
+`29.x` and Elixir `1.20.x`. Use OTP `29.1.2` or later in the 29 line and
+Elixir `1.20.4` or later in the 1.20 line.
 Linux builds also require a C11 compiler and Linux headers for the owned
 I/O helper. No NIF or third-party runtime package is required. `CC` may name
 one compiler executable. Install prerequisites before timing checks:
@@ -52,15 +53,15 @@ A push and a pull request plan only the oldest and newest listed tmux release
 release. See "Running CI against any tmux" below for the rest of the dispatch
 inputs.
 
-Hex is required only for package archive checks. Install it separately from
-the check loops if it is missing:
+Install Hex before the first development compile. Mix uses Hex to resolve
+ExDoc and to build the package archive.
 
 ```console
 $ mix local.hex --force
 ```
 
-The core has no third-party runtime dependencies. ExDoc is a development-only
-dependency; install it before timing documentation checks:
+Fetch the development dependencies before compiling the checkout. The core
+has no third-party runtime dependencies.
 
 ```console
 $ mix deps.get
