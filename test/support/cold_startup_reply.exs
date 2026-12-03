@@ -62,8 +62,8 @@ defmodule LibTmux.Test.ColdReplyProbe do
         end
       end)
 
-    if mode == :connection,
-      do: 1 = :erlang.trace(caller, true, [:procs, {:tracer, self()}])
+    # The root can exit before the observer receives its PID.
+    1 = :erlang.trace(caller, true, [:procs, :set_on_first_spawn, {:tracer, self()}])
 
     code_server = Process.whereis(:code_server)
     true = :erlang.suspend_process(code_server)
@@ -75,16 +75,21 @@ defmodule LibTmux.Test.ColdReplyProbe do
 
         root =
           receive do
-            {^token, :initializing, root} when mode == :supervisor -> root
-            {:trace, ^caller, :spawn, root, _entry} when mode == :connection -> root
+            {:trace, ^caller, :spawn, root, _entry} -> root
           after
             Deadline.remaining(observation) -> :erlang.error(:root_entry_not_observed)
           end
 
-        root_monitor = Process.monitor(root)
+        if mode == :supervisor do
+          receive do
+            {^token, :initializing, ^root} -> :ok
+          after
+            Deadline.remaining(observation) -> :erlang.error(:root_callback_not_observed)
+          end
+        end
 
         receive do
-          {:DOWN, ^root_monitor, :process, ^root, :killed} -> :ok
+          {:trace, ^root, :exit, :killed} -> :ok
         after
           Deadline.remaining(observation) -> :erlang.error(:root_exit_not_observed)
         end
