@@ -230,6 +230,11 @@ defmodule LibTmux.CaptureTest do
   end
 
   defp assert_empty_capture(server, {_pid, instance}) do
+    assert {:ok, %Snapshot{server_instance: ^instance} = reported, %{commands: 4, fallbacks: []}} =
+             Server.snapshot_with_diagnostics(server, max_commands: 4)
+
+    assert map_size(reported.sessions) == 0
+
     assert {:ok, %Snapshot{server_instance: ^instance} = snapshot} =
              Server.snapshot(server, max_commands: 4)
 
