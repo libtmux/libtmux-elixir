@@ -74,6 +74,12 @@ under the helper's persistent mode, so the helper retires the server when its
 owner or the VM dies. Server-owned jobs still need their own ownership
 boundaries.
 
+On pristine tmux 3.3 and 3.3a, a control client that disconnects during
+startup can cause a borrowed daemon to exit, taking its sessions with
+it. tmux 3.7 is the first tagged release with the guard for partially
+initialized control clients. Older builds can carry the same guard.
+[Upstream change](https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f)
+
 ## Building and distribution
 
 Mix builds the shipped C source with a C11 compiler and Linux headers.
