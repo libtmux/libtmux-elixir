@@ -302,6 +302,12 @@ displayed copies with `elixir scripts/check_example_docs/check_example_docs.exs`
 loops. The package check executes the extracted programs outside the checkout
 and verifies native teardown, including a failed caller.
 
+Each packaged pure example has 60 seconds for a fresh Elixir VM to start and
+emit its result. Set `LIBTMUX_PACKED_VM_TIMEOUT_MS` to a positive millisecond
+value up to 600000 to change that deadline. A failure names the program and
+whether the child VM reached the example runner, with elapsed time and bounded
+child output.
+
 ## Check budgets
 
 Time the entire command, including startup and setup. Record duration and

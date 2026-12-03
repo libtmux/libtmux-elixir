@@ -9,6 +9,7 @@ defmodule LibTmux.ExampleCheck do
 
   @cleared_selectors ["TMUX", "TMUX_PANE", "LIBTMUX_SOCKET", "LIBTMUX_SOCKET_PATH"]
   @cleared_erl ["ERL_LIBS", "ELIXIR_ERL_OPTIONS", "ERL_AFLAGS", "ERL_ZFLAGS"]
+  @vm_started "libtmux packed example VM started\n"
 
   def executable(env \\ System.get_env(), find_executable \\ &System.find_executable/1) do
     non_blank(env["LIBTMUX_TEST_TMUX"]) ||
@@ -42,15 +43,10 @@ defmodule LibTmux.ExampleCheck do
       code: code
     }
 
-    options = [cwd: consumer, env: pure_env(), timeout: 5000, max_total_bytes: 16_384]
+    timeout = packed_vm_timeout!()
 
     for name <- ["query_values", "encoding_values"] do
-      example = Path.join(package, "examples/#{name}.exs")
-
-      {:ok, %{stdout: stdout, stderr: "", exit_status: 0, cleanup: :retired}} =
-        OneShot.run(elixir, ["-pa", ebin, "-e", code, "--", ebin, example], options)
-
-      true = JSON.decode!(stdout) == %{name => "ok"}
+      check_pure_example(context, name, timeout)
       IO.puts("PASS: packed #{name}; executed public reference examples")
     end
 
@@ -100,7 +96,7 @@ defmodule LibTmux.ExampleCheck do
 
     singleton_argv(context)
     failure_paths(context)
-    check_mix_recipes(context, options)
+    check_mix_recipes(context)
 
     {output, status} =
       System.cmd(
@@ -124,6 +120,59 @@ defmodule LibTmux.ExampleCheck do
 
     if status != 0, do: raise("packed quickstart failed: #{output}")
     IO.puts("PASS: packed standalone quickstart; success, failure and process retirement")
+  end
+
+  defp packed_vm_timeout! do
+    case Integer.parse(System.get_env("LIBTMUX_PACKED_VM_TIMEOUT_MS", "60000")) do
+      {timeout, ""} when timeout in 1..600_000 -> timeout
+      _ -> raise "LIBTMUX_PACKED_VM_TIMEOUT_MS must be an integer in 1..600000"
+    end
+  end
+
+  defp check_pure_example(context, name, timeout) do
+    example = Path.join(context.package, "examples/#{name}.exs")
+    code = "IO.write(#{inspect(@vm_started)})\n" <> context.code
+    argv = ["-pa", context.ebin, "-e", code, "--", context.ebin, example]
+    started = System.monotonic_time(:millisecond)
+
+    result =
+      OneShot.run(context.elixir, argv,
+        cwd: context.consumer,
+        env: pure_env(),
+        timeout: timeout,
+        max_total_bytes: 16_384
+      )
+
+    case result do
+      {:ok, %{stdout: @vm_started <> stdout, stderr: "", exit_status: 0, cleanup: :retired}} ->
+        if JSON.decode(stdout) != {:ok, %{name => "ok"}} do
+          fail_pure_example(
+            example,
+            timeout,
+            started,
+            "example execution",
+            {:invalid_json, stdout}
+          )
+        end
+
+      {:ok, %{stdout: stdout} = output} ->
+        fail_pure_example(example, timeout, started, pure_stage(stdout), output)
+
+      {:error, error} ->
+        stage = pure_stage(Map.get(error.details, :stdout, ""))
+        fail_pure_example(example, timeout, started, stage, error)
+    end
+  end
+
+  defp pure_stage(@vm_started <> _stdout), do: "example execution"
+  defp pure_stage(_stdout), do: "VM startup"
+
+  defp fail_pure_example(example, timeout, started, stage, result) do
+    elapsed = System.monotonic_time(:millisecond) - started
+
+    raise "packed example #{example} during #{stage} " <>
+            "(elapsed #{elapsed} ms, deadline #{timeout} ms)\n" <>
+            inspect(result, limit: :infinity, printable_limit: 16_384)
   end
 
   # The packed library runs in a VM of its own, as a consumer would run it.
@@ -295,7 +344,7 @@ defmodule LibTmux.ExampleCheck do
     IO.puts("PASS: a halted caller leaves no server behind")
   end
 
-  defp check_mix_recipes(context, options) do
+  defp check_mix_recipes(context) do
     package = context.package
     consumer = context.consumer
 
@@ -323,7 +372,6 @@ defmodule LibTmux.ExampleCheck do
     )
 
     File.cp_r!(Path.join(package, "examples"), Path.join(consumer, "examples"))
-    _ = options
 
     for {name, script} <- [
           {"readme", "examples/readme.exs"},

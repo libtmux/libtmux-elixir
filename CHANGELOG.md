@@ -27,6 +27,9 @@ Notable changes to `libtmux`.
   `LIBTMUX_TEST_TMUX` before falling back to `LIBTMUX_TMUX` and `PATH`,
   treating blank values as unset, and clear `LIBTMUX_SOCKET` and
   `LIBTMUX_SOCKET_PATH` in test and example child environments. (#107)
+- Allow more time for packed pure examples to start a fresh Elixir VM.
+  Failure output names the program, stage, deadline and child output.
+  Set `LIBTMUX_PACKED_VM_TIMEOUT_MS` to adjust the deadline. (#155)
 
 ## libtmux 0.1.3 (2026-11-21)
 
