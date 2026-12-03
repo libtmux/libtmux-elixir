@@ -127,8 +127,9 @@ the user separately approves a measured critical exception.
 
 The [conservative codec](encoding.md) uses one free-form field per response,
 with explicit versioned encoding before printing and one framing newline.
-Snapshot capture batches versioned rows in bounded listings, with individual
-physical-entity reads after a retired response overflow. Raw mode requires a
+Snapshot capture batches versioned rows in bounded listings. After a retired
+response overflow, it can subdivide pane listings and read physical entities
+individually. Raw mode requires a
 separately qualified raw source. Restricted ID/numeric
 fields may share a validated format. US/RS with tmux `q` is not a safe
 delimiter scheme. More efficient encodings must first pass hostile-byte

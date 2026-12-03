@@ -618,6 +618,30 @@ defmodule LibTmux.Server do
   def snapshot(server, options \\ []), do: Capture.fetch(server, options)
 
   @doc """
+  Captures a graph and returns work diagnostics on success or failure.
+
+  The options are those of `snapshot/2`. Use `commands` for calls to the
+  one-shot transport, including failed calls, and `bytes` for retained stdout
+  and stderr bytes charged to the capture budget. An overflowing response
+  contributes its retained prefix. Capture-wide limits can stop work before
+  another call is made.
+
+  Each fallback names the entity and text fields of the oversized listing,
+  its effective response ceiling, and the batch and individual reads
+  attempted after the listing retired. These counts include failed reads.
+  There are at most three records per capture attempt.
+  The diagnostics contain counts and field names. Capture errors keep their
+  original details, which may include captured output.
+
+  See the [worked example](observations.html#diagnose-capture-work).
+  """
+  @spec snapshot_with_diagnostics(t(), [Capture.option()]) ::
+          {:ok, LibTmux.Snapshot.t(), Capture.diagnostics()}
+          | {:error, Error.t(), Capture.diagnostics()}
+  def snapshot_with_diagnostics(server, options \\ []),
+    do: Capture.fetch_with_diagnostics(server, options)
+
+  @doc """
   Captures a graph or raises the same structured capture error.
 
   See the [worked example](first-task.html).

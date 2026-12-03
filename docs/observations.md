@@ -100,9 +100,9 @@ index or active membership flag.
   bytes, 64 KiB per response and 5000 ms.
 - Stdout and stderr both consume the byte budget, including failed-command
   output. Overload returns an error, not a truncated success.
-- Topology checks and retries also consume work. An overflowing text listing
-  can fall back to individual reads, as [capture rows](encoding.md#capture-rows)
-  describes, and that work stays charged to the original budgets.
+- Topology checks and retries also consume work. An overflowing pane listing
+  can fall back to smaller listings or individual reads. That work stays
+  charged to the original budgets. See [capture rows](encoding.md#capture-rows).
 - One-shot retirement has a separate allowance; see [ownership](ownership.md).
 
 Encoding:
@@ -122,3 +122,44 @@ A capture records an observation, not a transaction:
   checks keep a check/use race.
 - Sending a snapshot between BEAM processes can copy terms, and keeping one
   keeps its graph.
+
+## Diagnose capture work
+
+`LibTmux.Server.snapshot_with_diagnostics/2` puts a work report in the third
+tuple element on success or error. Compare two response ceilings against the
+same graph:
+
+<!-- example: examples/capture_diagnostics.exs#ceilings -->
+
+```elixir
+{:ok, narrow, narrow_report} =
+  Server.snapshot_with_diagnostics(server, max_response_bytes: 2500)
+
+{:ok, wide, wide_report} =
+  Server.snapshot_with_diagnostics(server, max_response_bytes: 8192)
+
+```
+
+<!-- /example -->
+
+The runnable example creates a private server with four panes and checks
+that both captures return the same long titles.
+
+```console
+$ mix run examples/capture_diagnostics.exs
+```
+
+| Capture | Commands | Pane batch reads | Individual reads |
+| --- | ---: | ---: | ---: |
+| 2500 bytes per response | 15 | 2 | 0 |
+| 8192 bytes per response | 13 | 0 | 0 |
+
+At 2500 bytes the full pane listing overflows. The fallback record names
+`:pane` and counts two batch reads, one per ID range. The byte count
+includes the retained prefix of the overflowing response. The last call
+sets a command limit to stop before either batch and returns a capture
+error with the report.
+
+Use `max_response_bytes` to fit a known large row or listing. `max_bytes`
+and `timeout` still bound the entire capture, including every fallback. Log
+the report alone to leave out captured output that may be present in the error.

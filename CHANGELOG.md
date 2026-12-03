@@ -23,6 +23,8 @@ Notable changes to `libtmux`.
   `LibTmux.WindowLink.unlink/3`. A link can also move an exact membership. (#146)
 - Pass `verify: :same_client` to `LibTmux.Pane.capture/3` to bind a
   returned screen to the exact pane and daemon on one tmux client. (#163)
+- Use `Server.snapshot_with_diagnostics/2` to inspect overflow and work
+  in a capture, including failed attempts and bounded fallback reads. (#138)
 
 ### Fixed
 
@@ -34,6 +36,8 @@ Notable changes to `libtmux`.
   commands keep their configured hooks. (#146)
 - Return a complete empty graph from `LibTmux.Server.snapshot/2` when a live
   server has zero sessions. (#149)
+- Read oversized pane listings in bounded batches under the existing
+  response limit. (#138)
 
 ### Documentation
 
