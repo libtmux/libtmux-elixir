@@ -58,4 +58,21 @@ defmodule LibTmux.ActionTest do
 
     assert assert_raise(LibTmux.Error, fn -> Action.unwrap({:error, error}) end) === error
   end
+
+  test "pane text wait validates the match and cadence before I/O" do
+    alias LibTmux.{Error, Pane, Ref, Server}
+
+    server = Server.new(executable: "/unused/tmux", socket: "/unused/socket", env: %{})
+    {:ok, ref} = Ref.new(:pane, "%0", "instance")
+
+    for {text, options, path} <- [
+          {"", [], [:text]},
+          {"some\ntext", [match: :line], [:text]},
+          {"ready", [match: :regex], [:options, :match]},
+          {"ready", [interval: 0], [:options, :interval]}
+        ] do
+      assert {:error, %Error{kind: :invalid_command, certainty: :no_write, path: ^path}} =
+               Pane.wait_for_text(server, ref, text, options)
+    end
+  end
 end

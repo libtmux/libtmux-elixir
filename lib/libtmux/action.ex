@@ -148,21 +148,16 @@ defmodule LibTmux.Action do
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
          {:ok, command} <- command(kind, target, value, options, target.server_instance, lane) do
-      case {connection, kind, options[:verify]} do
-        {%Control{}, _, _} ->
+      case connection do
+        %Control{} ->
           request = Request.action(kind, target, value, options)
 
           with {:ok, result} <- Control.execute_deadline(connection, request, deadline),
                do: {:ok, result(result, :control, action_value(kind, result))}
 
-        {%Server{}, :capture, :same_client} ->
-          capture_on_one_client(connection, target, command, options, deadline)
-
-        {%Server{}, _, _} ->
-          with {:ok, _payload} <- Server.prepare_command(connection, command),
-               {:ok, _payload} <- Server.prepare_command(connection, Probe.profile_command()),
-               :ok <- identify(connection, target, deadline) do
-            execute(connection, kind, command, options, deadline)
+        %Server{} ->
+          with :ok <- prepare_targeted(connection, command, options[:verify]) do
+            execute_targeted(connection, kind, target, command, options, deadline)
           end
       end
       |> created_value(kind, target)
@@ -171,6 +166,116 @@ defmodule LibTmux.Action do
   end
 
   def run(_kind, _connection, _target, _value, _options), do: failure(:invalid_target)
+
+  @doc false
+  def wait_for_text(%Control{}, _target, _text, _options), do: failure(:unsupported_transport)
+
+  def wait_for_text(%Server{} = server, %Ref{} = target, text, options) do
+    entered_at = System.monotonic_time(:millisecond)
+
+    with {:ok, deadline, options} <- prepare_options(options, entered_at),
+         {:ok, match, interval, capture_options} <- text_wait_options(text, options),
+         {:ok, command} <-
+           command(:capture, target, nil, capture_options, target.server_instance, :one_shot),
+         :ok <- prepare_targeted(server, command, capture_options[:verify]) do
+      wait = %{
+        server: server,
+        target: target,
+        text: text,
+        match: match,
+        interval: interval,
+        capture_options: capture_options,
+        command: command,
+        deadline: deadline,
+        entered_at: entered_at
+      }
+
+      wait_for_screen(wait, nil, 0)
+    end
+  end
+
+  def wait_for_text(_connection, _target, _text, _options), do: failure(:invalid_target)
+
+  defp text_wait_options(text, options) do
+    {match, options} = Keyword.pop(options, :match, :substring)
+    {interval, options} = Keyword.pop(options, :interval, 100)
+
+    unless match in [:substring, :line],
+      do: invalid!([:options, :match], "expected :substring or :line")
+
+    unless is_binary(text) and byte_size(text) in 1..1_048_576,
+      do: invalid!([:text], "expected 1..1048576 bytes")
+
+    if match == :line and :binary.match(text, "\n") != :nomatch,
+      do: invalid!([:text], "expected one line without a newline")
+
+    unless is_integer(interval) and interval in 1..600_000,
+      do: invalid!([:options, :interval], "expected an integer interval in 1..600000ms")
+
+    {:ok, match, interval, options}
+  rescue
+    error in Error -> {:error, error}
+  end
+
+  defp wait_for_screen(wait, last_screen, attempts) do
+    if Deadline.remaining(wait.deadline) == 0 do
+      {:error,
+       %Error{
+         kind: :timeout,
+         phase: :wait_for_text,
+         certainty: if(attempts == 0, do: :no_write, else: :observed),
+         path: [:pane, wait.target.id],
+         details: text_wait_details(wait, last_screen, attempts)
+       }}
+    else
+      poll_screen(wait, last_screen, attempts + 1)
+    end
+  end
+
+  defp poll_screen(wait, last_screen, attempts) do
+    result =
+      execute_targeted(
+        wait.server,
+        :capture,
+        wait.target,
+        wait.command,
+        wait.capture_options,
+        wait.deadline
+      )
+      |> require_completion()
+
+    case result do
+      {:ok, %{value: screen}} ->
+        if text_matches?(screen, wait.text, wait.match) and Deadline.remaining(wait.deadline) > 0 do
+          result
+        else
+          Process.sleep(min(wait.interval, Deadline.remaining(wait.deadline)))
+          wait_for_screen(wait, screen, attempts)
+        end
+
+      {:error, %Error{kind: :timeout} = error} ->
+        details =
+          Map.put(error.details, :text_wait, text_wait_details(wait, last_screen, attempts))
+
+        {:error, %{error | details: details}}
+
+      {:error, _error} ->
+        result
+    end
+  end
+
+  defp text_matches?(screen, text, :substring), do: :binary.match(screen, text) != :nomatch
+  defp text_matches?(screen, text, :line), do: text in :binary.split(screen, "\n", [:global])
+
+  defp text_wait_details(wait, last_screen, attempts) do
+    %{
+      expected: wait.text,
+      match: wait.match,
+      attempts: attempts,
+      elapsed_ms: System.monotonic_time(:millisecond) - wait.entered_at,
+      last_screen: last_screen
+    }
+  end
 
   @doc false
   def unwrap({:ok, %{outcome: :completed, value: value}}), do: value
@@ -607,6 +712,25 @@ defmodule LibTmux.Action do
   end
 
   defp key?(_key), do: false
+
+  defp prepare_targeted(_server, _command, :same_client), do: :ok
+
+  defp prepare_targeted(server, command, _verification) do
+    with {:ok, _payload} <- Server.prepare_command(server, command),
+         {:ok, _payload} <- Server.prepare_command(server, Probe.profile_command()),
+         do: :ok
+  end
+
+  defp execute_targeted(server, kind, target, command, options, deadline) do
+    case {kind, options[:verify]} do
+      {:capture, :same_client} ->
+        capture_on_one_client(server, target, command, options, deadline)
+
+      _ ->
+        with :ok <- identify(server, target, deadline),
+             do: execute(server, kind, command, options, deadline)
+    end
+  end
 
   defp identify(server, target, deadline) do
     with {:ok, _release, pid} <- Probe.profile(server, deadline),
