@@ -77,6 +77,8 @@ Notable changes to `libtmux`.
   (#141)
 - Signal the owned tmux client through a retained pidfd in queued-reply
   checks. Record TERM dispatch separately from prior retirement. (#157)
+- Drain control replies before closing owned observer clients in fixture
+  tests. Report server and pane exits independently. (#164)
 - Select the test and packed-example tmux executable through
   `LIBTMUX_TEST_TMUX` before falling back to `LIBTMUX_TMUX` and `PATH`,
   treating blank values as unset, and clear `LIBTMUX_SOCKET` and
