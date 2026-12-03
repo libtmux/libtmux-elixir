@@ -18,6 +18,10 @@ Notable changes to `libtmux`.
   See [owned applications](docs/owned-program-concept.md). (#139)
 - Plan, apply and retire owned session layouts from versioned JSON on
   an explicit socket with the separate `libtmux_workspace` package. (#156)
+- Sample a pane at stream open and on admitted reads. Stream responses
+  report gaps when earlier samples have been overwritten. (#162)
+- Inspect permitted tmux servers and apply authorized workspace plans over
+  STDIO with the separate `libtmux_mcp` package. (#162)
 - Look up an exact action reference in a captured snapshot with
   `LibTmux.Snapshot.fetch_ref/3`. (#143)
 - Share a physical window at an exact session index with

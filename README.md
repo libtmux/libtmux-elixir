@@ -42,6 +42,10 @@ Capture, filter and act on tmux sessions, windows and panes.
 
 Plan and apply session and window descriptions against a running tmux server. The [package guide](packages/workspace/README.md) is available in the source checkout.
 
+### [libtmux_mcp](packages/mcp)
+
+Let an MCP client inspect tmux and apply explicitly authorized workspace plans over standard I/O. The [package guide](packages/mcp/README.md) is available in the source checkout.
+
 ## Test a program in a pane
 
 From a repository checkout with the [requirements](#installation) installed
