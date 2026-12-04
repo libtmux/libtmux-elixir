@@ -104,6 +104,54 @@ defmodule LibTmuxMcp.StdioTest do
     end)
   end
 
+  test "an oversized journal leaves a readable outcome on every poll", %{tmp_dir: tmp} do
+    service(tmp, fn server, client, path, config ->
+      sessions =
+        for {indices, group} <- 1..347 |> Enum.chunk_every(32) |> Enum.with_index(1) do
+          windows =
+            for index <- indices do
+              name = String.pad_trailing("window-#{index}", 64, "w")
+              %{name: name, argv: ["/bin/cat"], cwd: "/"}
+            end
+
+          %{name: String.pad_trailing("group-#{group}", 64, "s"), windows: windows}
+        end
+
+      [first | _] = sessions
+      Server.new_session!(server, first.name, command: {:argv, ["/bin/cat"]})
+      manifest = config["workspaces"]["review"]["manifest"]
+      File.write!(manifest, JSON.encode!(%{version: 1, sessions: sessions}))
+      publish_config(path, put_in(config, ["servers", "sample", "allow_workspace_apply"], true))
+
+      plan_args = %{"server_id" => "sample", "workspace_id" => "review"}
+
+      assert %{"plan_id" => plan, "actions" => [%{"action" => "conflict"} | _]} =
+               tool(client, "workspace_plan", plan_args)
+
+      assert %{"operation_id" => ^plan, "state" => "admitted"} =
+               tool(client, "workspace_apply", %{"server_id" => "sample", "plan_id" => plan})
+
+      args = %{"server_id" => "sample", "operation_id" => plan}
+      settled = wait_result(client, args, System.monotonic_time(:millisecond) + 5000)
+      assert settled["state"] == "failed"
+
+      expected = %{
+        "operation_id" => plan,
+        "state" => "failed",
+        "error" => "workspace_changed",
+        "phase" => "validation",
+        "certainty" => "no_write",
+        "journal_error" => "result_limit"
+      }
+
+      # A valid ID can take six JSON bytes per decoded byte.
+      request_id = :binary.copy(<<0>>, 128)
+      send_call(client, request_id, "operation_result", args)
+      assert read_tool(client, request_id) == expected
+      assert settled == expected
+    end)
+  end
+
   test "bounded observation pages are bound to one authorized server", %{tmp_dir: tmp} do
     service(tmp, fn server, client, path, config ->
       publish_config(path, put_in(config, ["servers", "sample", "allow_pane_streams"], true))
