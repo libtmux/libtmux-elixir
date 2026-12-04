@@ -199,10 +199,8 @@ outside this qualification. Descendant retirement depends on a surviving
 subreaper and Linux process state.
 The application has the caller's filesystem and network access.
 
-Program uses the daemon-bound report from
-[PR #94](https://github.com/libtmux/libtmux-elixir/pull/94) and requires
-the 3.8 release for this prototype.
-[Issue #81](https://github.com/libtmux/libtmux-elixir/issues/81) tracks the
-broader release map, and
-[issue #89](https://github.com/libtmux/libtmux-elixir/issues/89) tracks the
-remaining owned-program contract.
+Program checks the [connected daemon's capabilities](capabilities.md) and
+requires tmux 3.8 for this release. For a lookup against upstream source,
+use the [release map](api-examples.md#choose-a-native-release).
+[Issue #89](https://github.com/libtmux/libtmux-elixir/issues/89) tracks
+the remaining owned-program work.
