@@ -137,7 +137,9 @@ reports an errno independently from the application's own exit. Expiry after
 release can leave startup and cleanup unknown.
 
 `Program.await/2` preserves separate variants for a normal status and a
-terminating signal. A timed-out wait sends no cancellation.
+terminating signal. Concurrent callers can wait on the same retained result
+with independent deadlines. Each caller uses its remaining budget for the
+final screen capture. A timed-out wait sends no cancellation.
 `Program.cancel/2` requests SIGTERM through the private connection,
 escalates to SIGKILL after 250 ms and waits within the caller's budget.
 The supervisor signals its unreaped child and reports the actual `waitpid`

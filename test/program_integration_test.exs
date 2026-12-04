@@ -174,9 +174,18 @@ defmodule LibTmux.ProgramIntegrationTest do
         tree = Enum.map([program.launcher, program.pid, descendant], &Processes.identity!/1)
         sibling_pid = Processes.identity!(sibling.pid)
 
-        monitor = Process.monitor(program.owner)
-        Process.exit(program.owner, :kill)
-        assert_receive {:DOWN, ^monitor, :process, _, :killed}
+        owner = program.owner
+        assert 1 = :erlang.trace(owner, true, [:receive])
+        %Task{pid: waiter_pid} = waiter = Task.async(fn -> await(program) end)
+        assert_receive {:trace, ^owner, :receive, {:"$gen_call", {^waiter_pid, _}, _}}, 2_000
+
+        monitor = Process.monitor(owner)
+        Process.exit(owner, :kill)
+        assert_receive {:DOWN, ^monitor, :process, ^owner, :killed}
+
+        assert {:error, %{kind: :program_result_unproved, certainty: :unknown}} =
+                 Task.await(waiter)
+
         assert {:error, %{kind: :program_result_unproved, certainty: :unknown}} = await(program)
         assert :ok = Processes.await_exit(tree, 2_000)
         assert Processes.alive?(sibling_pid)
@@ -303,6 +312,60 @@ defmodule LibTmux.ProgramIntegrationTest do
         missing = Path.join(Path.dirname(server.socket), "no-executable")
         {:ok, failed} = Program.start(server, target, [missing])
         assert {:ok, %{exit: {:launch_failed, 2}, cleanup: :retired}} = await(failed)
+      end)
+    end
+
+    test "await joins concurrent observers without polling the owner" do
+      with_program_server(fn server, target ->
+        script = ~S"""
+        printf 'waiting\n'
+        IFS= read -r input || exit 1
+        printf 'joined: %s\n' "$input"
+        exit 23
+        """
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", script])
+        wait_for_screen(server, program.pane, "waiting", Deadline.new(2_000))
+
+        owner = program.owner
+        caller = self()
+        assert 1 = :erlang.trace(owner, true, [:receive])
+
+        try do
+          monitors = Process.info(caller, :monitors)
+          assert {:error, %{kind: :program_timeout, phase: :await}} = Program.await(program, 300)
+          assert ^monitors = Process.info(caller, :monitors)
+
+          assert_receive {:trace, ^owner, :receive, {:"$gen_call", {^caller, _}, _}}
+          delivered = :erlang.trace_delivered(owner)
+          assert_receive {:trace_delivered, ^owner, ^delivered}
+          refute_receive {:trace, ^owner, :receive, {:"$gen_call", {^caller, _}, _}}, 0
+
+          [left, right, abandoned] =
+            for _ <- 1..3 do
+              Task.async(fn -> Program.await(program, 5_000) end)
+            end
+
+          for %Task{pid: pid} <- [left, right, abandoned] do
+            assert_receive {:trace, ^owner, :receive, {:"$gen_call", {^pid, _}, _}}, 2_000
+          end
+
+          assert nil == Task.shutdown(abandoned, :brutal_kill)
+          assert :ok = Program.send_text(program, "accepted")
+          assert :ok = Program.send_keys(program, ["Enter"])
+
+          assert {:ok, %{exit: {:status, 23}, cleanup: :retired, screen: screen} = result} =
+                   Task.await(left)
+
+          assert screen =~ "joined: accepted"
+          assert {:ok, ^result} = Task.await(right)
+          assert {:ok, ^result} = Program.await(program, 3_000)
+
+          assert {:ok, %{exit: {:status, 23}, pane_cleanup: :removed}} =
+                   Program.close(program, 3_000)
+        after
+          if Process.alive?(owner), do: :erlang.trace(owner, false, [:receive])
+        end
       end)
     end
 
