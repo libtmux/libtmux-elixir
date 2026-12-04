@@ -44,6 +44,7 @@ defmodule LibTmuxMcp.Message do
       capabilities: %{tools: %{}},
       instructions:
         "Start with list_servers, then list_sessions and list_panes. " <>
+          "Decode tool payloads from result.content[0].text and check result.isError. " <>
           "Copy returned references. Workspace applies require host permission."
     }
   end
