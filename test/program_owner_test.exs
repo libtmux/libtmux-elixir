@@ -73,6 +73,53 @@ defmodule LibTmux.ProgramOwnerTest do
     assert {:error, :closed} = :gen_tcp.recv(peer, 1, 1_000)
   end
 
+  for reason <- [:normal, :kill] do
+    @reason reason
+
+    test "#{reason} owner exit retires its running completion signal" do
+      {owner, peer} = running_owner()
+      assert {:pending, completion} = GenServer.call(owner, :join)
+      monitor = Process.monitor(completion)
+
+      if @reason == :normal do
+        assert :ok = GenServer.stop(owner)
+      else
+        Process.exit(owner, :kill)
+      end
+
+      assert {:error, :closed} = :gen_tcp.recv(peer, 1, 1_000)
+      assert_receive {:DOWN, ^monitor, :process, ^completion, _reason}, 1_000
+    end
+  end
+
+  test "channel loss wakes joiners while the owner retains the cleanup uncertainty" do
+    {owner, peer} = running_owner()
+    assert {:pending, completion} = GenServer.call(owner, :join)
+    monitor = Process.monitor(completion)
+
+    assert :ok = :gen_tcp.close(peer)
+    assert_receive {:DOWN, ^monitor, :process, ^completion, _reason}, 1_000
+    assert :ok = Owner.wait_for_completion(completion, Deadline.new(1_000))
+    assert {:error, {:unknown_cleanup, :closed}} = GenServer.call(owner, :join)
+  end
+
+  defp running_owner do
+    {listener, port} = listener()
+    parent = self()
+
+    creator =
+      Task.async(fn ->
+        {:ok, socket} = connect(port)
+        Owner.attach(socket, parent, parent, Deadline.new(2_000))
+      end)
+
+    {:ok, peer} = :gen_tcp.accept(listener, 1_000)
+    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert :ok = :gen_tcp.send(peer, "S 123\n")
+    assert {:ok, owner, 123} = Task.await(creator)
+    {owner, peer}
+  end
+
   defp listener do
     {:ok, listener} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
     {:ok, port} = :inet.port(listener)
