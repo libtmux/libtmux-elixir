@@ -8,8 +8,7 @@ From the repository root, select the core in the same checkout. It provides
 the `LibTmux.Server.probe_command/1` function that Workspace needs.
 
 ```console
-$ cd packages/workspace
-$ export LIBTMUX_SOURCE_DEPS=1
+$ cd packages/workspace && export LIBTMUX_SOURCE_DEPS=1
 ```
 
 Save this version 1 manifest as `workspace.json` in that directory. The
