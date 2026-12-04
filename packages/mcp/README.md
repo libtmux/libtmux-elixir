@@ -81,10 +81,16 @@ writes startup and transport diagnostics to stderr.
   An additional request reports `busy` when it needs a worker. The
   writer has one dispatched response and up to eight queued. A full
   response queue closes the connection.
-- A snapshot enumerates up to 128 results, 16 per page. Use the
-  single-use token with `next_page` to read the rest of that immutable
-  observation. Pane capture returns up to 8 KiB and identifies its
-  UTF-8 or Base64 encoding.
+- A snapshot enumerates up to 128 results. Each page holds up to 16
+  rows within the encoded response limit, including JSON escaping, the
+  request ID and the trailing newline. Use the cursor with `next_page`
+  to read the rest of that immutable observation. The adapter consumes
+  the cursor when it queues the next page. A refusal leaves a
+  still-valid cursor available until expiry.
+  A session name or pane title over 1024 bytes or with invalid UTF-8
+  appears as `null` and is listed in that row's `omitted_fields`.
+  The row keeps its exact reference. Pane capture returns up to 8 KiB
+  and identifies its UTF-8 or Base64 encoding.
 - Exact references are valid for their server ID, daemon incarnation and
   STDIO connection for 60 seconds after issuance. Observe the target
   again after expiry, a server or connection restart, or a change to
