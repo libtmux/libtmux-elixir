@@ -20,6 +20,22 @@ defmodule LibTmuxMcp.StdioTest do
 
       assert length(tools) == 11
 
+      descriptions = Map.new(tools, fn tool -> {tool["name"], tool["description"]} end)
+
+      for {name, fields} <- [
+            {"list_sessions", ["ref", "next_cursor"]},
+            {"list_panes", ["ref", "next_cursor", "omitted_fields"]},
+            {"next_page", ["next_cursor", "null"]},
+            {"capture_pane", ["screen", "encoding"]},
+            {"pane_stream_open", ["stream_id", "sequence"]},
+            {"pane_stream_read", ["after_sequence", "sample", "gap"]},
+            {"workspace_apply", ["operation_id", "operation_result"]},
+            {"operation_result", ["state", "certainty", "journal_error"]}
+          ],
+          field <- fields do
+        assert descriptions[name] =~ field, "#{name} discovery does not explain #{field}"
+      end
+
       assert %{"error" => %{"code" => -32602}} =
                request(client, "tools/list", %{"cursor" => "unissued"})
 
