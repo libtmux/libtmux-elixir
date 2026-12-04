@@ -64,6 +64,16 @@ defmodule LibTmux.SettingsActionsIntegrationTest do
     end)
   end
 
+  test "reads global values on a server without sessions" do
+    Server.with_owned([executable: TmuxPath.executable()], fn server ->
+      diagnostic = Command.new("display-message", ["-p", "option read"])
+      assert {:ok, _} = Hook.set(server, :global_session, "after-show-options", diagnostic)
+      assert {:ok, _} = Option.set(server, :global_session, "@memo", "")
+      assert {:ok, {:value, ""}} = Option.get(server, :global_session, "@memo")
+      assert {:ok, :unset} = Option.get(server, :global_session, "@missing")
+    end)
+  end
+
   test "sets and shows a named hook on an owned daemon" do
     with_server(fn server, %{pane: pane} ->
       command = Command.new("set-option", ["-g", "@hook-witness", "fired"])
@@ -92,6 +102,61 @@ defmodule LibTmux.SettingsActionsIntegrationTest do
       {:ok, _} = Option.set(server, session, {"status-format", 8}, "text\nstatus-format[9] false")
       assert {:ok, {:value, ""}} = Option.get(server, session, {"status-format", 7})
       assert {:ok, :unset} = Option.get(server, session, {"status-format", 9})
+    end)
+  end
+
+  test "after-show-options output cannot become a configured or unset value" do
+    with_server(fn server, %{session: session} ->
+      diagnostic = Command.new("display-message", ["-p", "option read"])
+      value = "first line\nsecond line"
+      assert {:ok, _} = Option.set(server, session, "@memo", value)
+      assert {:ok, {:value, ^value}} = Option.get(server, session, "@memo")
+      assert {:ok, :unset} = Option.get(server, session, "@missing")
+      signal = Command.new("wait-for", ["-S", "setting-read"])
+      assert {:ok, _} = Hook.set(server, :global_session, "after-show-options", signal)
+      assert {:ok, {:value, ^value}} = Option.get(server, session, "@memo")
+      assert {:ok, _} = Hook.set(server, :global_session, "after-show-options", diagnostic)
+
+      assert {:error,
+              %Error{
+                kind: :unqualified_hook,
+                certainty: :observed,
+                details: %{hook: "after-show-options"}
+              }} =
+               Option.get(server, session, "@memo")
+
+      assert {:error,
+              %Error{
+                kind: :unqualified_hook,
+                certainty: :observed,
+                details: %{hook: "after-show-options"}
+              }} =
+               Option.get(server, session, "@missing")
+    end)
+  end
+
+  test "after-show-options output cannot become evidence of an indexed value" do
+    with_server(fn server, %{session: session} ->
+      diagnostic = Command.new("display-message", ["-p", "status-format[7] ''"])
+
+      hook =
+        Command.new("if-shell", [
+          "-F",
+          ~S(#{==:#{hook_argument_0},status-format}),
+          Command.render(diagnostic)
+        ])
+
+      assert {:ok, _} = Option.set(server, session, {"status-format", 8}, "present")
+      assert {:ok, :unset} = Option.get(server, session, {"status-format", 7})
+      assert {:ok, _} = Hook.set(server, session, "after-show-options", hook)
+
+      assert {:error,
+              %Error{
+                kind: :unqualified_hook,
+                certainty: :observed,
+                details: %{hook: "after-show-options"}
+              }} =
+               Option.get(server, session, {"status-format", 7})
     end)
   end
 
