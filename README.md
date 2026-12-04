@@ -110,16 +110,18 @@ Fetch the selected dependency.
 $ mix deps.get
 ```
 
-It needs:
+### Requirements
 
-- Elixir 1.20.4 or later in the 1.20 line, compiled for OTP 29
-- OTP 29.1.2 or later in the 29 line
-- tmux 3.3 or newer for the core, with the control cleanup fix for a borrowed daemon
-- Linux and a C compiler, which builds a small helper
-- no third-party runtime packages and no NIF
+- Elixir 1.20.x (minimum 1.20.4), built for OTP 29
+- Erlang/OTP 29.x (minimum 29.1.2)
+- tmux 3.3 or newer
+- Linux with kernel headers and a C11 compiler to build the I/O helper
 
-The exact floors and tested releases are in
-[Packages and support](docs/implementation.md#packages-and-support).
+On tmux versions before 3.7, attaching a managed control client to an existing
+server requires the [control cleanup fix](docs/ownership.md#accounting-and-scope).
+
+The core uses no NIF or third-party runtime packages. See
+[Packages and support](docs/implementation.md#packages-and-support) for the tested versions.
 
 [Ship a CLI](docs/ship-a-cli.md) covers a Mix consumer, a relocated release
 and the escript delivery choices for owned and existing tmux servers.
