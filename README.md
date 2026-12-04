@@ -55,10 +55,9 @@ and dependencies fetched, run the notebook test on a private tmux server.
 $ mix run examples/interactive.exs
 ```
 
-The test prints `SAVED 1`. The [program](examples/interactive.exs) waits for
-the notebook's `READY` line, types a note with [`Pane.send_text!/4`][text],
-and submits it with [`Pane.send_keys!/4`][keys]. Its `await_line` helper
-reads the screen until it sees the receipt or the wait expires.
+The [program](examples/interactive.exs) waits for the notebook's `READY` line,
+types a note and submits it with Enter. `Pane.wait_for_text/4` checks for
+the notebook's `SAVED 1` receipt before the test prints it.
 
 <!-- example: examples/interactive.exs#submit -->
 
@@ -66,7 +65,8 @@ reads the screen until it sees the receipt or the wait expires.
 Pane.send_text!(server, pane, "buy milk")
 unless omit_enter?, do: Pane.send_keys!(server, pane, ["Enter"])
 
-InteractiveDemo.await_line(server, pane, "SAVED 1", timeout)
+wait = [match: :line, max_bytes: 4096, timeout: timeout]
+Pane.wait_for_text(server, pane, "SAVED 1", wait)
 ```
 
 <!-- /example -->
