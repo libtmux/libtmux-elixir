@@ -297,6 +297,7 @@ defmodule LibTmuxWorkspace do
     do:
       Command.new("new-session", [
         "-d",
+        "-E",
         "-P",
         "-F",
         @ids,

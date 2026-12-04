@@ -302,6 +302,53 @@ defmodule LibTmuxWorkspaceTest do
     end)
   end
 
+  test "window programs inherit the daemon environment with the manifest overlay", %{tmp_dir: dir} do
+    with_server(fn server ->
+      key = "WORKSPACE_INHERITED_ENV"
+      assert {:ok, _} = run(server, "set-environment", ["-g", key, "daemon"])
+      assert {:ok, _} = run(server, "set-option", ["-g", "update-environment[0]", key])
+
+      client =
+        Server.new(executable: server.executable, socket: server.socket, env: %{key => "client"})
+
+      program = ~S'''
+      printf '%s' "$WORKSPACE_INHERITED_ENV" > "$1" && "$2" -N -S "$3" wait-for -S "$4"
+      exec /bin/cat
+      '''
+
+      cases = [{"inherited", %{}, "daemon"}, {"overridden", %{key => "window"}, "window"}]
+
+      windows =
+        for {name, env, _} <- cases do
+          %{
+            name: name,
+            cwd: dir,
+            env: env,
+            argv: [
+              "/bin/sh",
+              "-c",
+              program,
+              "workspace-env",
+              Path.join(dir, name),
+              server.executable,
+              server.socket,
+              name
+            ]
+          }
+        end
+
+      bytes = JSON.encode!(%{version: 1, sessions: [%{name: "work", windows: windows}]})
+      assert {:ok, doc} = Workspace.load(bytes)
+      assert {:ok, plan} = Workspace.plan(client, doc)
+      assert {:ok, [_, _]} = Workspace.apply(client, plan)
+
+      for {name, _, expected} <- cases do
+        assert {:ok, _} = run(server, "wait-for", [name])
+        assert File.read!(Path.join(dir, name)) == expected
+      end
+    end)
+  end
+
   test "argv, cwd and environment survive native command parsing", %{tmp_dir: dir} do
     with_server(fn s ->
       root = Path.join(dir, "cwd#,{;} $")
