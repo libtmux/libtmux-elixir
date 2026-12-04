@@ -90,13 +90,21 @@ data in both cases.
 
 ## Installation
 
-Add the package to your Mix dependencies:
+For a published release, add the Hex package to your Mix dependencies.
 
 ```elixir
 {:libtmux, "~> 0.1"}
 ```
 
-Fetch dependencies:
+For an API listed under [Unreleased](CHANGELOG.md#unreleased), use a checkout
+that contains it. With `libtmux-elixir` beside your application, use this Mix
+dependency instead.
+
+```elixir
+{:libtmux, path: "../libtmux-elixir"}
+```
+
+Fetch the selected dependency.
 
 ```console
 $ mix deps.get
