@@ -93,8 +93,8 @@ writes startup and transport diagnostics to stderr.
   connection. Each entry is limited to 64 KiB of encoded term data.
   Tokens expire after 60 seconds, measured from the last page issued,
   plan creation, operation completion or stream opening. A restart
-  clears them. An operation whose journal exceeds the retention limit
-  keeps its outcome and reports `journal_error`.
+  clears them. An operation whose journal exceeds the retention or
+  response limit keeps its outcome and reports `journal_error`.
 - Read operations have a five-second core budget. Workspace planning
   and application each have a ten-second core budget. After 12 seconds,
   the adapter requests forced worker termination and reports it with
