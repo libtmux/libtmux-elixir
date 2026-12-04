@@ -4,16 +4,18 @@ A workspace describes the sessions and windows to create on one running tmux
 server. Planning reads the server. Applying an unchanged, already-created
 workspace leaves its programs running.
 
-This package is developed alongside libtmux for Elixir. Its Mix task is
-available in projects that include the workspace package as a dependency.
-The workspace package requires libtmux `~> 0.1.4` with
-`LibTmux.Server.probe_command/1`. Development builds use that core change
-in the same source checkout.
+From the repository root, select the core in the same checkout. It provides
+the `LibTmux.Server.probe_command/1` function that Workspace needs.
 
-Save this version 1 manifest as workspace.json. The process inherits the
-daemon's environment with the window's environment overlaid. Arguments are
-literal strings. The executable name must be nonempty and cannot contain an
-equals sign. Each directory must already exist.
+```console
+$ cd packages/workspace
+$ export LIBTMUX_SOURCE_DEPS=1
+```
+
+Save this version 1 manifest as `workspace.json` in that directory. The
+process inherits the daemon's environment with the window's environment
+overlaid. Arguments are literal strings. The executable name must be nonempty
+and cannot contain an equals sign. Each directory must already exist.
 
 ```json
 {
