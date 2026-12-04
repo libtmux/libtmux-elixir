@@ -34,9 +34,14 @@ copy the complete references returned by observations, including the
 opaque `token`.
 
 Both `capture_pane` and pane streams verify the pane and daemon on the tmux
-client that supplies the screen. They require the native `if-shell`,
-`list-commands` and `capture-pane` commands and hooks that preserve their
-reply framing. Set `allow_pane_streams` to `true` to allow retained observations.
+client that supplies the screen. Keep the native `if-shell`, `list-commands`,
+`show-hooks`, and `capture-pane` commands unaliased. Capture qualifies
+applicable `after-capture-pane` hooks made only of native `wait-for` commands
+with simple channel names and no flag or one of `-L`, `-S`, and `-U`.
+Other applicable hooks can share the screen's stdout and return
+`unqualified_hook` when the native command succeeds. The client allows
+another 64 KiB in its output budget for the hook check, plus the identity
+reply. Set `allow_pane_streams` to `true` to allow retained observations.
 `list_servers` shows the configured permission.
 
 Replace the policy file atomically to update authority. Each tool
