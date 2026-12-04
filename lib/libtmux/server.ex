@@ -145,6 +145,18 @@ defmodule LibTmux.Server do
   - Build an identity probe or literal reply: `probe_command/1`
   - Run: `run/3`
 
+  ## One-shot read hooks
+
+  `LibTmux.Option.get/4` and `LibTmux.Pane.capture/3` read command output
+  on an ordinary tmux client. A read hook can print to that same client.
+  These calls check the applicable session hook before using the output.
+
+  A hook may contain native `wait-for` commands with no flag or one of
+  `-L`, `-S` and `-U`. Channel names may use ASCII letters, digits,
+  `_`, `.`, `:`, `@` and `-`, with a leading character other than `-`.
+  Other configured hooks yield `:unqualified_hook` after a successful
+  native read. tmux still runs the configured hook.
+
   ## Examples
 
   Start a private server for the length of a function. This creates a
