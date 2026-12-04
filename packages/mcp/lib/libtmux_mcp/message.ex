@@ -6,6 +6,8 @@ defmodule LibTmuxMcp.Message do
   @version "2025-11-25"
   @max_frame 65_536
   @max_id 9_007_199_254_740_991
+  @max_id_bytes 128
+  @largest_response_id :binary.copy(<<0>>, @max_id_bytes)
 
   def screen(screen) do
     if String.valid?(screen) do
@@ -60,17 +62,29 @@ defmodule LibTmuxMcp.Message do
     %{isError: true, content: [%{type: "text", text: JSON.encode!(reason)}]}
   end
 
-  defp frame(id, fields) do
-    encoded = fields |> Map.merge(%{jsonrpc: "2.0", id: id}) |> JSON.encode!()
+  def tool_response_fits?(result) do
+    # Reserve six JSON bytes for each byte of a fully escaped request ID.
+    fits_frame?(encode_frame(@largest_response_id, %{result: tool(result)}))
+  end
 
-    if byte_size(encoded) <= @max_frame do
-      [encoded, "\n"]
+  defp frame(id, fields) do
+    encoded = encode_frame(id, fields)
+
+    if fits_frame?(encoded) do
+      encoded
     else
       error(id, -32001, "Response limit exceeded")
     end
   end
 
+  defp encode_frame(id, fields) do
+    encoded = fields |> Map.merge(%{jsonrpc: "2.0", id: id}) |> JSON.encode!()
+    [encoded, "\n"]
+  end
+
+  defp fits_frame?(encoded), do: IO.iodata_length(encoded) <= @max_frame
+
   defp valid_id?(id) when is_integer(id), do: id in -@max_id..@max_id
-  defp valid_id?(id) when is_binary(id), do: byte_size(id) <= 128
+  defp valid_id?(id) when is_binary(id), do: byte_size(id) <= @max_id_bytes
   defp valid_id?(_), do: false
 end

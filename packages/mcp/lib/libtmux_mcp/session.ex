@@ -382,11 +382,11 @@ defmodule LibTmuxMcp.Session do
   end
 
   defp complete(state, %{purpose: {:operation, operation}}, result) do
-    {status, result} = operation_result(operation, result)
+    {status, result} = response = operation_result(operation, result)
     entry = state.retained |> Map.fetch!(operation) |> with_expiry()
-    finished = %{entry | result: {status, result}}
+    finished = %{entry | result: response}
 
-    if fits_retained?(operation, finished) do
+    if fits_retained?(operation, finished) and Message.tool_response_fits?(response) do
       put_retained(state, operation, finished)
     else
       summary = result |> Map.delete(:journal) |> Map.put(:journal_error, :result_limit)
