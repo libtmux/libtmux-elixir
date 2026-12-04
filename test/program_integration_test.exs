@@ -80,6 +80,37 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a close retry consumes a handle after its pane was removed before timeout" do
+      {executable, noise} = late_removal_tmux()
+
+      with_program_server(executable, fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/usr/bin/true"])
+        assert {:ok, %{exit: {:status, 0}}} = await(program)
+
+        assert {:error, %{kind: :timeout, details: %{handle: ^program}}} =
+                 Program.close(program, 500)
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+        {lease, _ticket} = program.lease
+        assert Process.alive?(lease)
+
+        File.touch!(noise)
+
+        assert {:error, %{kind: :program_pane_unavailable, details: %{handle: ^program}}} =
+                 Program.close(program, 2_000)
+
+        assert Process.alive?(lease)
+
+        assert {:ok, %{exit: {:status, 0}, pane_cleanup: :removed}} =
+                 Program.close(program, 2_000)
+
+        refute Process.alive?(lease)
+        refute Process.alive?(program.owner)
+        refute lease in Task.Supervisor.children(LibTmux.Program.Supervisor)
+      end)
+    end
+
     test "a fast replacement cannot lend its screen or be removed by an older handle" do
       with_program_server(fn server, target ->
         {:ok, program} = Program.start(server, target, ["/usr/bin/printf", "original"])
@@ -740,6 +771,47 @@ defmodule LibTmux.ProgramIntegrationTest do
         return 127;
     }
     """)
+  end
+
+  defp late_removal_tmux do
+    root = TmuxPath.private_directory(System.tmp_dir!(), "program-removal")
+    on_exit(fn -> File.rm_rf!(root) end)
+    delay = Path.join(root, "delay")
+    noise = Path.join(root, "noise")
+    File.touch!(delay)
+
+    executable =
+      tmux_wrapper(
+        ~S"""
+        #include <stdio.h>
+        #include <string.h>
+        #include <sys/wait.h>
+        #include <unistd.h>
+
+        int main(int argc, char **argv) {
+            for (int i = 1; i < argc; i++) {
+                int delay = strstr(argv[i], "kill-pane ") && unlink(DELAY_PATH) == 0;
+                int noise = strstr(argv[i], "list-commands ") && unlink(NOISE_PATH) == 0;
+                if (!delay && !noise) continue;
+                pid_t client = fork();
+                if (client == 0) {
+                    execv(TMUX_PATH, argv);
+                    _exit(127);
+                }
+                int status;
+                if (client < 0 || waitpid(client, &status, 0) != client || status != 0) return 126;
+                if (delay) sleep(3);
+                if (noise) puts("unrelated output");
+                return 0;
+            }
+            execv(TMUX_PATH, argv);
+            return 127;
+        }
+        """,
+        ["-DDELAY_PATH=#{inspect(delay)}", "-DNOISE_PATH=#{inspect(noise)}"]
+      )
+
+    {executable, noise}
   end
 
   defp tmux_with_wrong_start_witness do
