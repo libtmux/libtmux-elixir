@@ -67,7 +67,7 @@ defmodule LibTmux.Option do
          {:ok, name, index} <- key(key),
          {:ok, state} <- SettingsTarget.open(server, target, options[:timeout]),
          {:ok, native_key} <- native_key(state, name, index),
-         {:ok, read} <- read_flags(state, options[:mode]),
+         {:ok, read} <- read_scope(state, options[:mode]),
          :ok <- SettingsTarget.verify_target(state),
          {:ok, output} <- read_option(state, read, native_key, "-qv") do
       resolve_value(output, state, read, native_key, index)
@@ -113,13 +113,13 @@ defmodule LibTmux.Option do
     end
   end
 
-  defp read_flags(%{flags: flags, target: target}, mode) when mode in [:local, :effective] do
+  defp read_scope(%{flags: flags, target: target}, mode) when mode in [:local, :effective] do
     flags = if mode == :effective, do: ["-A" | flags], else: flags
     id = if is_struct(target, Ref), do: target.id
     {:ok, {flags, id}}
   end
 
-  defp read_flags(state, :inherited) do
+  defp read_scope(state, :inherited) do
     with {:ok, flags, target} <- SettingsTarget.inherited(state),
          do: {:ok, {["-A" | flags], target}}
   end
