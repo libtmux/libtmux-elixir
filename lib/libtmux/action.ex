@@ -127,7 +127,7 @@ defmodule LibTmux.Action do
          {:ok, command} <- command(:kill_server, nil, nil, options, nil, :one_shot),
          {:ok, _payload} <- Server.prepare_command(server, command) do
       server
-      |> execute(:kill_server, command, options, deadline)
+      |> execute(:kill_server, command, deadline)
       |> require_completion()
     end
   end
@@ -139,7 +139,7 @@ defmodule LibTmux.Action do
          {:ok, command} <-
            command(:new_session, nil, name, options, nil, :one_shot, Server.native_helper(server)),
          {:ok, _payload} <- Server.prepare_command(server, command) do
-      execute(server, :new_session, command, options, deadline)
+      execute(server, :new_session, command, deadline)
       |> created_value(:new_session, nil)
       |> require_completion()
     end
@@ -764,9 +764,9 @@ defmodule LibTmux.Action do
     end
   end
 
-  defp execute_targeted(server, kind, target, command, options, deadline) do
+  defp execute_targeted(server, kind, target, command, _options, deadline) do
     with :ok <- identify(server, target, deadline),
-         do: execute(server, kind, command, options, deadline)
+         do: execute(server, kind, command, deadline)
   end
 
   defp identify(server, target, deadline) do
@@ -875,7 +875,7 @@ defmodule LibTmux.Action do
      }}
   end
 
-  defp execute(server, kind, command, _options, deadline) do
+  defp execute(server, kind, command, deadline) do
     command_result(
       Server.run(server, command, deadline: deadline, max_stdout_bytes: 65_536),
       kind
