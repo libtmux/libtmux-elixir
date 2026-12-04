@@ -19,11 +19,10 @@ $ mix run examples/managed_control.exs
 - A server from `Server.start/1` qualifies it: a private server, an empty
   config and no other clients.
 
-On Linux with pristine tmux 3.3a, a control client that exits during
-attachment can take down the borrowed daemon and its sessions. For managed
-control on 3.3a, use a build with the
-[upstream control cleanup fix](https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f).
-Both builds report the same tmux version.
+On pristine tmux 3.3 and 3.3a, a borrowed daemon can exit during control
+attachment and take its sessions with it. Check that the host's tmux build
+includes the [control cleanup fix](ownership.md#accounting-and-scope)
+before attaching to an existing server.
 
 <!-- example: examples/managed_control.exs -->
 

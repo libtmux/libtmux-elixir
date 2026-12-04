@@ -106,7 +106,7 @@ It needs:
 
 - Elixir 1.20.4 or later in the 1.20 line, compiled for OTP 29
 - OTP 29.1.2 or later in the 29 line
-- tmux 3.3 or newer
+- tmux 3.3 or newer for the core, with the control cleanup fix for a borrowed daemon
 - Linux and a C compiler, which builds a small helper
 - no third-party runtime packages and no NIF
 
@@ -359,7 +359,9 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
   exported functions; the [changelog](CHANGELOG.md) marks each break. Pin an
   exact version to avoid one.
 - **Linux.** The helper that owns tmux processes needs Linux.
-- **tmux.** 3.3 or newer.
+- **tmux.** The core starts at 3.3. For managed control on a server you already
+  run, use tmux 3.7 or a build with the [control cleanup fix](docs/ownership.md#accounting-and-scope).
+  An unpatched 3.3 or 3.3a daemon can lose its sessions during attachment.
 
 ## What it leaves out
 

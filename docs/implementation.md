@@ -22,6 +22,11 @@ The development selectors remain `elixir 1.20` and `erlang 29`. Resolve the
 selected Elixir build for OTP 29 and record its compiled/runtime identity.
 The selectors do not expand the tested support range to OTP 29.0.
 
+Borrowed managed control requires a build with the control cleanup fix,
+first included in tmux 3.7. On pristine 3.3 and 3.3a, a disconnect during
+attachment can stop the daemon and its sessions. The native suite has
+observed this on both releases. See [ownership](ownership.md#accounting-and-scope).
+
 On unpatched tmux builds before 3.6 linked with `libutempter`, a retained
 pane's `exit_status` can stay unset and `pane-died` can be delayed until
 another child exits. For timely native exit reporting, use tmux 3.6 or later
@@ -59,7 +64,7 @@ qualification. Neither call inspects or repairs those prerequisites. See
 
 | Surface | Contract and critical proof |
 | --- | --- |
-| `Server` | Explicit executable and environment, a socket by path, by name or left to tmux, and transport. Connect does not create a server; `start/1` and `with_owned/2` start a private one and `stop/2` retires it. Close releases owned clients without killing borrowed sessions. |
+| `Server` | Explicit executable and environment, a socket by path, by name or left to tmux, and transport. Connect does not create a server; `start/1` and `with_owned/2` start a private one and `stop/2` retires it. Client retirement leaves borrowed sessions running on builds with the control cleanup fix. |
 | `Capabilities` | Named native tmux prerequisites from the observed daemon. Server discovery is a bounded one-shot observation; Control discovery preserves its established epoch. Reports are data, not implemented Program APIs or mutation authority. Unknown feature IDs and release profiles refuse. |
 | `Session`, `Window`, `WindowLink`, `Pane`, `Client` | Typed immutable observations with exact IDs. Link context belongs to WindowLink. Preserve counts and reject conflicting repeated physical rows. |
 | `Snapshot` | Indexed graph, incarnation, capture interval and scoped coverage. Differentiate unloaded, unavailable, known nil, empty and invalid data. Capture validates references with bounded retry. |
