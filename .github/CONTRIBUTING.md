@@ -45,6 +45,8 @@ The native Linux matrix reads the tmux releases and the reference
 Elixir/OTP pair from `priv/tmux/support.json`. It also tests the resolved
 `.tool-versions` pair with the newest listed tmux release. Every cell checks
 the actual OTP patch, Elixir version and compiled OTP major before testing.
+It runs the core, Workspace and MCP suites against the selected tmux binary.
+The optional packages use the core and Workspace source from the checkout.
 Missing prerequisites fail the cell. `Required Linux checks` succeeds only
 when the plan, the core checks and every native cell succeed; no macOS job is
 required.

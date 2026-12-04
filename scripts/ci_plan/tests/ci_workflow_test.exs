@@ -349,6 +349,18 @@ defmodule CiWorkflowTest do
     assert problems(@scaffold, @release) == []
   end
 
+  test "native cells run both optional package suites" do
+    native_steps = @scaffold |> jobs() |> Map.fetch!("native") |> steps()
+
+    for package <- ~w(workspace mcp) do
+      assert Enum.any?(native_steps, fn step ->
+               step =~ "working-directory: packages/#{package}\n" and
+                 step =~ ~r/^\s*run: (?:time )?mix test\b/m
+             end),
+             "missing native test step for packages/#{package}"
+    end
+  end
+
   test "the release job finishes after submitting to Hex" do
     publish = jobs(@release)["publish"]
 
