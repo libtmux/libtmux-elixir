@@ -3,6 +3,7 @@
 The core provides domain actions and managed execution.
 Pure tests, packed public examples and owned real-tmux checks qualify
 implemented behavior.
+[REVIEW.md](../REVIEW.md) governs architecture and review rules;
 [WRITING.md](WRITING.md) governs prose, comments, and commits.
 
 ## Setup
@@ -256,6 +257,27 @@ Run critical pure tests in the inner loop, or all unit tests in the mid loop:
 
 ```console
 $ time mix test
+```
+
+For bug fixes and behavioral changes, confirm test bite after the fix passes by
+temporarily reverting production sources to `origin/main` (or `<pre_fix_head>`
+when fixing a defect introduced earlier in the same pull request) while keeping
+`test/` and `packages/*/test/` at `HEAD`, verifying the regression suite fails
+(append `--include integration` with `LIBTMUX_TEST_TMUX` when the regression
+requires a live daemon), and restoring `HEAD`:
+
+```console
+$ git diff --name-only --diff-filter=A origin/main..HEAD \
+    -- lib c_src mix_tasks packages/workspace/lib \
+    packages/mcp/lib packages/mcp/c_src | \
+    while IFS= read -r path; do rm -f -- "$path"; done && \
+  git restore --source=origin/main --worktree \
+    -- lib c_src mix_tasks packages/workspace/lib \
+    packages/mcp/lib packages/mcp/c_src && \
+  ! mix test && \
+  git restore --source=HEAD --worktree \
+    -- lib c_src mix_tasks packages/workspace/lib \
+    packages/mcp/lib packages/mcp/c_src
 ```
 
 Check generated field, operator and relation documentation after schema changes:

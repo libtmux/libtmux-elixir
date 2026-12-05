@@ -69,6 +69,7 @@ defmodule LibTmux.MixProject do
          blob <> "scripts/generate_release_map/README.md"},
         {"../.tool-versions", blob <> ".tool-versions"},
         {"../mix.exs", blob <> "mix.exs"},
+        {"../REVIEW.md", blob <> "REVIEW.md"},
         {"../test/test_helper.exs", blob <> "test/test_helper.exs"}
       ],
       "AGENTS.md" => [
