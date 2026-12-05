@@ -1,7 +1,7 @@
 defmodule LibTmux.PaneTextWaitIntegrationTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Command, Error, Pane, Ref, Server, Snapshot}
+  alias LibTmux.{Command, Error, Hook, Pane, Ref, Server, Snapshot}
   alias LibTmux.Action.CompletionError
   alias LibTmux.Test.{OwnedTmux, TmuxPath}
 
@@ -91,21 +91,80 @@ defmodule LibTmux.PaneTextWaitIntegrationTest do
     end)
   end
 
+  for scope <- [:global_session, :session] do
+    @scope scope
+
+    test "refuses #{@scope} hooks that can print into captures and waits" do
+      with_note_pane(fn server, ref ->
+        baseline = Pane.wait_for_text!(server, ref, "READY", match: :line)
+
+        command = Command.new("capture-pane", ["-p", "-t", ref.id, "-S", "0", "-E", "-"])
+        assert {:ok, %{stdout: ^baseline}} = Server.run(server, command)
+
+        for verification <- [:preflight, :same_client] do
+          assert {:ok, %{value: ^baseline, details: %{stdout: ^baseline}}} =
+                   Pane.capture(server, ref, verify: verification, max_bytes: byte_size(baseline))
+        end
+
+        target =
+          if @scope == :session do
+            session =
+              server
+              |> Server.snapshot!()
+              |> Snapshot.sessions()
+              |> Enum.find(&(&1.name == "notes"))
+
+            {:ok, session} = Ref.from_observation(session)
+            session
+          else
+            :global_session
+          end
+
+        receipt = "hook audit"
+        diagnostic = Command.new("display-message", ["-p", receipt])
+
+        if @scope == :global_session do
+          assert {:ok, _} = Hook.set(server, target, "after-capture-pane", diagnostic)
+        else
+          commands = "wait-for -S capture-audit ; " <> Command.render(diagnostic)
+          hook = Command.new("set-hook", ["-t", target.id, "after-capture-pane", commands])
+          assert {:ok, _} = Server.run(server, hook)
+        end
+
+        for verification <- [:preflight, :same_client] do
+          assert {:error, %Error{kind: :unqualified_hook, certainty: :observed}} =
+                   Pane.capture(server, ref, verify: verification)
+
+          assert {:error, %Error{kind: :unqualified_hook, certainty: :observed}} =
+                   Pane.wait_for_text(server, ref, receipt,
+                     match: :line,
+                     verify: verification
+                   )
+        end
+      end)
+    end
+  end
+
   test "an in-flight capture timeout keeps its evidence and the prior screen" do
     with_note_pane(fn server, ref ->
       assert Pane.wait_for_text!(server, ref, "READY") =~ "READY"
 
-      hook = "set-hook -g after-capture-pane 'wait-for never-signalled'"
+      channel = "capture-lock"
+      hook = "wait-for -L " <> channel
 
       assert {:ok, _} =
                Server.run(server, Command.new("set-hook", ["-g", "after-capture-pane", hook]))
 
-      assert {:error, %Error{kind: :timeout, phase: :capture, details: details}} =
-               Pane.wait_for_text(server, ref, "SAVED 1", timeout: 650, interval: 10)
+      try do
+        assert {:error, %Error{kind: :timeout, phase: :capture, details: details}} =
+                 Pane.wait_for_text(server, ref, "SAVED 1", timeout: 650, interval: 10)
 
-      assert %{cleanup: :retired, text_wait: %{attempts: 2, last_screen: screen}} = details
-      assert screen =~ "READY"
-      refute screen =~ "SAVED 1"
+        assert %{cleanup: :retired, text_wait: %{attempts: 2, last_screen: screen}} = details
+        assert screen =~ "READY"
+        refute screen =~ "SAVED 1"
+      after
+        assert {:ok, _} = Server.run(server, Command.new("wait-for", ["-U", channel]))
+      end
     end)
   end
 
