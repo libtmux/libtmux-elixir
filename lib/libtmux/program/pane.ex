@@ -6,6 +6,7 @@ defmodule LibTmux.Program.Pane do
   @generation_option "@libtmux_program_generation"
   @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead}:#{@libtmux_program_generation})
   @accepted "libtmux-program "
+  @absent "libtmux-program pane absent"
   @screen_limit 65_536
   @poll_ms 10
 
@@ -84,7 +85,27 @@ defmodule LibTmux.Program.Pane do
 
   defp remove(program, condition, deadline) do
     command = Command.new("kill-pane", ["-t", program.pane.id])
-    guard(program, condition, [command], "", deadline, :pane_cleanup)
+
+    case guard(program, condition, [command], "", deadline, :pane_cleanup) do
+      {:error, _} = error -> confirm_absence(program, deadline, error)
+      removed -> removed
+    end
+  end
+
+  defp confirm_absence(%{pane: pane, daemon_witness: witness} = program, deadline, error) do
+    # tmux 3.8 lets if-shell test a missing exact target. A replacement still
+    # has the same pane ID. Neither command in this probe runs an after hook.
+    pane_matches = ~S(#{==:#{pane_id},) <> pane.id <> "}"
+    condition = matches(witness, pane_matches, "0")
+    receipt = Server.probe_command({:literal, @absent})
+    command = Command.new("if-shell", ["-F", "-t", pane.id, condition, Command.render(receipt)])
+
+    with {:ok, %{stdout: @absent <> "\n", stderr: ""}} <- native(program, command, deadline),
+         true <- Capabilities.same_daemon?(witness) do
+      {:ok, ""}
+    else
+      _ -> error
+    end
   end
 
   def input(program, kind, value, deadline) do

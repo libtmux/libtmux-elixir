@@ -145,6 +145,18 @@ defmodule LibTmux.Server do
   - Build an identity probe or literal reply: `probe_command/1`
   - Run: `run/3`
 
+  ## One-shot read hooks
+
+  `LibTmux.Option.get/4` and `LibTmux.Pane.capture/3` read command output
+  on an ordinary tmux client. A read hook can print to that same client.
+  These calls check the applicable session hook before using the output.
+
+  A hook may contain native `wait-for` commands with no flag or one of
+  `-L`, `-S` and `-U`. Channel names may use ASCII letters, digits,
+  `_`, `.`, `:`, `@` and `-`, with a leading character other than `-`.
+  Other configured hooks yield `:unqualified_hook` after a successful
+  native read. tmux still runs the configured hook.
+
   ## Examples
 
   Start a private server for the length of a function. This creates a
@@ -215,9 +227,9 @@ defmodule LibTmux.Server do
   @typedoc """
   A local server descriptor; constructing it neither connects nor reserves server identity.
 
-  At most one of `:socket` and `:socket_name` is set. Both are `nil` when tmux
-  chooses its default socket. `daemon` names the process that owns a server
-  created by `start/1`, and is `nil` for every other Server.
+  At most one of `:socket` and `:socket_name` is set. When both are `nil`,
+  tmux chooses the socket from its environment. `daemon` names the process
+  that owns a server created by `start/1` and is `nil` for every other Server.
   """
   @type t :: %__MODULE__{
           executable: String.t(),
@@ -252,10 +264,10 @@ defmodule LibTmux.Server do
   @doc """
   Constructs a descriptor for an existing server without connecting or creating it.
 
-  `:socket` selects the socket by path and `:socket_name` by name; pass at most
-  one. With neither, the descriptor reads `LIBTMUX_SOCKET_PATH`, then
-  `LIBTMUX_SOCKET`, from `:env`, and selects no socket when neither is set, so
-  tmux uses its default. See "Choosing the server" in the module
+  Pass a socket path in `:socket` or a name in `:socket_name`. With neither
+  option, the descriptor reads `LIBTMUX_SOCKET_PATH`, then `LIBTMUX_SOCKET`,
+  from `:env`. If both are unset, tmux follows `TMUX` in that environment
+  or uses its default socket. See "Choosing the server" in the module
   documentation. Raises `ArgumentError` for conflicting or invalid input,
   naming a variable but never its value.
 

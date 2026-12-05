@@ -24,49 +24,68 @@ defmodule LibTmuxMcp.Tools do
     }
 
     [
-      tool("list_servers", "List host-approved server IDs and their permissions.", %{}, true),
-      tool("list_sessions", "Observe sessions and exact references for a server.", server),
+      tool(
+        "list_servers",
+        "Return approved server IDs, workspaces, and apply and stream permissions.",
+        %{},
+        true
+      ),
+      tool(
+        "list_sessions",
+        "Return session items with name and exact ref. Use next_page with next_cursor.",
+        server
+      ),
       tool(
         "list_panes",
-        "Observe panes for a returned session reference.",
+        "Return pane items with window_id, title and exact ref for a session. " <>
+          "Use next_page with next_cursor. omitted_fields names omitted display fields.",
         Map.put(server, :session_ref, reference)
       ),
       tool(
         "capture_pane",
-        "Read up to 8192 bytes of a pane's current screen.",
+        "Return up to 8192 bytes of the current screen with its utf8 or base64 encoding.",
         Map.put(server, :pane_ref, reference)
       ),
       tool(
         "next_page",
-        "Read the next page of an existing observation.",
+        "Pass the returned next_cursor as cursor with the same server_id. " <>
+          "A null next_cursor marks the end.",
         Map.put(server, :cursor, id),
         true
       ),
       tool(
         "pane_stream_open",
-        "Sample the current screen and open a 60-second stream for a returned pane reference.",
+        "Open a 60-second stream for a returned pane reference. " <>
+          "Returns stream_id, sequence and the first screen sample.",
         Map.put(server, :pane_ref, reference)
       ),
       tool(
         "pane_stream_read",
-        "Sample the current screen after a stream sequence. Changes between reads can be missed.",
+        "Pass the last consumed sequence as after_sequence. A null sample means unchanged. " <>
+          "A gap covers skipped observed sequences. Changes between reads can be missed.",
         Map.put(stream, :after_sequence, %{type: "integer", minimum: 0})
       ),
-      tool("pane_stream_close", "Discard a retained pane stream.", stream),
+      tool(
+        "pane_stream_close",
+        "Discard a retained pane stream. read_in_flight reports an already admitted read.",
+        stream
+      ),
       tool(
         "workspace_plan",
-        "Plan a host-approved workspace on its assigned server.",
+        "Return plan_id and proposed actions for a host-approved workspace on its server.",
         Map.put(server, :workspace_id, id)
       ),
       tool(
         "workspace_apply",
-        "Admit one application of the returned plan. Inspect its operation.",
+        "Admit one application of a returned plan_id. Pass operation_id to operation_result.",
         Map.put(server, :plan_id, id),
         false
       ),
       tool(
         "operation_result",
-        "Inspect an admitted workspace application.",
+        "Read the admitted operation's state, which is running, completed or failed. " <>
+          "A failed operation includes certainty. " <>
+          "A journal_error accompanies the outcome when the journal exceeds a limit.",
         Map.put(server, :operation_id, id),
         true
       )
@@ -301,20 +320,24 @@ defmodule LibTmuxMcp.Tools do
   end
 
   defp session(value) do
-    %{name: display(value.name), ref: reference(value)}
+    display(%{ref: reference(value)}, :name, value.name)
   end
 
   defp pane(value) do
-    %{window_id: value.window_id, title: display(value.title), ref: reference(value)}
+    display(%{window_id: value.window_id, ref: reference(value)}, :title, value.title)
   end
 
   defp reference(value), do: %{id: value.id, server_instance: value.server_instance}
 
-  defp display(value) when is_binary(value) and byte_size(value) <= 1024 do
-    if String.valid?(value), do: value
+  defp display(row, field, value) when is_binary(value) do
+    if byte_size(value) <= 1024 and String.valid?(value) do
+      Map.put(row, field, value)
+    else
+      Map.merge(row, %{field => nil, omitted_fields: [field]})
+    end
   end
 
-  defp display(_), do: nil
+  defp display(row, field, _value), do: Map.put(row, field, nil)
 
   defp public_error(%Error{} = error) do
     %{error: error.kind, phase: error.phase, certainty: error.certainty}

@@ -14,13 +14,17 @@ The root project owns the `libtmux` Hex package and `LibTmux` namespace.
 Installed checks must use packed artifacts outside this repository. Core has
 no third-party runtime dependencies.
 
-The implementation targets Elixir 1.20.4 or newer patches in the 1.20 line,
-OTP releases at or above 29.1.2 and below 30, and tmux 3.3 or newer. These are
-version requirements. The required cells below qualify implemented cases;
-they do not establish support for every later tmux release or planned feature.
+The core targets Elixir 1.20.x (minimum 1.20.4), Erlang/OTP 29.x
+(minimum 29.1.2) and tmux 3.3 or newer. The required Linux jobs below test
+implemented operations on specific tmux releases.
 The development selectors remain `elixir 1.20` and `erlang 29`. Resolve the
 selected Elixir build for OTP 29 and record its compiled/runtime identity.
 The selectors do not expand the tested support range to OTP 29.0.
+
+Borrowed managed control requires a build with the control cleanup fix,
+first included in tmux 3.7. On pristine 3.3 and 3.3a, a disconnect during
+attachment can stop the daemon and its sessions. The native suite has
+observed this on both releases. See [ownership](ownership.md#accounting-and-scope).
 
 On unpatched tmux builds before 3.6 linked with `libutempter`, a retained
 pane's `exit_status` can stay unset and `pane-died` can be delayed until
@@ -60,7 +64,7 @@ qualification. Neither call inspects or repairs those prerequisites. See
 
 | Surface | Contract and critical proof |
 | --- | --- |
-| `Server` | Explicit executable and environment, a socket by path, by name or left to tmux, and transport. Connect does not create a server; `start/1` and `with_owned/2` start a private one and `stop/2` retires it. Close releases owned clients without killing borrowed sessions. |
+| `Server` | Explicit executable and environment, a socket by path, by name or left to tmux, and transport. Connect does not create a server; `start/1` and `with_owned/2` start a private one and `stop/2` retires it. Client retirement leaves borrowed sessions running on builds with the control cleanup fix. |
 | `Capabilities` | Named native tmux prerequisites from the observed daemon. Server discovery is a bounded one-shot observation; Control discovery preserves its established epoch. Reports are data, not implemented Program APIs or mutation authority. Unknown feature IDs and release profiles refuse. |
 | `Session`, `Window`, `WindowLink`, `Pane`, `Client` | Typed immutable observations with exact IDs. Link context belongs to WindowLink. Preserve counts and reject conflicting repeated physical rows. |
 | `Snapshot` | Indexed graph, incarnation, capture interval and scoped coverage. Differentiate unloaded, unavailable, known nil, empty and invalid data. Capture validates references with bounded retry. |

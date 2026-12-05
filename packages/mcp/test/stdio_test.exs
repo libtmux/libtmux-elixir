@@ -20,6 +20,22 @@ defmodule LibTmuxMcp.StdioTest do
 
       assert length(tools) == 11
 
+      descriptions = Map.new(tools, fn tool -> {tool["name"], tool["description"]} end)
+
+      for {name, fields} <- [
+            {"list_sessions", ["ref", "next_cursor"]},
+            {"list_panes", ["ref", "next_cursor", "omitted_fields"]},
+            {"next_page", ["next_cursor", "null"]},
+            {"capture_pane", ["screen", "encoding"]},
+            {"pane_stream_open", ["stream_id", "sequence"]},
+            {"pane_stream_read", ["after_sequence", "sample", "gap"]},
+            {"workspace_apply", ["operation_id", "operation_result"]},
+            {"operation_result", ["state", "certainty", "journal_error"]}
+          ],
+          field <- fields do
+        assert descriptions[name] =~ field, "#{name} discovery does not explain #{field}"
+      end
+
       assert %{"error" => %{"code" => -32602}} =
                request(client, "tools/list", %{"cursor" => "unissued"})
 
@@ -104,6 +120,54 @@ defmodule LibTmuxMcp.StdioTest do
     end)
   end
 
+  test "an oversized journal leaves a readable outcome on every poll", %{tmp_dir: tmp} do
+    service(tmp, fn server, client, path, config ->
+      sessions =
+        for {indices, group} <- 1..347 |> Enum.chunk_every(32) |> Enum.with_index(1) do
+          windows =
+            for index <- indices do
+              name = String.pad_trailing("window-#{index}", 64, "w")
+              %{name: name, argv: ["/bin/cat"], cwd: "/"}
+            end
+
+          %{name: String.pad_trailing("group-#{group}", 64, "s"), windows: windows}
+        end
+
+      [first | _] = sessions
+      Server.new_session!(server, first.name, command: {:argv, ["/bin/cat"]})
+      manifest = config["workspaces"]["review"]["manifest"]
+      File.write!(manifest, JSON.encode!(%{version: 1, sessions: sessions}))
+      publish_config(path, put_in(config, ["servers", "sample", "allow_workspace_apply"], true))
+
+      plan_args = %{"server_id" => "sample", "workspace_id" => "review"}
+
+      assert %{"plan_id" => plan, "actions" => [%{"action" => "conflict"} | _]} =
+               tool(client, "workspace_plan", plan_args)
+
+      assert %{"operation_id" => ^plan, "state" => "admitted"} =
+               tool(client, "workspace_apply", %{"server_id" => "sample", "plan_id" => plan})
+
+      args = %{"server_id" => "sample", "operation_id" => plan}
+      settled = wait_result(client, args, System.monotonic_time(:millisecond) + 5000)
+      assert settled["state"] == "failed"
+
+      expected = %{
+        "operation_id" => plan,
+        "state" => "failed",
+        "error" => "workspace_changed",
+        "phase" => "validation",
+        "certainty" => "no_write",
+        "journal_error" => "result_limit"
+      }
+
+      # A valid ID can take six JSON bytes per decoded byte.
+      request_id = :binary.copy(<<0>>, 128)
+      send_call(client, request_id, "operation_result", args)
+      assert read_tool(client, request_id) == expected
+      assert settled == expected
+    end)
+  end
+
   test "bounded observation pages are bound to one authorized server", %{tmp_dir: tmp} do
     service(tmp, fn server, client, path, config ->
       publish_config(path, put_in(config, ["servers", "sample", "allow_pane_streams"], true))
@@ -139,6 +203,61 @@ defmodule LibTmuxMcp.StdioTest do
 
       assert %{"stream_id" => another} = tool(client, "pane_stream_open", open)
       refute another == stream
+    end)
+  end
+
+  test "pane pages fit the response limit and preserve ordered rows", %{tmp_dir: tmp} do
+    service(tmp, fn server, client, path, config ->
+      assert %{"items" => [%{"ref" => session}]} = sessions(client)
+      args = %{"server_id" => "sample", "session_ref" => session}
+      assert %{"items" => [%{"ref" => %{"id" => original}}]} = tool(client, "list_panes", args)
+
+      title = String.duplicate(~s("), 1024)
+      oversized_title = String.duplicate("x", 1025)
+      target = session["id"] <> ":"
+
+      created =
+        for index <- 1..32 do
+          window =
+            Command.new("new-window", ["-d", "-P", "-F", ~S"#{pane_id}", "-t", target, "/bin/cat"])
+
+          assert {:ok, %{stdout: output}} = Server.run(server, window)
+          pane = String.trim_trailing(output, "\n")
+
+          if index >= 16 do
+            text = if index == 32, do: oversized_title, else: title
+
+            assert {:ok, _} =
+                     Server.run(server, Command.new("select-pane", ["-t", pane, "-T", text]))
+          end
+
+          pane
+        end
+
+      assert %{"items" => first, "next_cursor" => cursor} = tool(client, "list_panes", args)
+      assert length(first) == 16
+      assert is_binary(cursor)
+
+      publish_config(path, put_in(config, ["servers", "alias"], config["servers"]["sample"]))
+
+      assert %{"error" => "cursor_unavailable"} =
+               tool(client, "next_page", %{"server_id" => "alias", "cursor" => cursor})
+
+      continuation = %{"server_id" => "sample", "cursor" => cursor}
+      request_id = :binary.copy(<<0>>, 128)
+      send_call(client, request_id, "next_page", continuation)
+      assert %{"items" => middle, "next_cursor" => next} = read_tool(client, request_id)
+      assert length(middle) in 1..15
+      assert is_binary(next)
+      assert %{"error" => "cursor_unavailable"} = tool(client, "next_page", continuation)
+
+      last_args = %{continuation | "cursor" => next}
+      assert %{"items" => last, "next_cursor" => nil} = tool(client, "next_page", last_args)
+      assert %{"error" => "cursor_unavailable"} = tool(client, "next_page", last_args)
+
+      assert Enum.map(first ++ middle ++ last, & &1["ref"]["id"]) == [original | created]
+      assert Enum.map(Enum.take(middle ++ last, 16), & &1["title"]) == List.duplicate(title, 16)
+      assert %{"title" => nil, "omitted_fields" => ["title"]} = List.last(last)
     end)
   end
 

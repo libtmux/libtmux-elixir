@@ -7,9 +7,9 @@ implemented behavior.
 
 ## Setup
 
-Use mise with the ranges in [`.tool-versions`](../.tool-versions): Erlang/OTP
-`29.x` and Elixir `1.20.x`. Use OTP `29.1.2` or later in the 29 line and
-Elixir `1.20.4` or later in the 1.20 line.
+Use mise to install Elixir `1.20.x` (minimum `1.20.4`) and Erlang/OTP
+`29.x` (minimum `29.1.2`) with the selectors in [`.tool-versions`](../.tool-versions).
+
 Linux builds also require a C11 compiler and Linux headers for the owned
 I/O helper. No NIF or third-party runtime package is required. `CC` may name
 one compiler executable. Install prerequisites before timing checks:
@@ -44,6 +44,8 @@ The native Linux matrix reads the tmux releases and the reference
 Elixir/OTP pair from `priv/tmux/support.json`. It also tests the resolved
 `.tool-versions` pair with the newest listed tmux release. Every cell checks
 the actual OTP patch, Elixir version and compiled OTP major before testing.
+It runs the core, Workspace and MCP suites against the selected tmux binary.
+The optional packages use the core and Workspace source from the checkout.
 Missing prerequisites fail the cell. `Required Linux checks` succeeds only
 when the plan, the core checks and every native cell succeed; no macOS job is
 required.

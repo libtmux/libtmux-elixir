@@ -14,14 +14,21 @@ Notable changes to `libtmux`.
   release with `LibTmux.ReleaseMap`. (#148)
 - Run literal argv to exit with `Program.run/4` on a private Linux tmux
   3.8 daemon. Use an owned handle to send input, read the bounded pane
-  screen, cancel the application and retire its pane.
-  See [owned applications](docs/owned-program-concept.md). (#139)
+  screen, wait for the native exit notification, cancel the application
+  and retire its pane. A retry of
+  `Program.close/2` releases the handle when the same daemon confirms
+  the pane is gone. See [owned applications](docs/owned-program-concept.md). (#139)
 - Plan, apply and retire owned session layouts from versioned JSON on
-  an explicit socket with the separate `libtmux_workspace` package. (#156)
+  an explicit socket with the separate `libtmux_workspace` package.
+  Window commands inherit the daemon environment and apply any per-window
+  overrides. (#156)
 - Sample a pane at stream open and on admitted reads. Stream responses
   report gaps when earlier samples have been overwritten. (#162)
 - Inspect permitted tmux servers and apply authorized workspace plans over
-  STDIO with the separate `libtmux_mcp` package. (#162)
+  STDIO with the separate `libtmux_mcp` package. Observation pages fit the
+  encoded response limit. An oversized operation journal still returns its
+  outcome. The package includes a Go SDK client that follows cursors and
+  reads an exact pane. (#162)
 - Look up an exact action reference in a captured snapshot with
   `LibTmux.Snapshot.fetch_ref/3`. (#143)
 - Share a physical window at an exact session index with
@@ -30,7 +37,9 @@ Notable changes to `libtmux`.
 - Look up source-pinned option and hook names, scopes and value types
   by daemon release through `LibTmux.Settings`. (#160)
 - Read and write named tmux options and hooks through `LibTmux.Option`
-  and `LibTmux.Hook`, with exact target and scope validation. (#160)
+  and `LibTmux.Hook`, with exact target and scope validation.
+  `Option.get/4` reports `:unqualified_hook` when a configured read hook
+  could contribute bytes to the value. (#160)
 - Ship a Linux escript with an embedded helper for a scoped private
   server or a sidecar for longer-lived commands. See
   [building and distribution](docs/ownership.md#building-and-distribution).
@@ -41,7 +50,8 @@ Notable changes to `libtmux`.
   in a capture, including failed attempts and bounded fallback reads. (#138)
 - Wait for literal bytes or a complete line on a pane's bounded screen
   with `LibTmux.Pane.wait_for_text/4`. An expired wait returns its last
-  completed screen. (#144)
+  completed screen. Pane reads report `:unqualified_hook` when the capture
+  hook's output cannot be distinguished from the screen. (#144)
 - Request absolute cell dimensions with `LibTmux.Pane.resize/3` and
   `LibTmux.Window.resize/3` on a Server or qualified Control connection. (#145)
 
@@ -78,12 +88,17 @@ Notable changes to `libtmux`.
 ### Documentation
 
 - Test an interactive program from the README by submitting a note and
-  checking its receipt. Omit Enter to see the screen on timeout. (#133)
+  checking its receipt with `Pane.wait_for_text/4`. Omit Enter to see the
+  screen on timeout. (#133)
 - Show how to [compare two snapshots](docs/observations.md#compare-two-snapshots)
   to identify a removed window link and verify its window and panes remain.
   (#136)
+- Explain how `Server.new/1` follows an inherited `TMUX` socket. For
+  managed control on borrowed daemons, document the cleanup fix first
+  included in tmux 3.7. See [ownership](docs/ownership.md#accounting-and-scope).
 - List the supported Elixir and OTP patch floors and install Hex before
-  compiling a development checkout. (#154)
+  compiling a development checkout. The installation guide includes a
+  sibling path dependency for examples that use unreleased APIs. (#154)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
   tmux 3.4 package with `libutempter`. (#152)
 - Show how to build and relocate a Mix release for a [pane CLI](docs/ship-a-cli.md).
@@ -106,8 +121,8 @@ Notable changes to `libtmux`.
 - Exercise socket selection and one-shot output limits with a native test
   child. A separate case measures a cold BEAM launch. (#151)
 - Install source-built tmux in the native CI matrix with `libtmux/setup-tmux`.
-  The contributor guide pins `mise-tmux` for the same releases locally.
-  (#141)
+  Each native cell also runs the Workspace and MCP suites. The contributor
+  guide pins `mise-tmux` for the same releases locally. (#141)
 - Document the borrowed-daemon failure seen in the tmux 3.3 and 3.3a
   control tests and the build details needed to compare results. (#167)
 - Record when the Guardian sends and the test receives the suspended-router
@@ -118,8 +133,9 @@ Notable changes to `libtmux`.
   tests. Report server and pane exits independently. (#164)
 - Reuse one operation slot for exact-target reads in the control tests.
   Release retained publisher handles after wire retirement. (#166)
-- Trace the cold-start supervisor from its first spawn so the test can
-  observe its exit reason after the process has stopped. (#168)
+- Trace the cold-start supervisor from its first spawn and compare its
+  exit time with the caller's return. The test can verify that order when
+  the trace arrives late. (#168)
 - Select the test and packed-example tmux executable through
   `LIBTMUX_TEST_TMUX` before falling back to `LIBTMUX_TMUX` and `PATH`,
   treating blank values as unset, and clear `LIBTMUX_SOCKET` and

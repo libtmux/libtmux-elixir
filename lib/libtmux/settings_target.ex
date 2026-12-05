@@ -30,10 +30,10 @@ defmodule LibTmux.SettingsTarget do
     if scope in scopes, do: :ok, else: error(:invalid_scope, [:target])
   end
 
-  def inherited(%{target: %Ref{entity: :session}}), do: {:ok, ["-g"]}
-  def inherited(%{target: %Ref{entity: :window}}), do: {:ok, ["-g", "-w"]}
+  def inherited(%{target: %Ref{entity: :session}}), do: {:ok, ["-g"], nil}
+  def inherited(%{target: %Ref{entity: :window}}), do: {:ok, ["-g", "-w"], nil}
 
-  def inherited(%{target: %Ref{entity: :pane, id: id}}), do: {:ok, ["-w", "-t", id]}
+  def inherited(%{target: %Ref{entity: :pane, id: id}}), do: {:ok, ["-w", "-t", id], id}
 
   def inherited(_state), do: :unset
 
@@ -43,13 +43,17 @@ defmodule LibTmux.SettingsTarget do
 
   def verify_target(_global), do: :ok
 
-  def run(%{server: server, deadline: deadline}, command, arguments) do
-    case Deadline.remaining(deadline) do
-      0 -> {:error, %Error{kind: :timeout, phase: :command, certainty: :no_write}}
-      _remaining -> Server.run(server, Command.new(command, arguments), deadline: deadline)
-    end
+  def run(state, name, arguments) do
+    run(state, Command.new(name, arguments))
   rescue
     ArgumentError -> error(:invalid_argument, [:command])
+  end
+
+  def run(%{server: server, deadline: deadline}, %Command{} = command) do
+    case Deadline.remaining(deadline) do
+      0 -> {:error, %Error{kind: :timeout, phase: :command, certainty: :no_write}}
+      _remaining -> Server.run(server, command, deadline: deadline)
+    end
   end
 
   def error(kind, path), do: {:error, %Error{kind: kind, certainty: :no_write, path: path}}

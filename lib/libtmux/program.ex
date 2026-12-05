@@ -15,7 +15,6 @@ defmodule LibTmux.Program do
   alias LibTmux.Server.Daemon
 
   @open_ms 5_000
-  @poll_ms 10
   @cleanup_ms 2_000
   @start_defaults [timeout: @open_ms, axis: :vertical, size: nil, cwd: nil, env: %{}]
   @run_defaults [cleanup_timeout: @cleanup_ms] ++ @start_defaults
@@ -261,9 +260,10 @@ defmodule LibTmux.Program do
   @doc """
   Waits for application retirement and collects the final rendered screen.
 
-  A timed-out wait sends no cancellation. Repeated waits read the retained
-  exit evidence and reobserve the rendered screen. The screen is a separate
-  result because capture can fail after the application's exit is known.
+  Concurrent callers can wait on the same handle, each with its own timeout.
+  A timed-out wait sends no cancellation. Each caller reads the retained
+  exit evidence and observes the rendered screen within its remaining
+  budget. Capture can fail after the application's exit is known.
   """
   @spec await(t(), 1..600_000) :: {:ok, result()} | {:error, Error.t()}
   def await(%__MODULE__{} = program, timeout) when timeout in 1..600_000 do
@@ -310,7 +310,9 @@ defmodule LibTmux.Program do
     with {:ok, arguments} <- launch_arguments(argv, options[:cwd], options[:env]),
          true <- is_binary(server.socket),
          true <- is_pid(server.daemon),
-         path = Path.join(Path.dirname(server.socket), "p-" <> generation),
+         # Keep the listener within the owned server's validated socket path length.
+         name = String.slice("p-" <> generation, 0, byte_size(Path.basename(server.socket))),
+         path = Path.join(Path.dirname(server.socket), name),
          args = [Server.native_helper(server), "--program-pane", path | arguments],
          split_options = [command: {:argv, args}] ++ Keyword.take(options, [:axis, :size]),
          {:ok, command} <- Action.split_with_process(target, split_options) do
@@ -537,7 +539,7 @@ defmodule LibTmux.Program do
   end
 
   defp collect(program, deadline, phase) do
-    case owner_call(program, :result, deadline, phase) do
+    case join_result(program, deadline, phase) do
       {:ok, exit} ->
         {screen, history} =
           case Pane.capture(program, deadline) do
@@ -548,8 +550,7 @@ defmodule LibTmux.Program do
         {:ok, %{exit: exit, cleanup: :retired, screen: screen, history: history}}
 
       :running ->
-        Process.sleep(min(@poll_ms, Deadline.remaining(deadline)))
-        collect(program, deadline, phase)
+        error(:program_result_unproved, phase)
 
       {:error, %Error{} = error} ->
         {:error, error}
@@ -560,6 +561,19 @@ defmodule LibTmux.Program do
 
       {:error, reason} ->
         {:error, %Error{kind: :program_result_unproved, phase: phase, details: %{reason: reason}}}
+    end
+  end
+
+  defp join_result(program, deadline, phase) do
+    case owner_call(program, :join, deadline, phase) do
+      {:pending, completion} ->
+        case Owner.wait_for_completion(completion, deadline) do
+          :ok -> owner_call(program, :result, deadline, phase)
+          :timeout -> error(:program_timeout, phase)
+        end
+
+      result ->
+        result
     end
   end
 
