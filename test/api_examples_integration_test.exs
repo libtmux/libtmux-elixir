@@ -2,21 +2,14 @@ defmodule LibTmux.APIExamplesIntegrationTest do
   use ExUnit.Case, async: true
 
   alias LibTmux.{Control, Pane, Ref, Selection, Server, Session, Snapshot, Window}
-  alias LibTmux.Test.{OwnedTmux, TmuxPath}
+  alias LibTmux.Test.OwnedTmux
 
   @moduletag :integration
   @moduletag reason: "Executes the API reference snippets on an owned tmux server"
 
   test "server, action and control documentation runs without test-module aliases" do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-
-    server =
-      Server.new(
-        executable: TmuxPath.executable(),
-        socket: socket,
-        env: TmuxPath.clean_env()
-      )
+    %{socket: socket, server: server} = OwnedTmux.info(fixture)
 
     snapshot = Server.snapshot!(server)
     session = snapshot |> Snapshot.sessions() |> Selection.one!()

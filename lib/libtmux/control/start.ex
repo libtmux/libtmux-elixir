@@ -1,10 +1,10 @@
 defmodule LibTmux.Control.Start do
   @moduledoc false
   alias LibTmux.{Control, Deadline, Error, Server}
-  alias LibTmux.Control.{Bootstrap, ConnectionSupervisor, Lifetime}
+  alias LibTmux.Control.{Bootstrap, ConnectionSupervisor, Lifetime, Qualification}
   alias LibTmux.Transport.Native.Protocol
 
-  @enforce_keys [:options, :timeout]
+  @enforce_keys [:options, :timeout, :target]
   @derive {Inspect, only: []}
   defstruct @enforce_keys
 
@@ -60,7 +60,7 @@ defmodule LibTmux.Control.Start do
     timeout = options[:timeout]
     deadline(timeout, System.monotonic_time(:millisecond))
 
-    payload =
+    _validated =
       Protocol.process(server.executable, Bootstrap.arguments(server, session),
         cwd: server.cwd,
         env: server.env,
@@ -75,12 +75,25 @@ defmodule LibTmux.Control.Start do
         settings ++
           [
             deadline: %Deadline{expires_at: 0},
-            payload: payload,
+            payload: <<>>,
             native_helper: Server.native_helper(server)
           ]
       )
 
-    %__MODULE__{options: Keyword.delete(root_options, :deadline), timeout: timeout}
+    # Serialize once to detach sub-binaries from the caller. Explicit socket
+    # selectors discard ambient tmux context before the factory retains it.
+    env =
+      if Server.follows_tmux?(server),
+        do: server.env,
+        else: Map.drop(server.env, ["TMUX", "TMUX_PANE"])
+
+    target = :erlang.term_to_binary({%{server | env: env}, session})
+
+    %__MODULE__{
+      options: Keyword.delete(root_options, :deadline),
+      timeout: timeout,
+      target: target
+    }
   end
 
   defp open(prepared, entered_at) do
@@ -89,6 +102,55 @@ defmodule LibTmux.Control.Start do
     initial = Lifetime.status(lifetime)
     options = Keyword.put(prepared.options, :deadline, deadline)
 
+    with {:ok, options} <- qualify(prepared.target, initial, options, deadline) do
+      launch(options, initial, deadline)
+    end
+  end
+
+  # A restarted child spec returns the existing lifetime's inert handle.
+  # Reconnects in a live root reuse the already peer-bound native payload.
+  defp qualify(target, %{generation: 0, phase: :retired}, options, deadline) do
+    with {:ok, payload} <- payload({:target, target}, deadline) do
+      {:ok, Keyword.put(options, :payload, payload)}
+    end
+  end
+
+  defp qualify(target, _initial, options, _deadline),
+    do: {:ok, Keyword.put(options, :payload, {:target, target})}
+
+  # A replacement root resolves its saved target under the reconnect deadline.
+  def payload({:target, target}, deadline) do
+    {server, session} = :erlang.binary_to_term(target, [:safe])
+
+    with {:ok, socket, identity} <- Qualification.target(server, deadline),
+         :ok <- unexpired(deadline),
+         args = [
+           "--control-client",
+           Integer.to_string(identity.pid),
+           Integer.to_string(identity.start_ticks),
+           socket,
+           server.executable | Bootstrap.pinned_arguments(socket, session)
+         ],
+         {:ok, payload} <-
+           Protocol.prepare_process(Server.native_helper(server), args,
+             cwd: server.cwd,
+             env: server.env,
+             keep_tmux_context: Server.follows_tmux?(server)
+           ) do
+      {:ok, payload}
+    else
+      {:error, %Error{} = error} ->
+        {:error,
+         %{
+           error
+           | phase: :connect,
+             certainty: :no_write,
+             details: Map.put(error.details, :stage, :control_qualification)
+         }}
+    end
+  end
+
+  defp launch(options, initial, deadline) do
     case ConnectionSupervisor.start_link(options) do
       {:ok, root, descriptor} ->
         handoff(root, descriptor, initial, deadline)

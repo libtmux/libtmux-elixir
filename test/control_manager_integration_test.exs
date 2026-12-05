@@ -1,6 +1,6 @@
 defmodule LibTmux.ControlManagerIntegrationTest do
   use ExUnit.Case, async: true
-  alias LibTmux.{Control, Deadline, Error, Operation, Server}
+  alias LibTmux.{Control, Deadline, Error, Operation}
 
   alias LibTmux.Control.{
     Admission,
@@ -18,9 +18,7 @@ defmodule LibTmux.ControlManagerIntegrationTest do
 
   test "direct linked startup returns ready info and preserves a failed attachment reason" do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
     options = [server: server, session: {:existing, "$0"}, lane: :host_qualified, timeout: 800]
     assert {:ok, root, control} = Control.start_link(options)
     assert {:links, links} = Process.info(root, :links)
@@ -46,9 +44,7 @@ defmodule LibTmux.ControlManagerIntegrationTest do
 
   test "explicit reconnect waits for old actor/native retirement and preserves the server incarnation" do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
 
     parent =
       start_supervised!(%{
@@ -157,9 +153,7 @@ defmodule LibTmux.ControlManagerIntegrationTest do
 
   test "native wire retirements share one pending waiter wake" do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket, server_pid: server_pid} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server, server_pid: server_pid} = OwnedTmux.info(fixture)
 
     options = [
       server: server,

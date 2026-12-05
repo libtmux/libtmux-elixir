@@ -4,7 +4,11 @@ defmodule LibTmux.ProcessIdentity do
 
   # This names a Linux process, not the process behind an arbitrary IPC endpoint.
   # Persistent bootstrap binds it with a fresh same-connection challenge afterward.
-  def read(pid) when is_integer(pid) and pid in 1..2_147_483_647 do
+  def read(pid) do
+    with {:ok, %{instance: instance}} <- observe(pid), do: {:ok, instance}
+  end
+
+  def observe(pid) when is_integer(pid) and pid in 1..2_147_483_647 do
     with {:ok, stat} <- File.read("/proc/#{pid}/stat"),
          {:ok, boot} <- File.read("/proc/sys/kernel/random/boot_id"),
          true <- byte_size(stat) <= 8192 and byte_size(boot) <= 64,
@@ -16,7 +20,7 @@ defmodule LibTmux.ProcessIdentity do
          true <- ticks > 0,
          boot <- String.trim(boot),
          true <- Regex.match?(~r/\A[0-9a-f-]{36}\z/, boot) do
-      {:ok, "linux:#{boot}:#{pid}:#{ticks}"}
+      {:ok, %{instance: "linux:#{boot}:#{pid}:#{ticks}", start_ticks: ticks, pid: pid}}
     else
       _ -> {:error, %Error{kind: :identity_unavailable, phase: :connect, certainty: :no_write}}
     end

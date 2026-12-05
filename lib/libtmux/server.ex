@@ -201,7 +201,16 @@ defmodule LibTmux.Server do
 
   @enforce_keys [:executable, :cwd, :env]
   @derive {Inspect, only: []}
-  defstruct [:executable, :socket, :socket_name, :cwd, :env, :daemon, :native_helper]
+  defstruct [
+    :executable,
+    :socket,
+    :socket_name,
+    :cwd,
+    :env,
+    :daemon,
+    :native_helper,
+    :control_backport_sha256
+  ]
 
   @typedoc """
   A local server descriptor; constructing it neither connects nor reserves server identity.
@@ -217,7 +226,8 @@ defmodule LibTmux.Server do
           cwd: String.t(),
           env: %{optional(binary()) => binary()},
           daemon: pid() | nil,
-          native_helper: Path.t() | nil
+          native_helper: Path.t() | nil,
+          control_backport_sha256: String.t() | nil
         }
   @typedoc """
   Descriptor inputs.
@@ -226,9 +236,17 @@ defmodule LibTmux.Server do
   is a single file name without a slash or NUL that is not `.` or `..`.
   `:native_helper` is an absolute path to a trusted helper from the same
   libtmux build. Omit it for the installed application's helper.
+  For a verified control-cleanup backport, pass the lowercase SHA-256 of the
+  daemon executable from your qualified build as `:control_backport_sha256`.
+  The library checks the running daemon's executable when qualifying control.
   """
   @type option ::
-          {:executable | :socket | :socket_name | :cwd | :native_helper, String.t()}
+          {:executable
+           | :socket
+           | :socket_name
+           | :cwd
+           | :native_helper
+           | :control_backport_sha256, String.t()}
           | {:env, %{optional(binary()) => binary()}}
 
   @doc """
@@ -251,6 +269,7 @@ defmodule LibTmux.Server do
         :socket,
         :socket_name,
         :native_helper,
+        :control_backport_sha256,
         cwd: File.cwd!(),
         env: System.get_env()
       ])
@@ -262,6 +281,14 @@ defmodule LibTmux.Server do
 
     helper = options[:native_helper]
     if helper != nil, do: Native.executable(helper)
+
+    digest = options[:control_backport_sha256]
+
+    unless is_nil(digest) or
+             (is_binary(digest) and byte_size(digest) == 64 and
+                Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)),
+           do:
+             raise(ArgumentError, ":control_backport_sha256 requires a lowercase SHA-256 digest")
 
     {socket, socket_name} =
       case Keyword.take(options, [:socket, :socket_name]) do
@@ -277,7 +304,8 @@ defmodule LibTmux.Server do
       socket_name: socket_name,
       cwd: options[:cwd],
       env: options[:env],
-      native_helper: helper
+      native_helper: helper,
+      control_backport_sha256: digest
     }
   end
 
@@ -607,6 +635,8 @@ defmodule LibTmux.Server do
   The bounded report contains the daemon's version and observed OS instance,
   not the client executable's version. This descriptor remains unbound: a later
   call can reach a replacement daemon. Reports do not authorize later mutations.
+  The `:borrowed_control` field reports `:qualified` or `:unverified` with the
+  reason. Older daemon builds can qualify through `:control_backport_sha256`.
   Unknown release profiles and uncertain or changed evidence return an error.
   The native `list-commands` bootstrap must remain unaliased throughout the
   call, without concurrent administrative changes. Discovery does not inspect

@@ -3,7 +3,7 @@ defmodule LibTmux.ControlPartialWriteIntegrationTest do
     async: true,
     parameterize: [%{after_fragment: :continue}, %{after_fragment: :stop}]
 
-  alias LibTmux.{Control, Deadline, Operation, Server}
+  alias LibTmux.{Control, Deadline, Operation}
   alias LibTmux.Control.{Births, Request}
   alias LibTmux.Test.OwnedTmux
 
@@ -15,9 +15,7 @@ defmodule LibTmux.ControlPartialWriteIntegrationTest do
     after_fragment: action
   } do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
 
     parent =
       start_supervised!(%{

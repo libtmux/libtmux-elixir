@@ -3,7 +3,7 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
     async: false,
     parameterize: [%{publisher: :dies}, %{publisher: :resumes}]
 
-  alias LibTmux.{Control, Deadline, Operation, Server}
+  alias LibTmux.{Control, Deadline, Operation}
   alias LibTmux.Control.{Admission, Births, Request}
   alias LibTmux.Test.OwnedTmux
 
@@ -22,9 +22,7 @@ defmodule LibTmux.ControlPublisherIntegrationTest do
     publisher_module: module
   } do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
 
     parent =
       start_supervised!(%{

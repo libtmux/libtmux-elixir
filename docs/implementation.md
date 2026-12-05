@@ -43,11 +43,12 @@ evidence. macOS remains optional. Missing required prerequisites fail a
 required cell; they cannot become successful skips.
 
 Capability discovery qualifies matched tmux 3.3 and 3.8 client/daemon pairs.
-One-shot discovery also observes a 3.3 daemon through a 3.8 client. That mixed
-pair currently fails to establish the existing control connection before
-discovery can run; [control qualification](https://github.com/libtmux/libtmux-elixir/issues/5)
-retains that limitation. `Control.capabilities/2` reports only over an already
-established native epoch and does not repair or replace a connection.
+One-shot discovery also observes a 3.3 daemon through a 3.8 client.
+Borrowed control on an older
+daemon requires a verified cleanup backport. The pre-ready retirement suite
+runs on fixed releases and on backports identified by
+`LIBTMUX_TEST_CONTROL_BACKPORT_SHA256`. Pristine 3.3 exercises refusal,
+session survival and one-shot reads. See [borrowed servers](managed-control.md#borrowed-servers).
 
 Server discovery reserves the native, unaliased `list-commands` bootstrap for
 the whole call, excluding concurrent administrative configuration changes.

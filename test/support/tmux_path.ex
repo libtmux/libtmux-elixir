@@ -53,6 +53,8 @@ defmodule LibTmux.Test.TmuxPath do
     |> Map.put("TMPDIR", tmp_directory)
   end
 
+  def backport_sha256, do: System.get_env("LIBTMUX_TEST_CONTROL_BACKPORT_SHA256")
+
   defp non_blank(value) when is_binary(value) do
     if String.trim(value) == "", do: nil, else: value
   end
