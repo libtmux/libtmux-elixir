@@ -803,8 +803,12 @@ defmodule LibTmux.Action do
             command_result({:ok, %{output | stdout: screen}}, :capture)
           end
 
-        {:error, _} = error ->
-          command_result(error, :capture)
+        {:error, %Error{} = error} ->
+          # An unsuccessful reply has no verified daemon identity.
+          command_result(
+            {:error, %{error | details: Map.delete(error.details, :stdout)}},
+            :capture
+          )
       end
     else
       {:error, %Error{kind: :stale_target} = error} ->
@@ -821,7 +825,10 @@ defmodule LibTmux.Action do
 
     with {:ok, _payload} <- Server.prepare_command(server, command),
          :ok <- identify(server, target, deadline) do
-      command_result(read_capture(server, command, proof, deadline, limit), :capture)
+      server
+      |> read_capture(command, proof, deadline, limit)
+      |> preflight_evidence(proof, limit)
+      |> command_result(:capture)
     end
   end
 
@@ -845,12 +852,29 @@ defmodule LibTmux.Action do
          {:ok, screen} <- Probe.read_reply(output.stdout, proof),
          {:ok, screen} <- screen_size(screen, limit) do
       {:ok, %{output | stdout: screen}}
-    else
-      {:error, %Error{} = error} ->
-        # A partial or unqualified reply has no screen bytes to expose.
-        {:error, %{error | details: Map.delete(error.details, :stdout)}}
     end
   end
+
+  defp preflight_evidence(
+         {:error, %Error{details: %{stdout: stdout} = details} = error},
+         proof,
+         limit
+       )
+       when stdout != "" do
+    details =
+      case Probe.read_reply(stdout, proof) do
+        {:ok, screen} ->
+          bytes = :binary.copy(binary_part(screen, 0, min(byte_size(screen), limit)))
+          %{details | stdout: bytes}
+
+        {:error, _} ->
+          Map.delete(details, :stdout)
+      end
+
+    {:error, %{error | details: details}}
+  end
+
+  defp preflight_evidence(response, _proof, _limit), do: response
 
   defp verified_screen(bytes, target, expected, limit) do
     with [header, screen] when byte_size(header) < @header_bytes <- :binary.split(bytes, "\n"),

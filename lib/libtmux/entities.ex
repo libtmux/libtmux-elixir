@@ -742,7 +742,9 @@ defmodule LibTmux.Pane do
 
   Returns `{:ok, result}` with bytes as `value` after acknowledged completion
   and native retirement. Failed commands return
-  `{:error, %LibTmux.Action.CompletionError{}}` with their original evidence.
+  `{:error, %LibTmux.Action.CompletionError{}}` with native exit status,
+  stderr and retirement evidence. A failed preflight capture includes bounded
+  stdout if it is empty or the hook check qualifies it as screen bytes.
   Defaults: visible lines 0 through `:last`, no line joining, 65536 stdout
   bytes, 65536 stderr bytes and 5000ms. `:last` is accepted only for `end_line`.
   Negative line numbers include history;

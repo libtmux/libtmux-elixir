@@ -71,8 +71,58 @@ defmodule LibTmux.PaneTextWaitIntegrationTest do
 
       assert :ok = Pane.kill!(server, ref)
 
-      assert {:error, %CompletionError{result: %{outcome: :failed, details: %{code: :not_found}}}} =
-               Pane.wait_for_text(server, ref, "SAVED 1")
+      assert {:error,
+              %Error{kind: :command_error, details: %{code: :not_found, stdout: ""} = native}} =
+               Server.run(server, capture_command(ref))
+
+      for result <- [Pane.capture(server, ref), Pane.wait_for_text(server, ref, "SAVED 1")] do
+        assert {:error, %CompletionError{result: %{outcome: :failed, details: details}}} = result
+        assert Map.take(details, Map.keys(native)) == native
+      end
+    end)
+  end
+
+  test "preflight capture retains screen evidence when a silent hook fails" do
+    with_note_pane(fn server, ref ->
+      screen = Pane.wait_for_text!(server, ref, "READY")
+      hook = Command.new("wait-for", ["-U", "not-locked"])
+      assert {:ok, _} = Hook.set(server, :global_session, "after-capture-pane", hook)
+
+      assert {:error, %Error{kind: :command_error, details: %{stdout: ^screen} = native}} =
+               Server.run(server, capture_command(ref))
+
+      assert {:error, %CompletionError{result: %{outcome: :failed, details: details}}} =
+               Pane.capture(server, ref)
+
+      assert Map.take(details, Map.keys(native)) == native
+
+      assert {:error, %CompletionError{result: %{details: %{stdout: prefix}}}} =
+               Pane.capture(server, ref, max_bytes: 3)
+
+      assert prefix == binary_part(screen, 0, 3)
+    end)
+  end
+
+  test "a failing hook cannot supply screen evidence through capture errors" do
+    with_note_pane(fn server, ref ->
+      screen = Pane.wait_for_text!(server, ref, "READY")
+      commands = "display-message -p hook-audit ; wait-for -U not-locked"
+      hook = Command.new("set-hook", ["-g", "after-capture-pane", commands])
+      assert {:ok, _} = Server.run(server, hook)
+
+      assert {:error, %Error{kind: :command_error, details: %{stdout: bytes} = native}} =
+               Server.run(server, capture_command(ref))
+
+      assert bytes == screen <> "hook-audit\n"
+      expected = Map.delete(native, :stdout)
+
+      for verification <- [:preflight, :same_client] do
+        assert {:error, %CompletionError{result: %{outcome: :failed, details: details}}} =
+                 Pane.capture(server, ref, verify: verification)
+
+        assert Map.take(details, Map.keys(expected)) == expected
+        refute Map.has_key?(details, :stdout)
+      end
     end)
   end
 
@@ -98,8 +148,7 @@ defmodule LibTmux.PaneTextWaitIntegrationTest do
       with_note_pane(fn server, ref ->
         baseline = Pane.wait_for_text!(server, ref, "READY", match: :line)
 
-        command = Command.new("capture-pane", ["-p", "-t", ref.id, "-S", "0", "-E", "-"])
-        assert {:ok, %{stdout: ^baseline}} = Server.run(server, command)
+        assert {:ok, %{stdout: ^baseline}} = Server.run(server, capture_command(ref))
 
         for verification <- [:preflight, :same_client] do
           assert {:ok, %{value: ^baseline, details: %{stdout: ^baseline}}} =
@@ -167,6 +216,9 @@ defmodule LibTmux.PaneTextWaitIntegrationTest do
       end
     end)
   end
+
+  defp capture_command(ref),
+    do: Command.new("capture-pane", ["-p", "-t", ref.id, "-S", "0", "-E", "-"])
 
   defp with_note_pane(callback) do
     fixture = start_supervised!({OwnedTmux, []})
