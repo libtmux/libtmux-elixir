@@ -222,8 +222,7 @@ defmodule LibTmuxMcp.Session do
   defp admit(state, id, {:page, server, binding, cursor}) do
     case Map.get(state.retained, cursor) do
       %{kind: :page, server_id: ^server, binding: ^binding} = page ->
-        state = %{state | retained: Map.delete(state.retained, cursor)}
-        show_page(state, id, page)
+        show_page(state, id, page, cursor)
 
       _ ->
         tool_reply(state, id, {:error, :cursor_unavailable})
@@ -382,11 +381,11 @@ defmodule LibTmuxMcp.Session do
   end
 
   defp complete(state, %{purpose: {:operation, operation}}, result) do
-    {status, result} = operation_result(operation, result)
+    {status, result} = response = operation_result(operation, result)
     entry = state.retained |> Map.fetch!(operation) |> with_expiry()
-    finished = %{entry | result: {status, result}}
+    finished = %{entry | result: response}
 
-    if fits_retained?(operation, finished) do
+    if fits_retained?(operation, finished) and Message.tool_response_fits?(response) do
       put_retained(state, operation, finished)
     else
       summary = result |> Map.delete(:journal) |> Map.put(:journal_error, :result_limit)
@@ -448,30 +447,59 @@ defmodule LibTmuxMcp.Session do
   defp operation_result(id, {:error, reason}),
     do: {:error, %{operation_id: id, state: :failed, error: reason, certainty: :unknown}}
 
-  defp show_page(state, id, page) do
-    {rows, rest} = Enum.split(page.rows, @page_size)
+  defp show_page(state, id, page, previous \\ nil) do
+    {rows, remaining} = Enum.split(page.rows, @page_size)
     target = {page.server_id, page.binding}
 
-    items =
-      Enum.map(rows, fn row ->
-        %{row | ref: Reference.issue(state.reference_key, target, page.entity, row.ref)}
+    reversed =
+      Enum.reduce(rows, [], fn row, acc ->
+        ref = Reference.issue(state.reference_key, target, page.entity, row.ref)
+        [{row, %{row | ref: ref}} | acc]
       end)
 
-    if rest == [] do
-      tool_reply(state, id, {:ok, %{items: items, next_cursor: nil}})
+    with {:ok, frame, next, remaining} <- page_frame(id, reversed, remaining, token()),
+         {:ok, retained} <-
+           retain_entry(Map.delete(state.retained, previous), next, %{page | rows: remaining}) do
+      emit(%{state | retained: retained}, id, frame)
     else
-      cursor = token()
-      retain(state, id, cursor, %{page | rows: rest}, %{items: items, next_cursor: cursor})
+      {:error, _} = error -> tool_reply(state, id, error)
+    end
+  rescue
+    _ -> unencodable_reply(state, id)
+  end
+
+  defp page_frame(id, reversed, remaining, token) do
+    cursor = if remaining == [], do: nil, else: token
+    items = for {_row, item} <- Enum.reverse(reversed), do: item
+
+    case Message.tool_frame(id, {:ok, %{items: items, next_cursor: cursor}}) do
+      {:ok, frame} ->
+        {:ok, frame, cursor, remaining}
+
+      {:error, :response_limit} ->
+        case reversed do
+          [{row, _item} | [_ | _] = prefix] -> page_frame(id, prefix, [row | remaining], token)
+          _ -> {:error, :result_limit}
+        end
     end
   end
 
   defp retain(state, id, key, entry, response) do
+    case retain_entry(state.retained, key, entry) do
+      {:ok, retained} -> tool_reply(%{state | retained: retained}, id, {:ok, response})
+      {:error, _} = error -> tool_reply(state, id, error)
+    end
+  end
+
+  defp retain_entry(retained, nil, _entry), do: {:ok, retained}
+
+  defp retain_entry(retained, key, entry) do
     entry = with_expiry(entry)
 
-    if map_size(state.retained) < @max_retained and fits_retained?(key, entry) do
-      state |> put_retained(key, entry) |> tool_reply(id, {:ok, response})
+    if map_size(retained) < @max_retained and fits_retained?(key, entry) do
+      {:ok, Map.put(retained, key, entry)}
     else
-      tool_reply(state, id, {:error, :retention_limit})
+      {:error, :retention_limit}
     end
   end
 
@@ -501,8 +529,11 @@ defmodule LibTmuxMcp.Session do
     frame = Message.result(id, Message.tool(Tools.normalize(result)))
     emit(state, id, frame)
   rescue
-    _ -> emit(state, id, Message.error(id, -32603, "Tool result could not be encoded"))
+    _ -> unencodable_reply(state, id)
   end
+
+  defp unencodable_reply(state, id),
+    do: emit(state, id, Message.error(id, -32603, "Tool result could not be encoded"))
 
   defp emit(%{closing: closing} = state, _id, _frame) when not is_nil(closing), do: state
 

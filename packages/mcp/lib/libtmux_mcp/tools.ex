@@ -301,20 +301,24 @@ defmodule LibTmuxMcp.Tools do
   end
 
   defp session(value) do
-    %{name: display(value.name), ref: reference(value)}
+    display(%{ref: reference(value)}, :name, value.name)
   end
 
   defp pane(value) do
-    %{window_id: value.window_id, title: display(value.title), ref: reference(value)}
+    display(%{window_id: value.window_id, ref: reference(value)}, :title, value.title)
   end
 
   defp reference(value), do: %{id: value.id, server_instance: value.server_instance}
 
-  defp display(value) when is_binary(value) and byte_size(value) <= 1024 do
-    if String.valid?(value), do: value
+  defp display(row, field, value) when is_binary(value) do
+    if byte_size(value) <= 1024 and String.valid?(value) do
+      Map.put(row, field, value)
+    else
+      Map.merge(row, %{field => nil, omitted_fields: [field]})
+    end
   end
 
-  defp display(_), do: nil
+  defp display(row, field, _value), do: Map.put(row, field, nil)
 
   defp public_error(%Error{} = error) do
     %{error: error.kind, phase: error.phase, certainty: error.certainty}
