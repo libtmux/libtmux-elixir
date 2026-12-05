@@ -94,6 +94,8 @@ Notable changes to `libtmux`.
   API reference. (#170)
 - Test an interactive program from the README by submitting a note and
   checking its receipt. Omit Enter to see the screen on timeout. (#133)
+- Run the notebook example with `Pane.wait_for_text/4` to see the saved
+  receipt or the last screen after a timeout. (#184)
 - Show how to [compare two snapshots](docs/observations.md#compare-two-snapshots)
   to identify a removed window link and verify its window and panes remain.
   (#136)
