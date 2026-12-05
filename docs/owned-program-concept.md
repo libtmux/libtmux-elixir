@@ -204,5 +204,3 @@ The application has the caller's filesystem and network access.
 Program checks the [connected daemon's capabilities](capabilities.md) and
 requires tmux 3.8 for this release. For a lookup against upstream source,
 use the [release map](api-examples.md#choose-a-native-release).
-[Issue #89](https://github.com/libtmux/libtmux-elixir/issues/89) tracks
-the remaining owned-program work.
