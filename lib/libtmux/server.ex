@@ -431,12 +431,17 @@ defmodule LibTmux.Server do
   `with_owned/2` raises the stop error; a failing stop never replaces an
   exception from `fun`.
 
-      alias LibTmux.Server
+  ## Examples
 
-      Server.with_owned([executable: System.find_executable("tmux")], fn server ->
-        {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
-        Server.snapshot!(server)
-      end)
+  ```elixir
+  alias LibTmux.Server
+
+  Server.with_owned([executable: System.find_executable("tmux")], fn server ->
+    command = {:argv, ["/bin/cat"]}
+    {:ok, _} = Server.new_session(server, "demo", command: command)
+    Server.snapshot!(server)
+  end)
+  ```
   """
   @spec with_owned([start_option()], (t() -> result)) :: result when result: term()
   def with_owned(options, fun) when is_function(fun, 1) do
