@@ -51,10 +51,12 @@ defmodule LibTmux.Test.ColdReplyProbe do
               )
           end
 
+        returned_at = :erlang.monotonic_time()
+
         send(
           observer,
-          {token, :returned, result, Process.info(self(), :monitors),
-           Process.info(self(), :links)}
+          {token, :returned, returned_at,
+           {result, Process.info(self(), :monitors), Process.info(self(), :links)}}
         )
 
         receive do
@@ -62,8 +64,14 @@ defmodule LibTmux.Test.ColdReplyProbe do
         end
       end)
 
-    # The root can exit before the observer receives its PID.
-    1 = :erlang.trace(caller, true, [:procs, :set_on_first_spawn, {:tracer, self()}])
+    # Trace from spawn so a fast exit retains its reason and event time.
+    1 =
+      :erlang.trace(caller, true, [
+        :procs,
+        :set_on_first_spawn,
+        :monotonic_timestamp,
+        {:tracer, self()}
+      ])
 
     code_server = Process.whereis(:code_server)
     true = :erlang.suspend_process(code_server)
@@ -75,7 +83,7 @@ defmodule LibTmux.Test.ColdReplyProbe do
 
         root =
           receive do
-            {:trace, ^caller, :spawn, root, _entry} -> root
+            {:trace_ts, ^caller, :spawn, root, _entry, _spawned_at} -> root
           after
             Deadline.remaining(observation) -> :erlang.error(:root_entry_not_observed)
           end
@@ -88,20 +96,15 @@ defmodule LibTmux.Test.ColdReplyProbe do
           end
         end
 
-        receive do
-          {:trace, ^root, :exit, :killed} -> :ok
-        after
-          Deadline.remaining(observation) -> :erlang.error(:root_exit_not_observed)
-        end
-
         returned =
           receive do
-            {^token, :returned, result, monitors, links} -> {result, monitors, links}
+            {^token, :returned, returned_at, result} -> {returned_at, result}
           after
             Deadline.remaining(observation) -> :missed_original_observation
           end
 
         timely = returned != :missed_original_observation and Deadline.remaining(observation) > 0
+        if timely and Process.alive?(root), do: :erlang.error(:root_alive_at_return)
         {:messages, loader_messages} = Process.info(code_server, :messages)
 
         root_gate =
@@ -128,18 +131,34 @@ defmodule LibTmux.Test.ColdReplyProbe do
         true = :erlang.resume_process(code_server)
       end
 
-    final =
+    evidence = Deadline.new(500)
+
+    {returned_at, final} =
       case captured.returned do
         :missed_original_observation ->
           receive do
-            {^token, :returned, result, monitors, links} -> {result, monitors, links}
+            {^token, :returned, returned_at, result} -> {returned_at, result}
           after
-            500 -> raise "caller did not return after isolated loader release"
+            Deadline.remaining(evidence) ->
+              raise "caller did not return after isolated loader release"
           end
 
         returned ->
           returned
       end
+
+    # Trace delivery is asynchronous. Compare the killed exit with the caller's return.
+    root = captured.root
+
+    receive do
+      {:trace_ts, ^root, :exit, :killed, exited_at} when exited_at <= returned_at ->
+        :ok
+
+      {:trace_ts, ^root, :exit, reason, exited_at} ->
+        :erlang.error({:unexpected_root_exit, reason, exited_at, returned_at})
+    after
+      Deadline.remaining(evidence) -> :erlang.error(:root_exit_not_observed)
+    end
 
     send(caller, {token, :finish})
 
@@ -149,7 +168,7 @@ defmodule LibTmux.Test.ColdReplyProbe do
       500 -> raise "exact caller exit was not observed"
     end
 
-    false = Process.alive?(captured.root)
+    false = Process.alive?(root)
     false = Process.alive?(caller)
     {{:error, :timeout}, {:monitors, []}, {:links, []}} = final
 
