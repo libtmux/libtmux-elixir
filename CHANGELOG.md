@@ -90,6 +90,8 @@ Notable changes to `libtmux`.
   (#137)
 - Document the `:ok` result when another process calls `Server.stop/2`
   on an already retired owned server. (#159)
+- Find the separate runtime capability probes, release metadata and MCP
+  client entry points in the capability guide. (#188)
 - Run standalone examples for typed navigation, rename observation, pane
   input, window creation, renaming, movement and layout. (#147)
 - Shorten the README server setup and link its executable guide, add the
