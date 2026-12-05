@@ -58,6 +58,8 @@ Notable changes to `libtmux`.
 
 - Include OTP's `:crypto` application in Mix releases that use libtmux
   to start private servers. (#137)
+- Retry `Program.close/2` after a lost removal reply. The handle retires
+  when its daemon confirms the pane is gone. (#178)
 - Keep the first failure and its stacktrace when the advanced capture
   example also fails to close. Set `LIBTMUX_EXAMPLE_TIMEOUT_MS` to change
   its control call budgets. (#150)
