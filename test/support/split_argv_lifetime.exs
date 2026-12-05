@@ -17,33 +17,41 @@ defmodule SplitArgvLifetime do
 
   @creator ~S"""
   alias LibTmux.{Control, Pane, Ref, Server}
+
   [tmux, socket, session, lane, program, expected] = System.argv()
   {:ok, _} = Application.ensure_all_started(:libtmux)
-  server = Server.new(executable: tmux, socket: socket, env: %{},
-    control_backport_sha256: System.get_env("LIBTMUX_TEST_CONTROL_BACKPORT_SHA256"))
+
+  server =
+    Server.new(
+      executable: tmux,
+      socket: socket,
+      env: %{},
+      control_backport_sha256: System.get_env("LIBTMUX_TEST_CONTROL_BACKPORT_SHA256")
+    )
+
   {:ok, snapshot} = Server.snapshot(server)
   {:ok, ref} = Ref.from_observation(snapshot.panes["%0"])
-  call = fn connection ->
-    %{id: value} = Pane.split!(connection, ref, command: {:argv, [program]})
-    value
-  end
+  split = fn connection -> Pane.split!(connection, ref, command: {:argv, [program]}) end
+
   result =
     case lane do
       "one_shot" ->
-        pane = call.(server)
+        %{id: pane} = split.(server)
         {:ok, report} = Server.capabilities(server)
         %{pane: pane, tmux: report.daemon_version, borrowed_control: report.borrowed_control}
+
       "control" ->
-        {:ok, pane} =
-          Control.with_connection(
-            [server: server, session: {:existing, session}, lane: :host_qualified], call)
+        options = [server: server, session: {:existing, session}, lane: :host_qualified]
+        {:ok, %{id: pane}} = Control.with_connection(options, split)
         %{pane: pane}
     end
+
   for module <- Application.spec(:libtmux, :modules) do
     true = Code.ensure_loaded?(module)
     path = module |> :code.which() |> List.to_string() |> Path.dirname() |> Path.expand()
     true = path == Path.expand(expected)
   end
+
   IO.puts(JSON.encode!(Map.put(result, :helper, LibTmux.Transport.Native.executable())))
   """
 
