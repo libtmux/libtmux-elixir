@@ -92,6 +92,8 @@ Notable changes to `libtmux`.
   on an already retired owned server. (#159)
 - Run standalone examples for typed navigation, rename observation, pane
   input, window creation, renaming, movement and layout. (#147)
+- Explain how `Server.new/1` selects the surrounding tmux socket when the
+  process inherits `TMUX` . (#187)
 - Shorten the README server setup and link its executable guide, add the
   Markdown documentation index, and name the control-ownership sections. (#142)
 
