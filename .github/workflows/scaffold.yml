@@ -216,6 +216,18 @@ jobs:
         run: time mix compile --warnings-as-errors
       - name: Run pure and owned native cases
         run: time mix test --include integration --warnings-as-errors --max-cases 2 --seed 624498
+      - name: Test Workspace
+        working-directory: packages/workspace
+        env:
+          LIBTMUX_SOURCE_DEPS: '1'
+        run: time mix test --warnings-as-errors --max-cases 2
+      - name: Test the MCP STDIO adapter
+        working-directory: packages/mcp
+        env:
+          LIBTMUX_SOURCE_DEPS: '1'
+          LIBTMUX_MCP_CORE_PATH: ${{ github.workspace }}
+          LIBTMUX_MCP_WORKSPACE_PATH: ${{ github.workspace }}/packages/workspace
+        run: time mix test --warnings-as-errors --max-cases 2
       - name: Run packed README and guide examples
         run: time mix run scripts/check_package.exs --examples
       - name: Open a tmate session after a failure
