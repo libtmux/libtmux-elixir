@@ -14,10 +14,9 @@ The root project owns the `libtmux` Hex package and `LibTmux` namespace.
 Installed checks must use packed artifacts outside this repository. Core has
 no third-party runtime dependencies.
 
-The implementation targets Elixir 1.20.4 or newer patches in the 1.20 line,
-OTP releases at or above 29.1.2 and below 30, and tmux 3.3 or newer. These are
-version requirements. The required cells below qualify implemented cases;
-they do not establish support for every later tmux release or planned feature.
+The core targets Elixir 1.20.x (minimum 1.20.4), Erlang/OTP 29.x
+(minimum 29.1.2) and tmux 3.3 or newer. The required Linux jobs below test
+implemented operations on specific tmux releases.
 The development selectors remain `elixir 1.20` and `erlang 29`. Resolve the
 selected Elixir build for OTP 29 and record its compiled/runtime identity.
 The selectors do not expand the tested support range to OTP 29.0.
