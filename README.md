@@ -359,7 +359,8 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
   exported functions; the [changelog](CHANGELOG.md) marks each break. Pin an
   exact version to avoid one.
 - **Linux.** The helper that owns tmux processes needs Linux.
-- **tmux.** 3.3 or newer.
+- **tmux.** One-shot operations support 3.3 or newer. Managed control on a
+  borrowed daemon requires 3.7 or a [verified backport](docs/managed-control.md#borrowed-servers).
 
 ## What it leaves out
 

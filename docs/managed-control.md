@@ -19,11 +19,29 @@ $ mix run examples/managed_control.exs
 - A server from `Server.start/1` qualifies it: a private server, an empty
   config and no other clients.
 
-On Linux with pristine tmux 3.3a, a control client that exits during
-attachment can take down the borrowed daemon and its sessions. For managed
-control on 3.3a, use a build with the
-[upstream control cleanup fix](https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f).
-Both builds report the same tmux version.
+## Borrowed servers
+
+If the program did not start the server, control must be able to retire a
+client without taking down its sessions. Upstream tmux 3.7 first shipped
+the [cleanup fix](ownership.md#accounting-and-scope). The upstream decision
+uses the daemon's reported release and assumes a trusted build of that
+release. For a known older
+release, pass `:control_backport_sha256` to `Server.new/1` when your package
+or build record verifies that the daemon includes that fix. Use the SHA-256
+from that record. Hashing an arbitrary local tmux executable supplies no
+evidence about its source.
+
+`Server.capabilities/2` reports `borrowed_control.state` and
+`borrowed_control.evidence`. Startup checks the selected daemon again and
+pins its Linux socket before it runs the control client. An unverified
+daemon returns `:unsupported_feature` with `:no_write`. One-shot operations
+such as `Server.snapshot/2` remain available on tmux 3.3.
+
+The pin requires Linux procfs and a listener created by the answering tmux
+process. A listener passed in by another process can fail the peer check.
+The startup timeout includes these checks.
+
+## Run the example
 
 <!-- example: examples/managed_control.exs -->
 

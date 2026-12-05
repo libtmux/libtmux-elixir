@@ -114,12 +114,17 @@ version. The pinned action compiles each cell's tmux with bundled libevent and
 passes its binary to `LIBTMUX_TEST_TMUX`. The prebuilt 3.8 fails the argv and
 control-codec integration cases. See [setup-tmux v0.1.0][setup-tmux].
 
-The pre-ready retirement test has observed a borrowed daemon exit on
-pristine tmux 3.3 and 3.3a. Record the tmux version, native build and
-any backport when reporting this failure. The full 3.3a suite passed
-with the [upstream control cleanup fix][control-stop] applied to the
-same bundled-source profile. See the
-[borrowed-daemon startup limits](../docs/ownership.md#accounting-and-scope).
+Pristine tmux 3.3 is required for one-shot reads and the borrowed-control
+refusal test. On tmux 3.7 and later, the retirement test reaches the native
+control client. To run it on an older daemon, use a build whose provenance
+includes the [control cleanup fix][control-stop]. Set
+`TMUX_BACKPORT_SHA256` from that build's verified record, then run:
+
+```console
+$ LIBTMUX_TEST_TMUX=/path/to/patched/tmux \
+  LIBTMUX_TEST_CONTROL_BACKPORT_SHA256="$TMUX_BACKPORT_SHA256" \
+  mix test --include integration test/control_preready_integration_test.exs
+```
 
 [control-stop]: https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f
 
