@@ -14,6 +14,13 @@ pane process. Exec failure exits 1, as tmux's argv path does. Other argument
 shapes are rejected. tmux retains this helper path for commandless respawn,
 so removing or relocating the installation can break that later operation.
 
+For managed control, the helper opens the selected Linux socket with
+`O_PATH`, connects to its pinned inode and compares `SO_PEERCRED` and
+process start ticks with the qualified daemon. It then runs tmux with
+`-N -S /proc/self/fd/N` and keeps that descriptor through exec. Replacing the
+original pathname cannot redirect the client. Closing the client releases the
+pin. A full accept queue or an unavailable peer identity fails before exec.
+
 ## Private protocol
 
 Messages use a two-byte big-endian length. Input payloads are at most
