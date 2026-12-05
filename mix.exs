@@ -71,7 +71,10 @@ defmodule LibTmux.MixProject do
         {"../mix.exs", blob <> "mix.exs"},
         {"../test/test_helper.exs", blob <> "test/test_helper.exs"}
       ],
-      "AGENTS.md" => [{"mix.exs", blob <> "mix.exs"}],
+      "AGENTS.md" => [
+        {"mix.exs", blob <> "mix.exs"},
+        {"REVIEW.md", blob <> "REVIEW.md"}
+      ],
       "docs/implementation.md" => [
         {"../priv/tmux/support.json", blob <> "priv/tmux/support.json"}
       ],
