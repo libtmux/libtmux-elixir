@@ -495,8 +495,11 @@ defmodule LibTmuxMcp.StdioTest do
       ])
 
     try do
-      assert %{"result" => %{"protocolVersion" => "2025-11-25"}} =
+      assert %{"result" => %{"protocolVersion" => "2025-11-25", "instructions" => instructions}} =
                request(client, "initialize", %{"protocolVersion" => "2025-06-18"})
+
+      assert instructions =~ "result.content[0].text"
+      assert instructions =~ "result.isError"
 
       notify(client, "notifications/initialized", %{})
       callback.(client)
