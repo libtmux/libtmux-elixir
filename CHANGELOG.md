@@ -68,6 +68,8 @@ Notable changes to `libtmux`.
 - Check the daemon incarnation for targeted one-shot actions and snapshots
   without running `after-display-message`. Native listing and mutation
   commands keep their configured hooks. (#146)
+- Pane captures and option reads return `:unqualified_hook` when tmux hook
+  output could be mistaken for the requested value. (#183)
 - Return a complete empty graph from `LibTmux.Server.snapshot/2` when a live
   server has zero sessions. (#149)
 - Apply per-window Workspace environment overrides on top of the tmux
