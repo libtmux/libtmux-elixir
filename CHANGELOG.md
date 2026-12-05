@@ -77,6 +77,8 @@ Notable changes to `libtmux`.
 
 ### Documentation
 
+- Show `LibTmux.Server.with_owned/2` as a highlighted Elixir example in the
+  API reference. (#170)
 - Test an interactive program from the README by submitting a note and
   checking its receipt. Omit Enter to see the screen on timeout. (#133)
 - Show how to [compare two snapshots](docs/observations.md#compare-two-snapshots)
