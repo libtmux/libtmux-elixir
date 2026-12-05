@@ -13,6 +13,7 @@ defmodule LibTmux.ControlDeathIntegrationTest do
   alias LibTmux.Test.OwnedTmux
 
   @moduletag :integration
+  @moduletag skip: LibTmux.Test.TmuxPath.borrowed_control_skip()
   @moduletag capture_log: true
   @moduletag reason: "Qualifies real actor death, inert restart and native retirement"
 
@@ -20,7 +21,15 @@ defmodule LibTmux.ControlDeathIntegrationTest do
     fixture = start_supervised!({OwnedTmux, []})
     %{socket: socket} = OwnedTmux.info(fixture)
     executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+
+    server =
+      Server.new(
+        executable: executable,
+        socket: socket,
+        cwd: "/",
+        env: %{},
+        control_backport_sha256: LibTmux.Test.TmuxPath.backport_sha256()
+      )
 
     parent =
       start_supervised!(%{

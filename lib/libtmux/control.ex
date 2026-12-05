@@ -84,6 +84,10 @@ defmodule LibTmux.Control do
   tmux's client counts and can update session state. `no-output,ignore-size`
   suppresses pane output and excludes this client from window sizing.
 
+  For a borrowed server, startup first checks the daemon's cleanup support
+  with one-shot reads. An older release needs a verified backport. See
+  [borrowed servers](managed-control.html#borrowed-servers).
+
   `timeout` defaults to 5000ms and accepts 1..600000ms. One budget covers input
   preparation, Root startup, bootstrap, ready waiting and handoff. A fresh
   factory returns a ready handle. Runtime failures return a structured error;
@@ -538,6 +542,12 @@ defmodule LibTmux.Control do
     options = Keyword.validate!(options, timeout: 5000)
     Deadline.new(options[:timeout], now: entered_at)
   end
+
+  defp lifecycle_result(
+         {:error, %Error{details: %{stage: :control_qualification}}} = result,
+         :connect
+       ),
+       do: result
 
   defp lifecycle_result({:error, %Error{} = error}, phase),
     do: {:error, %{error | phase: phase, certainty: :unknown}}

@@ -67,6 +67,7 @@ defmodule LibTmux.Test.OwnedTmux do
        server: server,
        executable: executable,
        info: %{
+         server: server,
          socket: server.socket,
          server_pid: server_pid,
          pane_pid: pane_pid,

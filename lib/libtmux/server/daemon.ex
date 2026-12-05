@@ -7,7 +7,7 @@ defmodule LibTmux.Server.Daemon do
 
   use GenServer
 
-  alias LibTmux.{Command, Deadline, Error, Server}
+  alias LibTmux.{Command, Deadline, Error, ProcessIdentity, Server}
   alias LibTmux.Transport.Native
   alias LibTmux.Transport.Native.Driver
   alias LibTmux.Transport.Native.Protocol
@@ -24,6 +24,7 @@ defmodule LibTmux.Server.Daemon do
   defstruct [
     :spec,
     :owner_monitor,
+    :process_identity,
     :port,
     :server,
     :from,
@@ -102,6 +103,17 @@ defmodule LibTmux.Server.Daemon do
   end
 
   def owns(%Server{}, _timeout), do: not_owned()
+
+  # The native helper starts tmux in foreground mode. Its child identity lets
+  # control pin the listener even if another server replaces the socket file.
+  def control_identity(%Server{daemon: owner, socket: socket, socket_name: nil}, timeout)
+      when is_pid(owner) and is_binary(socket) do
+    GenServer.call(owner, {:control_identity, socket}, timeout)
+  catch
+    :exit, _ -> not_owned()
+  end
+
+  def control_identity(%Server{}, _timeout), do: not_owned()
 
   defp not_owned, do: {:error, %Error{kind: :not_owned, phase: :validation, certainty: :no_write}}
 
@@ -213,6 +225,15 @@ defmodule LibTmux.Server.Daemon do
   end
 
   @impl true
+  def handle_call({:control_identity, socket}, _from, state) do
+    result =
+      if state.phase == :running and state.spec.socket == socket and state.process_identity,
+        do: {:ok, state.process_identity},
+        else: not_owned()
+
+    {:reply, result, state}
+  end
+
   def handle_call({:owns, server}, _from, state),
     do:
       {:reply,
@@ -313,11 +334,18 @@ defmodule LibTmux.Server.Daemon do
 
   # Frames from the helper
 
-  defp frame({:started, _diagnostic_pid}, %{phase: :opening} = state) do
+  defp frame({:started, pid}, %{phase: :opening} = state) do
     grant(state.port, :stdout)
     grant(state.port, :stderr)
     send(self(), :probe)
-    {:noreply, %{state | phase: :probing}}
+
+    identity =
+      case ProcessIdentity.observe(pid) do
+        {:ok, observed} -> observed
+        _ -> nil
+      end
+
+    {:noreply, %{state | phase: :probing, process_identity: identity}}
   end
 
   defp frame({:data, stream, bytes}, state) do

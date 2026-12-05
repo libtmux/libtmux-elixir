@@ -5,23 +5,27 @@ defmodule LibTmux.Control.Bootstrap do
   @enforce_keys [:deadline]
   defstruct [:deadline, :pid, :instance, :nonce, phase: :attach, written: false, replied: false]
 
-  def arguments(%Server{} = server, session) do
+  def arguments(%Server{} = server, session),
+    do: ["-N", "-u", "-C"] ++ Server.socket_arguments(server) ++ attach(session)
+
+  def pinned_arguments(socket, session),
+    do: ["-N", "-S", socket, "-u", "-C" | attach(session)]
+
+  defp attach(session) do
     case Ref.new(:session, session, "bootstrap") do
       {:ok, _ref} ->
-        ["-N", "-u", "-C"] ++
-          Server.socket_arguments(server) ++
-          [
-            "attach-session",
-            "-E",
-            "-t",
-            session,
-            "-f",
-            "no-output,ignore-size",
-            ";",
-            "display-message",
-            "-p",
-            ~S"#{pid}"
-          ]
+        [
+          "attach-session",
+          "-E",
+          "-t",
+          session,
+          "-f",
+          "no-output,ignore-size",
+          ";",
+          "display-message",
+          "-p",
+          ~S"#{pid}"
+        ]
 
       {:error, _error} ->
         raise ArgumentError, "control attachment requires an exact session ID"

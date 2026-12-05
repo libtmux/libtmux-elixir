@@ -24,7 +24,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
   test "daemon identity and nested literal replies leave display hooks alone" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    server = server(info)
+    server = info.server
 
     try do
       assert {identity, 0} =
@@ -56,7 +56,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     info = OwnedTmux.info(fixture)
 
     try do
-      server = server(info)
+      server = info.server
       {:ok, instance} = ProcessIdentity.read(info.server_pid)
       pane = ref(:pane, "%0", instance)
       assert {:ok, %{value: bytes}} = Pane.capture(server, pane, start_line: 0, end_line: 0)
@@ -96,7 +96,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
   test "named detached creation preserves command intent, names and no-start behavior" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    server = server(info)
+    server = info.server
     cwd = Path.join(Path.dirname(info.socket), ~S"working #{pid}")
     File.mkdir!(cwd)
     name = ~S"work #{pid}"
@@ -217,7 +217,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
       {:ok, listener} = :socket.open(:local, :stream, :default)
       :ok = :socket.bind(listener, %{family: :local, path: peer_path})
       :ok = :socket.listen(listener)
-      server = %{server(info) | env: %{"PATH" => directory}}
+      server = %{info.server | env: %{"PATH" => directory}}
       {:ok, instance} = ProcessIdentity.read(info.server_pid)
       pane = ref(:pane, "%0", instance)
       hostile = ["", "a b", ~S(" ' ; $HOME #{pid}), <<255, 10, 13, 92>>, "λ", "end;"]
@@ -304,7 +304,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     } do
       fixture = start_supervised!({OwnedTmux, []})
       info = OwnedTmux.info(fixture)
-      server = server(info)
+      server = info.server
       {:ok, instance} = ProcessIdentity.read(info.server_pid)
       pane = ref(:pane, "%0", instance)
       window = ref(:window, "@0", instance)
@@ -484,7 +484,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     test "literal bytes and named keys reach a raw pane through #{lane}", %{lane: lane} do
       fixture = start_supervised!({OwnedTmux, []})
       info = OwnedTmux.info(fixture)
-      server = server(info)
+      server = info.server
       {:ok, instance} = ProcessIdentity.read(info.server_pid)
       pane = ref(:pane, "%0", instance)
       path = Path.join(Path.dirname(info.socket), "pane-input")
@@ -558,7 +558,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     test "resizes exact windows and panes through #{lane}", %{lane: lane} do
       fixture = start_supervised!({OwnedTmux, []})
       info = OwnedTmux.info(fixture)
-      server = server(info)
+      server = info.server
 
       try do
         before = Server.snapshot!(server)
@@ -614,7 +614,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
   test "links and unlinks exact indexes while keeping other memberships and panes" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    server = server(info)
+    server = info.server
 
     try do
       %{id: south_id} =
@@ -696,7 +696,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
   test "a stale server identity refuses unlink without running a display hook" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    server = server(info)
+    server = info.server
 
     try do
       snapshot = Server.snapshot!(server)
@@ -717,7 +717,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
   test "exact actions refuse changes that tmux would propagate to a session group" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    server = server(info)
+    server = info.server
 
     try do
       assert {_, 0} =
@@ -761,15 +761,6 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     {:ok, ref} = Ref.new(entity, id, instance)
     ref
   end
-
-  defp server(info),
-    do:
-      Server.new(
-        executable: LibTmux.Test.TmuxPath.executable(),
-        socket: info.socket,
-        cwd: "/",
-        env: %{}
-      )
 
   defp field(fixture, target, field) do
     assert {encoded, 0} =

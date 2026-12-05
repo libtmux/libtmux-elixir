@@ -53,6 +53,24 @@ defmodule LibTmux.Test.TmuxPath do
     |> Map.put("TMPDIR", tmp_directory)
   end
 
+  # Test selection only. Control verifies the daemon and any supplied digest
+  # again through its public entry point before the positive retirement cases.
+  def borrowed_control_skip do
+    with nil <- backport_sha256(),
+         binary when is_binary(binary) <- available(),
+         {"tmux " <> version, 0} <- System.cmd(binary, ["-V"]),
+         false <- upstream_cleanup?(String.trim(version)) do
+      "borrowed retirement requires tmux 3.7 or a qualified backport"
+    else
+      _ -> false
+    end
+  end
+
+  # Independent expectations for the upstream releases in the test matrix.
+  def upstream_cleanup?(version), do: version in ~w(3.7 3.7a 3.7b 3.7c 3.8)
+
+  def backport_sha256, do: System.get_env("LIBTMUX_TEST_CONTROL_BACKPORT_SHA256")
+
   defp non_blank(value) when is_binary(value) do
     if String.trim(value) == "", do: nil, else: value
   end

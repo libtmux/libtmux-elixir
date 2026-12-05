@@ -47,7 +47,8 @@ defmodule LibTmux.Control.Manager do
     payload = Keyword.fetch!(options, :payload)
     retention = options[:retention_ms]
 
-    unless is_binary(payload) and byte_size(payload) <= 32_768 and
+    unless (match?({:target, data} when is_binary(data), payload) or
+              (is_binary(payload) and byte_size(payload) <= 32_768)) and
              is_integer(retention) and retention in 1..600_000,
            do: raise(ArgumentError, "invalid bounded startup payload or retention")
 
@@ -67,13 +68,14 @@ defmodule LibTmux.Control.Manager do
       records: records,
       inbox: inbox,
       waiters: waiters,
-      payload: :binary.copy(payload),
+      payload: payload,
       driver: options[:driver],
       native_helper: options[:native_helper],
       retention_ms: retention,
       phase: if(phase == :retired, do: :closed, else: :unknown),
       births: nil,
       pending: nil,
+      qualification: nil,
       actors: %{epoch_supervisor: nil, router: nil, guardian: nil},
       monitors: %{},
       dead: MapSet.new(),
@@ -134,6 +136,20 @@ defmodule LibTmux.Control.Manager do
     {:noreply, state |> service_waiters() |> progress() |> publish()}
   end
 
+  def handle_info({ref, result}, %{qualification: %Task{ref: ref}} = state) do
+    Process.demonitor(ref, [:flush])
+    state = live_reconnects(%{state | qualification: nil})
+
+    state =
+      case result do
+        {:ok, _payload} when state.waiting == [] -> state
+        {:ok, payload} -> %{state | payload: payload}
+        {:error, error} -> finish_list(state, :waiting, {:error, error})
+      end
+
+    {:noreply, state |> service_waiters() |> progress() |> publish()}
+  end
+
   def handle_info(message, state) do
     state = service_waiters(state) |> guard_metadata() |> harvest()
 
@@ -154,6 +170,7 @@ defmodule LibTmux.Control.Manager do
 
   @impl true
   def terminate(_reason, state) do
+    cancel_qualification(state)
     if state.births, do: Births.close(state.births)
     if state.phase != :closed, do: abandon(state.lifetime, state.generation)
     if state.pending, do: :gen_server.receive_response(state.pending.id, 0)
@@ -163,10 +180,25 @@ defmodule LibTmux.Control.Manager do
   defp begin_start(state, deadline, initial \\ false) do
     state = settle_retiring(state) |> service_waiters() |> guard_metadata()
 
-    if state.metadata_fault or state.unclean do
-      poison(state)
-    else
-      reserve_epoch(state, deadline, initial)
+    cond do
+      state.metadata_fault or state.unclean ->
+        poison(state)
+
+      Lifetime.shutting_down?(state.lifetime) ->
+        fail_waiters(state, :connection_closed)
+
+      state.qualification ->
+        state
+
+      match?({:target, _}, state.payload) ->
+        # A retired factory stays inert until a caller requests a new epoch.
+        # Keep the epoch available for retry when no client has been opened.
+        target = state.payload
+        task = Task.async(fn -> LibTmux.Control.Start.payload(target, deadline) end)
+        %{state | qualification: task}
+
+      true ->
+        reserve_epoch(state, deadline, initial)
     end
   end
 
@@ -468,22 +500,41 @@ defmodule LibTmux.Control.Manager do
     end
   end
 
-  defp progress(%{phase: :closed, waiting: [_ | _]} = state) do
-    {expired, active} =
-      Enum.split_with(
-        state.waiting,
-        &(Deadline.remaining(%Deadline{expires_at: &1.expires_at}) == 0)
-      )
+  defp progress(%{phase: :closed} = state)
+       when state.waiting != [] or not is_nil(state.qualification) do
+    state = live_reconnects(state)
 
-    state = Enum.reduce(expired, state, &finish(&2, &1, failure(:timeout)))
-    state = if state.metadata_fault, do: state, else: %{state | waiting: active}
+    cond do
+      Lifetime.shutting_down?(state.lifetime) ->
+        state |> fail_waiters(:connection_closed) |> cancel_qualification()
 
-    if active == [],
-      do: state,
-      else: begin_start(state, %Deadline{expires_at: List.last(active).expires_at})
+      state.waiting == [] ->
+        cancel_qualification(state)
+
+      true ->
+        begin_start(state, %Deadline{expires_at: List.last(state.waiting).expires_at})
+    end
   end
 
   defp progress(state), do: state
+
+  defp cancel_qualification(%{qualification: nil} = state), do: state
+
+  defp cancel_qualification(state) do
+    Task.shutdown(state.qualification, :brutal_kill)
+    %{state | qualification: nil}
+  end
+
+  defp live_reconnects(state) do
+    {finished, active} =
+      Enum.split_with(state.waiting, fn ticket ->
+        Deadline.remaining(%Deadline{expires_at: ticket.expires_at}) == 0 or
+          Inbox.closed?(state.inbox, ticket) != {:ok, false}
+      end)
+
+    Enum.reduce(finished, %{state | waiting: active}, &finish(&2, &1, failure(:timeout)))
+  end
+
   defp gone?(state, role), do: is_nil(state.actors[role]) or MapSet.member?(state.dead, role)
 
   defp bind(%{bound: true} = state), do: state

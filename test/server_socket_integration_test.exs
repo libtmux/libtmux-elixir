@@ -101,10 +101,19 @@ defmodule LibTmux.ServerSocketIntegrationTest do
         timeout: 1500
       ]
 
-      assert {:ok, {:ok, %{outcome: :completed, lines: ["v1:" <> ^pid]}}} =
-               Control.with_connection(options, fn control ->
-                 Control.execute(control, Request.field("pid"), timeout: 1500)
-               end)
+      {:ok, capabilities} = Server.capabilities(options[:server])
+
+      case capabilities.borrowed_control.state do
+        :qualified ->
+          assert {:ok, {:ok, %{outcome: :completed, lines: ["v1:" <> ^pid]}}} =
+                   Control.with_connection(options, fn control ->
+                     Control.execute(control, Request.field("pid"), timeout: 1500)
+                   end)
+
+        :unverified ->
+          assert {:error, %{kind: :unsupported_feature, certainty: :no_write}} =
+                   Control.with_connection(options, fn _ -> flunk("unqualified attachment") end)
+      end
     end
   end
 
@@ -123,7 +132,10 @@ defmodule LibTmux.ServerSocketIntegrationTest do
     # passes names a socket inside its own directory.
     if tmux = env["TMUX"], do: assert(String.starts_with?(tmux, context.dir <> "/"))
 
-    Server.new([executable: context.tmux, env: env] ++ options)
+    Server.new(
+      [executable: context.tmux, env: env, control_backport_sha256: TmuxPath.backport_sha256()] ++
+        options
+    )
   end
 
   defp inside(context),

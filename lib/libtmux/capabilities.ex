@@ -12,13 +12,17 @@ defmodule LibTmux.Capabilities do
   authority. Editing a report cannot change the registry or another report.
   A later operation still needs its own identity and capability checks.
 
+  One-shot reports put the cleanup decision for a borrowed control client in
+  `:borrowed_control`. An established control epoch leaves that field `nil`.
+  See the [managed control guide](managed-control.html#borrowed-servers).
+
   Server discovery requires the native, unaliased `list-commands` bootstrap
   throughout the call, without concurrent administrative changes. Control
   discovery inherits the connection's host qualification for hooks and aliases.
   """
 
   alias LibTmux.{Codec, Command, Control, Deadline, Error, ProcessIdentity, Server}
-  alias LibTmux.Control.Request
+  alias LibTmux.Control.{Qualification, Request}
 
   @registry_path Path.expand("../../priv/tmux/capabilities.json", __DIR__)
   @support_path Path.expand("../../priv/tmux/support.json", __DIR__)
@@ -37,7 +41,8 @@ defmodule LibTmux.Capabilities do
     :epoch,
     :features,
     :native_commands,
-    :daemon_witness
+    :daemon_witness,
+    :borrowed_control
   ]
 
   @typedoc "A native primitive decision, independent of whether the library exposes that operation."
@@ -52,6 +57,18 @@ defmodule LibTmux.Capabilities do
           state: :supported | :unsupported | :unknown,
           supported: boolean()
         }
+  @typedoc "Whether a borrowed control client can retire safely, with the evidence for that decision."
+  @type borrowed_control :: %{
+          state: :qualified | :unverified,
+          since: String.t(),
+          evidence:
+            :upstream_release
+            | :verified_backport
+            | :backport_required
+            | :digest_mismatch
+            | :unreadable_executable
+        }
+
   @typedoc "Captured daemon evidence; a one-shot report does not pin the descriptor's future connections."
   @type t :: %__MODULE__{
           daemon_version: String.t(),
@@ -60,6 +77,7 @@ defmodule LibTmux.Capabilities do
           epoch: reference() | nil,
           features: %{String.t() => decision()},
           native_commands: %{String.t() => native_command()} | nil,
+          borrowed_control: borrowed_control() | nil,
           daemon_witness: daemon_witness() | nil
         }
 
@@ -67,7 +85,12 @@ defmodule LibTmux.Capabilities do
   @type native_command :: %{name: String.t(), alias: String.t() | nil, usage: String.t()}
 
   @typedoc "The answering daemon's native PID and start time, bound to its OS incarnation."
-  @type daemon_witness :: %{pid: pos_integer(), started: pos_integer(), instance: String.t()}
+  @type daemon_witness :: %{
+          pid: pos_integer(),
+          started: pos_integer(),
+          instance: String.t(),
+          start_ticks: pos_integer()
+        }
 
   @typedoc "One observation budget, default 1000 ms, and optional one-shot native command evidence."
   @type option :: {:timeout, 1..600_000} | {:native_commands, boolean()}
@@ -143,7 +166,8 @@ defmodule LibTmux.Capabilities do
          epoch: epoch,
          features: Map.new(@entries, fn {id, entry} -> {id, decision(entry, version)} end),
          native_commands: context[:native_commands],
-         daemon_witness: context[:daemon_witness]
+         daemon_witness: context[:daemon_witness],
+         borrowed_control: context[:borrowed_control]
        }}
     end
   end
@@ -172,20 +196,28 @@ defmodule LibTmux.Capabilities do
           {:ok, t()} | {:error, Error.t() | LibTmux.Control.ExecutionError.t()}
   def observe_deadline(%Server{} = server, %Deadline{} = deadline, native_commands?) do
     with {:ok, first} <- probe(server, deadline),
-         {:ok, _release} <- profile(first.version),
-         {:ok, instance} <- ProcessIdentity.read(first.pid),
+         {:ok, release} <- profile(first.version),
+         {:ok, identity} <- ProcessIdentity.observe(first.pid),
+         decision <-
+           Qualification.assess(
+             fixed_release?(release),
+             first.pid,
+             server.control_backport_sha256,
+             deadline
+           ),
          {:ok, commands} <- inventory(server, first, deadline, native_commands?),
          {:ok, second} <- probe(server, deadline),
          {:ok, after_instance} <- ProcessIdentity.read(first.pid) do
-      if first == second and instance == after_instance do
+      if first == second and identity.instance == after_instance do
         finish(
           first.version,
           %{
-            server_instance: instance,
+            server_instance: identity.instance,
             source: :one_shot,
             epoch: nil,
             native_commands: commands,
-            daemon_witness: %{pid: first.pid, started: first.started, instance: instance}
+            daemon_witness: Map.put(identity, :started, first.started),
+            borrowed_control: decision
           },
           deadline
         )
@@ -371,6 +403,11 @@ defmodule LibTmux.Capabilities do
       state: state,
       supported: state == :supported
     }
+  end
+
+  defp fixed_release?(release) do
+    {:ok, first_fixed} = release(Qualification.since())
+    release >= first_fixed
   end
 
   defp profile(version) do

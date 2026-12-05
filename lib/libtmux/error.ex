@@ -40,6 +40,10 @@ defmodule LibTmux.Error do
         when is_binary(reason) and byte_size(reason) <= 256 ->
           ": " <> reason
 
+        {kind, :connect, %{remedy: remedy}}
+        when kind in [:unsupported_feature, :unsupported_version] and is_binary(remedy) ->
+          ". " <> remedy
+
         _ ->
           ""
       end

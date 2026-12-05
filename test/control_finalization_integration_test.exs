@@ -1,7 +1,7 @@
 defmodule LibTmux.ControlFinalizationIntegrationTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Control, Deadline, Operation, Server}
+  alias LibTmux.{Control, Deadline, Operation}
   alias LibTmux.Control.{Births, Request}
   alias LibTmux.Test.OwnedTmux
 
@@ -10,9 +10,7 @@ defmodule LibTmux.ControlFinalizationIntegrationTest do
 
   test "expired reconnect cannot attach after suspended finalization resumes" do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
 
     parent =
       start_supervised!(%{

@@ -1,6 +1,6 @@
 defmodule LibTmux.ControlTargetIntegrationTest do
   use ExUnit.Case, async: true
-  alias LibTmux.{Codec, Control, Ref, Server}
+  alias LibTmux.{Codec, Control, Ref}
   alias LibTmux.Control.{Births, Request}
   alias LibTmux.Test.OwnedTmux
 
@@ -10,8 +10,7 @@ defmodule LibTmux.ControlTargetIntegrationTest do
   test "disappeared targets fail while existing empty fields remain successful" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: info.socket, cwd: "/", env: %{})
+    server = info.server
 
     assert {ids, 0} =
              OwnedTmux.command(fixture, [
