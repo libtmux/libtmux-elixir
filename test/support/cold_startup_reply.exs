@@ -51,7 +51,7 @@ defmodule LibTmux.Test.ColdReplyProbe do
               )
           end
 
-        returned_at = :erlang.monotonic_time(:nanosecond)
+        returned_at = :erlang.monotonic_time()
 
         send(
           observer,
