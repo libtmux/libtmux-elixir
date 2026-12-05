@@ -13,7 +13,7 @@ defmodule LibTmux.ControlPreReadyIntegrationTest do
   alias LibTmux.Test.OwnedTmux
 
   @moduletag :integration
-  @moduletag skip: LibTmux.Test.TmuxPath.borrowed_control_skip()
+  @moduletag skip: OwnedTmux.borrowed_control_skip(__ENV__)
   @moduletag capture_log: true
   @moduletag reason: "Holds a real native started frame before Guardian initialization completes"
 
@@ -80,6 +80,9 @@ defmodule LibTmux.ControlPreReadyIntegrationTest do
         env: %{},
         control_backport_sha256: LibTmux.Test.TmuxPath.backport_sha256()
       )
+
+    assert {:ok, %{borrowed_control: decision}} = Server.capabilities(server)
+    assert %{state: :qualified} = decision
 
     parent =
       start_supervised!(%{

@@ -114,11 +114,13 @@ version. The pinned action compiles each cell's tmux with bundled libevent and
 passes its binary to `LIBTMUX_TEST_TMUX`. The prebuilt 3.8 fails the argv and
 control-codec integration cases. See [setup-tmux v0.1.0][setup-tmux].
 
-Pristine tmux 3.3 is required for one-shot reads and the borrowed-control
-refusal test. On tmux 3.7 and later, the retirement test reaches the native
-control client. To run it on an older daemon, use a build whose provenance
-includes the [control cleanup fix][control-stop]. Set
-`TMUX_BACKPORT_SHA256` from that build's verified record, then run:
+Pristine tmux 3.3 runs the one-shot and borrowed-control refusal tests. The
+native retirement tests query `Server.capabilities/1` on a private daemon.
+They skip when `borrowed_control.evidence` is `:backport_required`. They
+run on recognized upstream releases starting with tmux 3.7. To run them on
+an older daemon, supply the digest of a build with the
+[control cleanup fix][control-stop]. A digest mismatch fails the tests.
+Set `TMUX_BACKPORT_SHA256` from the build record.
 
 ```console
 $ LIBTMUX_TEST_TMUX=/path/to/patched/tmux \

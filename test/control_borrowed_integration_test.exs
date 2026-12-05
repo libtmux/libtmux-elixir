@@ -9,6 +9,8 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
 
   @moduletag capture_log: true
 
+  @borrowed_control_skip OwnedTmux.borrowed_control_skip(__ENV__)
+
   setup do
     directory = TmuxPath.private_directory(System.tmp_dir!(), "ltx-qualified")
     on_exit(fn -> File.rm_rf!(directory) end)
@@ -25,6 +27,7 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
     # without forwarding it to the daemon.
     File.write!(client, """
     #!/bin/sh
+    if [ "$1" = "-V" ]; then echo "tmux client-only"; exit 0; fi
     for arg do
       if [ "$arg" = "-C" ]; then echo attach >> "$TRACE"; exit 99; fi
     done
@@ -54,11 +57,13 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
     scoped = Control.with_connection(opts, fn _ -> flunk("unqualified control started") end)
     supervised = Supervisor.start_child(parent, Control.child_spec(opts))
 
-    {"tmux " <> version, 0} = System.cmd(TmuxPath.executable(), ["-V"])
+    {version, 0} = OwnedTmux.command(fixture, ["display-message", "-p", ~S"#{version}"])
     version = String.trim(version)
     assert report.daemon_version == version
 
-    if not TmuxPath.upstream_cleanup?(version) do
+    # Check the production decision against the upstream builds in the matrix.
+    if version not in ~w(3.7 3.7a 3.7b 3.7c 3.8) do
+      assert OwnedTmux.borrowed_control_skip(server) =~ "requires a verified backport"
       refute File.exists?(trace), "unqualified control reached the recording client"
 
       for result <- [direct, scoped] do
@@ -94,11 +99,14 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
       assert {:ok, %{borrowed_control: %{state: :unverified, evidence: :digest_mismatch}}} =
                Server.capabilities(wrong)
 
+      refute OwnedTmux.borrowed_control_skip(wrong)
+
       assert {:error, %Error{certainty: :no_write}} =
                Control.start_link(Keyword.put(opts, :server, wrong))
 
       refute File.exists?(trace)
     else
+      refute OwnedTmux.borrowed_control_skip(server)
       assert %{state: :qualified, evidence: :upstream_release} = report.borrowed_control
       assert File.read!(trace) == "attach\nattach\nattach\n"
     end
@@ -110,7 +118,7 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
     assert {:ok, %{server_exited: true, pane_exited: true}} = OwnedTmux.close(fixture)
   end
 
-  @tag skip: TmuxPath.borrowed_control_skip()
+  @tag skip: @borrowed_control_skip
   test "a retired client cannot reconnect through a replacement socket", %{directory: dir} do
     first = start_supervised!(Supervisor.child_spec({OwnedTmux, []}, id: :first))
     other = start_supervised!(Supervisor.child_spec({OwnedTmux, []}, id: :other))
@@ -149,7 +157,7 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
     end
   end
 
-  @tag skip: TmuxPath.borrowed_control_skip()
+  @tag skip: @borrowed_control_skip
   test "a restarted root can retry qualification without spending its next epoch", %{
     directory: dir
   } do
@@ -211,7 +219,7 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
     assert :ok = Control.close(reconnected)
   end
 
-  @tag skip: TmuxPath.borrowed_control_skip()
+  @tag skip: @borrowed_control_skip
   test "losing the last reconnect caller cancels its qualification", %{directory: dir} do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)

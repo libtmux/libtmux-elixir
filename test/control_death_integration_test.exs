@@ -13,7 +13,7 @@ defmodule LibTmux.ControlDeathIntegrationTest do
   alias LibTmux.Test.OwnedTmux
 
   @moduletag :integration
-  @moduletag skip: LibTmux.Test.TmuxPath.borrowed_control_skip()
+  @moduletag skip: OwnedTmux.borrowed_control_skip(__ENV__)
   @moduletag capture_log: true
   @moduletag reason: "Qualifies real actor death, inert restart and native retirement"
 

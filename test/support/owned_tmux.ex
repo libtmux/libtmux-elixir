@@ -9,7 +9,7 @@ defmodule LibTmux.Test.OwnedTmux do
 
   @call_ms 30_000
 
-  alias LibTmux.{Command, Deadline, Server}
+  alias LibTmux.{Command, Deadline, Error, Server}
   alias LibTmux.Test.{Processes, TmuxPath}
   alias LibTmux.Transport.OneShot
 
@@ -23,6 +23,55 @@ defmodule LibTmux.Test.OwnedTmux do
 
   def close(fixture), do: GenServer.call(fixture, :close, @call_ms)
   def alive?(fixture), do: GenServer.call(fixture, :alive)
+
+  # ExUnit reads skip tags before setup. A supplied backport receipt always
+  # goes through the selected test, where control verifies the actual daemon.
+  def borrowed_control_skip(%Macro.Env{} = env) do
+    with true <- may_run?(env),
+         nil <- TmuxPath.backport_sha256(),
+         executable when is_binary(executable) <- TmuxPath.available(),
+         {:ok, server} <- Server.start(executable: executable) do
+      try do
+        borrowed_control_skip(server)
+      after
+        :ok = Server.stop(server)
+      end
+    else
+      other -> skip_reason(other)
+    end
+  end
+
+  def borrowed_control_skip(%Server{} = server) do
+    skip_reason(Server.capabilities(server))
+  end
+
+  defp skip_reason(
+         {:ok,
+          %{
+            daemon_version: version,
+            borrowed_control: %{state: :unverified, evidence: :backport_required}
+          }}
+       ),
+       do: "tmux #{version} requires a verified backport for borrowed control"
+
+  defp skip_reason({:error, %Error{details: %{cleanup: :unknown}} = error}), do: raise(error)
+  defp skip_reason(_), do: false
+
+  # A file or module filter can rule out the probe at collection time.
+  # ExUnit resolves individual test names and lines after the tests register.
+  defp may_run?(%{module: module, file: file}) do
+    options = ExUnit.configuration()
+    tags = %{module: module, file: file, integration: true}
+
+    includes =
+      Enum.map(options[:include], fn
+        {:location, {path, _lines}} -> {:location, path}
+        {key, _} = filter when key in [:module, :file, :location] -> filter
+        _ -> :integration
+      end)
+
+    !options[:dry_run] and ExUnit.Filters.eval(includes, [:integration], tags, []) == :ok
+  end
 
   def watch_exit(info), do: watch_processes([info.server_pid, info.pane_pid])
 
