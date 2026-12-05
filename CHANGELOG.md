@@ -74,6 +74,9 @@ Notable changes to `libtmux`.
   daemon’s environment. (#176)
 - Read oversized pane listings in bounded batches under the existing
   response limit. (#138)
+- Read MCP operation outcomes even when the journal exceeds the response
+  limit. Observation pages account for JSON encoding before consuming their
+  cursor. (#180, #181)
 - Coalesce control Router retirement notices to keep the Manager's pending
   hints bounded across slot reuse. (#153)
 - Run an owned Program when the server socket occupies all 107 usable bytes
