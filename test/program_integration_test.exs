@@ -37,6 +37,48 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "two application panes render the same screen and report distinct exits" do
+      with_program_server(fn server, target ->
+        source = ~S"""
+        /bin/stty -echo || exit 125
+        printf 'ready'
+        IFS= read -r token || exit 125
+        printf '%s\n' "$token" > "$1" || exit 125
+        printf '\r\033[Kprogress %s\r\033[Kdone' "$2"
+        exit "$3"
+        """
+
+        observations =
+          for {job, status} <- [{"A", 0}, {"B", 7}] do
+            receipt = Path.join(Path.dirname(server.socket), "receipt-#{job}")
+            argv = ["/bin/sh", "-c", source, "job", receipt, job, Integer.to_string(status)]
+            assert {:ok, program} = Program.start(server, target, argv)
+            identities = Enum.map([program.pid, program.launcher], &Processes.identity!/1)
+
+            assert {:ok, _} = Pane.wait_for_text(server, program.pane, "ready", timeout: 2_000)
+            token = "input #{job}; $HOME"
+            assert :ok = Program.send_text(program, token)
+            assert :ok = Program.send_keys(program, ["Enter"])
+
+            assert {:ok, %{exit: exit, screen: screen, cleanup: :retired}} = await(program)
+            assert File.read!(receipt) == token <> "\n"
+            assert String.trim_trailing(screen) == "done"
+            assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 2_000)
+            assert :ok = Processes.await_exit(identities)
+            {program.pane.id, screen, exit}
+          end
+
+        [{pane_a, screen_a, exit_a}, {pane_b, screen_b, exit_b}] = observations
+        refute pane_a == pane_b
+        assert screen_a == screen_b
+        assert exit_a == {:status, 0}
+        assert exit_b == {:status, 7}
+
+        assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+        assert pane.id == target.id
+      end)
+    end
+
     test "owning run confirms timeout cancellation and removes its accepted pane" do
       with_program_server(fn server, target ->
         fifo = Path.join(Path.dirname(server.socket), "wait-for-writer")
