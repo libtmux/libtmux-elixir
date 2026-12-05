@@ -19,28 +19,32 @@ defmodule SplitArgvLifetime do
   alias LibTmux.{Control, Pane, Ref, Server}
   [tmux, socket, session, lane, program, expected] = System.argv()
   {:ok, _} = Application.ensure_all_started(:libtmux)
-  server = Server.new(executable: tmux, socket: socket, env: %{})
+  server = Server.new(executable: tmux, socket: socket, env: %{},
+    control_backport_sha256: System.get_env("LIBTMUX_TEST_CONTROL_BACKPORT_SHA256"))
   {:ok, snapshot} = Server.snapshot(server)
   {:ok, ref} = Ref.from_observation(snapshot.panes["%0"])
   call = fn connection ->
     %{id: value} = Pane.split!(connection, ref, command: {:argv, [program]})
     value
   end
-  id =
+  result =
     case lane do
-      "one_shot" -> call.(server)
+      "one_shot" ->
+        pane = call.(server)
+        {:ok, report} = Server.capabilities(server)
+        %{pane: pane, tmux: report.daemon_version, borrowed_control: report.borrowed_control}
       "control" ->
-        {:ok, id} =
+        {:ok, pane} =
           Control.with_connection(
             [server: server, session: {:existing, session}, lane: :host_qualified], call)
-        id
+        %{pane: pane}
     end
   for module <- Application.spec(:libtmux, :modules) do
     true = Code.ensure_loaded?(module)
     path = module |> :code.which() |> List.to_string() |> Path.dirname() |> Path.expand()
     true = path == Path.expand(expected)
   end
-  IO.puts(JSON.encode!(%{pane: id, helper: LibTmux.Transport.Native.executable()}))
+  IO.puts(JSON.encode!(Map.put(result, :helper, LibTmux.Transport.Native.executable())))
   """
 
   def run(elixir, ebin, package) do
@@ -64,37 +68,49 @@ defmodule SplitArgvLifetime do
       :ok = :socket.listen(listener)
 
       try do
-        helper =
-          for lane <- ["one_shot", "control"], reduce: nil do
-            _ ->
-              lane(lane, %{
-                server: server,
-                session: session,
-                listener: listener,
-                directory: directory,
-                program: program,
-                tmux: tmux,
-                elixir: elixir,
-                ebin: ebin,
-                package: package
-              })
-          end
+        context = %{
+          server: server,
+          session: session,
+          listener: listener,
+          directory: directory,
+          program: program,
+          tmux: tmux,
+          elixir: elixir,
+          ebin: ebin,
+          package: package
+        }
+
+        %{"helper" => helper, "tmux" => version, "borrowed_control" => decision} =
+          lane("one_shot", context)
 
         invalid_helper_arguments(helper, program)
         removed_copy(server, listener, helper, program, directory)
+
+        control =
+          case decision do
+            %{"state" => "qualified", "evidence" => evidence} ->
+              %{"helper" => ^helper} = lane("control", context)
+              %{status: "passed", evidence: evidence}
+
+            %{"state" => "unverified", "evidence" => "backport_required"} ->
+              %{status: "skipped", evidence: "backport_required"}
+
+            other ->
+              raise "cannot qualify borrowed control on tmux #{version}: #{inspect(other)}"
+          end
+
+        %{
+          singleton_argv: "ok",
+          creating_beam_exited: true,
+          respawn: "ok",
+          removed_copy_respawn_exit: 1,
+          tmux: version,
+          borrowed_control: control
+        }
       after
         :socket.close(listener)
       end
     end)
-
-    IO.puts(
-      JSON.encode!(%{
-        singleton_argv: "ok",
-        creating_beam_exited: true,
-        respawn: "ok",
-        removed_copy_respawn_exit: 1
-      })
-    )
   end
 
   defp lane(lane, context) do
@@ -118,7 +134,8 @@ defmodule SplitArgvLifetime do
         stderr_to_stdout: true
       )
 
-    %{"pane" => pane, "helper" => helper} = output |> String.trim() |> JSON.decode!()
+    result = output |> String.trim() |> JSON.decode!()
+    %{"pane" => pane, "helper" => helper} = result
     helper = Path.expand(helper)
     true = String.starts_with?(helper, Path.expand(context.package) <> "/")
 
@@ -132,7 +149,7 @@ defmodule SplitArgvLifetime do
       tmux!(context.server, "kill-pane", ["-t", pane])
     end
 
-    helper
+    Map.put(result, "helper", helper)
   end
 
   defp invalid_helper_arguments(helper, program) do
@@ -223,4 +240,4 @@ defmodule SplitArgvLifetime do
   end
 end
 
-SplitArgvLifetime.run(elixir, ebin, package)
+SplitArgvLifetime.run(elixir, ebin, package) |> JSON.encode!() |> IO.puts()
