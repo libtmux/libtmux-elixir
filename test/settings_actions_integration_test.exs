@@ -160,6 +160,65 @@ defmodule LibTmux.SettingsActionsIntegrationTest do
     end)
   end
 
+  test "the second indexed option read checks a hook installed during the first read" do
+    with_server(fn server, %{session: session} ->
+      assert {:ok, _} = Option.set(server, session, {"status-format", 8}, "present")
+      hook = ["-t", session.id, "after-show-options"]
+      pause = "wait-for -S option-index-read ; wait-for option-index-release"
+      assert {:ok, _} = Server.run(server, Command.new("set-hook", hook ++ [pause]))
+
+      read = Task.async(fn -> Option.get(server, session, {"status-format", 7}) end)
+
+      try do
+        assert {:ok, _} = Server.run(server, Command.new("wait-for", ["option-index-read"]))
+
+        diagnostic = Command.new("display-message", ["-p", "status-format[7] ''"])
+        commands = "wait-for -S option-array-read ; " <> Command.render(diagnostic)
+        assert {:ok, _} = Server.run(server, Command.new("set-hook", hook ++ [commands]))
+      after
+        assert {:ok, _} =
+                 Server.run(server, Command.new("wait-for", ["-S", "option-index-release"]))
+      end
+
+      result = Task.await(read)
+      assert {:ok, _} = Server.run(server, Command.new("wait-for", ["option-array-read"]))
+
+      assert {:error, %Error{kind: :unqualified_hook, details: %{hook: "after-show-options"}}} =
+               result
+    end)
+  end
+
+  test "option reads return the native validation error when their command exceeds the frame limit" do
+    with_server(fn server, %{session: session} ->
+      assert {:ok, _} = Option.set(server, session, "@memo", "present")
+      plain = Command.new("show-options", ["-t", session.id, "-qv", "--", "@memo"])
+      pad = :binary.copy("x", 12_000)
+
+      descriptor =
+        Server.new(
+          executable: server.executable,
+          socket: server.socket,
+          cwd: "/",
+          env: %{"PAD_A" => pad, "PAD_B" => pad, "PAD_C" => ""}
+        )
+
+      assert {:ok, payload} = Server.prepare_command(descriptor, plain)
+      remaining = 32_720 - byte_size(payload)
+      padded = %{descriptor | env: Map.put(descriptor.env, "PAD_C", :binary.copy("x", remaining))}
+
+      assert {:ok, %{stdout: "present\n"}} = Server.run(padded, plain)
+      assert {:ok, _} = Server.run(padded, Server.probe_command(:daemon_identity))
+
+      assert {:error,
+              %Error{
+                kind: :invalid_command,
+                phase: :validation,
+                certainty: :no_write,
+                path: [:process, :frame]
+              }} = Option.get(padded, session, "@memo")
+    end)
+  end
+
   test "a rejected option or hook cannot fire after-display-message during validation" do
     with_server(fn server, %{session: session} ->
       {:ok, _} =

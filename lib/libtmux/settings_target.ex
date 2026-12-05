@@ -51,8 +51,12 @@ defmodule LibTmux.SettingsTarget do
 
   def run(%{server: server, deadline: deadline}, %Command{} = command) do
     case Deadline.remaining(deadline) do
-      0 -> {:error, %Error{kind: :timeout, phase: :command, certainty: :no_write}}
-      _remaining -> Server.run(server, command, deadline: deadline)
+      0 ->
+        {:error, %Error{kind: :timeout, phase: :command, certainty: :no_write}}
+
+      _remaining ->
+        with {:ok, _payload} <- Server.prepare_command(server, command),
+             do: Server.run(server, command, deadline: deadline)
     end
   end
 

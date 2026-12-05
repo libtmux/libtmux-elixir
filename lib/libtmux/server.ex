@@ -149,7 +149,8 @@ defmodule LibTmux.Server do
 
   `LibTmux.Option.get/4` and `LibTmux.Pane.capture/3` read command output
   on an ordinary tmux client. A read hook can print to that same client.
-  These calls check the applicable session hook before using the output.
+  Each native read checks the applicable session hook on the same client.
+  Keep hook configuration and command aliases stable during that read.
 
   A hook may contain native `wait-for` commands with no flag or one of
   `-L`, `-S` and `-U`. Channel names may use ASCII letters, digits,
