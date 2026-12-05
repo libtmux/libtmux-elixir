@@ -79,27 +79,6 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
-    test "runs at the owned server socket path limit" do
-      parent = TmuxPath.private_directory(System.tmp_dir!(), "program-root")
-      on_exit(fn -> File.rm_rf!(parent) end)
-      socket_suffix = "/libtmux-0000000000000000/tmux.sock"
-      padding = 107 - byte_size(parent <> "/" <> socket_suffix)
-      root = Path.join(parent, String.duplicate("x", padding))
-      File.mkdir!(root)
-
-      with_program_server(
-        TmuxPath.executable(),
-        fn server, target ->
-          assert byte_size(server.socket) == 107
-          assert {:ok, _report} = Program.capabilities(server, target)
-
-          assert {:ok, %{exit: {:status, 0}, pane_cleanup: :removed}} =
-                   Program.run(server, target, ["/usr/bin/true"])
-        end,
-        root: root
-      )
-    end
-
     test "owning run confirms timeout cancellation and removes its accepted pane" do
       with_program_server(fn server, target ->
         fifo = Path.join(Path.dirname(server.socket), "wait-for-writer")
@@ -120,6 +99,27 @@ defmodule LibTmux.ProgramIntegrationTest do
         assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
         assert pane.id == target.id
       end)
+    end
+
+    test "runs at the owned server socket path limit" do
+      parent = TmuxPath.private_directory("/tmp", "program-root")
+      on_exit(fn -> File.rm_rf!(parent) end)
+      socket_suffix = "/libtmux-0000000000000000/tmux.sock"
+      padding = 107 - byte_size(parent <> "/" <> socket_suffix)
+      root = Path.join(parent, String.duplicate("x", padding))
+      File.mkdir!(root)
+
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          assert byte_size(server.socket) == 107
+          assert {:ok, _report} = Program.capabilities(server, target)
+
+          assert {:ok, %{exit: {:status, 0}, pane_cleanup: :removed}} =
+                   Program.run(server, target, ["/usr/bin/true"])
+        end,
+        root: root
+      )
     end
 
     test "a fast replacement cannot lend its screen or be removed by an older handle" do
