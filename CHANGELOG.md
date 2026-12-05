@@ -62,6 +62,10 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
+- Refuse borrowed control on daemons without verified cleanup support before
+  attaching. One-shot operations still support tmux 3.3.
+  [Qualifying a borrowed server](docs/managed-control.md#borrowed-servers). (#5)
+
 - Include OTP's `:crypto` application in Mix releases that use libtmux
   to start private servers. (#137)
 - Keep the first failure and its stacktrace when the advanced capture

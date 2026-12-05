@@ -77,7 +77,11 @@ boundaries.
 On pristine tmux 3.3 and 3.3a, a control client that disconnects during
 startup can cause a borrowed daemon to exit, taking its sessions with
 it. tmux 3.7 is the first tagged release with the guard for partially
-initialized control clients. Older builds can carry the same guard.
+initialized control clients. For older releases, supply the SHA-256 of a build with the backport when
+qualifying a borrowed server. The library matches it against the running
+daemon executable in procfs. A socket replacement must pass the peer PID
+and process start-tick checks before a control client can attach.
+[Borrowed server setup](managed-control.md#borrowed-servers)
 [Upstream change](https://github.com/tmux/tmux/commit/31c93c483afa4f94ef2091c8d9f25db4731d0e7f)
 
 ## Building and distribution

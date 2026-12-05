@@ -1,12 +1,14 @@
 #define _GNU_SOURCE
 #include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdint.h>
@@ -367,14 +369,11 @@ static void exec_result(struct state *s) {
     else if (errno != EINTR && errno != EAGAIN) { close_fd(&s->exec_fd); fail(s, 2, errno); }
 }
 
-/* A tmux pane runs this launcher before it runs the application. The
- * connected owner releases the child and can cancel it without using keys.
- * The application's stdin, stdout and stderr remain the pane's PTY. */
-static int program_connect(const char *path) {
+static int connect_unix(const char *path, int flags) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     if (strlen(path) >= sizeof address.sun_path) return -1;
     strcpy(address.sun_path, path);
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | flags, 0);
     if (fd == -1) return -1;
     if (connect(fd, (struct sockaddr *)&address, sizeof address) == -1) {
         close(fd); return -1;
@@ -382,6 +381,85 @@ static int program_connect(const char *path) {
     return fd;
 }
 
+static int control_number(const char *text, uint64_t *value) {
+    if (*text < '0' || *text > '9') return -1;
+    char *end;
+    errno = 0;
+    unsigned long long parsed = strtoull(text, &end, 10);
+    if (errno || *end || parsed == 0 || parsed > UINT64_MAX) return -1;
+    *value = parsed;
+    return 0;
+}
+
+static int control_start_ticks(pid_t pid, uint64_t *ticks) {
+    char path[64], stat_line[8192];
+    snprintf(path, sizeof path, "/proc/%ld/stat", (long)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd == -1) return -1;
+    ssize_t size = read(fd, stat_line, sizeof stat_line - 1);
+    close(fd);
+    if (size <= 0 || (size_t)size == sizeof stat_line - 1) return -1;
+    stat_line[size] = '\0';
+
+    /* Field 2 can contain spaces and closing parentheses. */
+    char *field = strrchr(stat_line, ')');
+    if (!field) return -1;
+    for (int number = 3; number <= 22; number++) {
+        field = strchr(field, ' ');
+        if (!field) return -1;
+        field++;
+    }
+    char *end = strchr(field, ' ');
+    if (!end) return -1;
+    *end = '\0';
+    return control_number(field, ticks);
+}
+
+static int control_failure(const char *reason) {
+    fprintf(stderr, "libtmux_io: %s\n", reason);
+    return 122;
+}
+
+static int control_client(const char *pid, const char *start, const char *path, char **argv) {
+    uint64_t expected_pid, expected_ticks;
+    if (control_number(pid, &expected_pid) == -1 || expected_pid > INT_MAX ||
+        control_number(start, &expected_ticks) == -1 || path[0] != '/' ||
+        argv[0][0] != '/' || strcmp(argv[1], "-N") != 0 ||
+        strcmp(argv[2], "-S") != 0 || strcmp(argv[3], path) != 0)
+        return control_failure("invalid borrowed control client arguments");
+
+    /* Resolve the socket once. The pin survives exec and closes with the client. */
+    int pin = open(path, O_PATH | O_CLOEXEC);
+    struct stat info;
+    if (pin == -1 || fstat(pin, &info) == -1 || !S_ISSOCK(info.st_mode))
+        return control_failure("cannot pin borrowed socket");
+    char pinned_path[64];
+    snprintf(pinned_path, sizeof pinned_path, "/proc/self/fd/%d", pin);
+
+    int peer_fd = connect_unix(pinned_path, SOCK_NONBLOCK);
+    if (peer_fd == -1) return control_failure("cannot identify borrowed socket peer");
+    struct ucred peer;
+    socklen_t size = sizeof peer;
+    int peer_result = getsockopt(peer_fd, SOL_SOCKET, SO_PEERCRED, &peer, &size);
+    close(peer_fd);
+    if (peer_result == -1 || size != sizeof peer || peer.pid <= 0)
+        return control_failure("cannot identify borrowed socket peer");
+    uint64_t ticks;
+    if (peer.pid != (pid_t)expected_pid || control_start_ticks(peer.pid, &ticks) == -1 ||
+        ticks != expected_ticks)
+        return control_failure("borrowed socket peer changed");
+
+    /* Socket activation can skip tmux's client connect even when -N is set. */
+    if (unsetenv("LISTEN_PID") == -1 || fcntl(pin, F_SETFD, 0) == -1)
+        return control_failure("cannot prepare borrowed control client");
+    argv[3] = pinned_path;
+    execv(argv[0], argv);
+    return control_failure("cannot execute tmux client");
+}
+
+/* A tmux pane runs this launcher before it runs the application. The
+ * connected owner releases the child and can cancel it without using keys.
+ * The application's stdin, stdout and stderr remain the pane's PTY. */
 static int program_command(int fd, int timeout) {
     struct pollfd input = {fd, POLLIN, 0};
     int ready = poll(&input, 1, timeout);
@@ -492,7 +570,7 @@ static int program_pane(const char *path, const char *cwd, char **env,
     signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
     if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1) return 122;
-    int fd = program_connect(path);
+    int fd = connect_unix(path, 0);
     if (fd == -1) return 122;
     if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
         return 122;
@@ -526,6 +604,10 @@ static int program_pane(const char *path, const char *cwd, char **env,
 int main(int argc, char **argv) {
     /* tmux treats one command argument as shell text; preserve singleton argv. */
     if (argc != 1) {
+        if (strcmp(argv[1], "--control-client") == 0) {
+            if (argc < 10) return control_failure("invalid borrowed control client arguments");
+            return control_client(argv[2], argv[3], argv[4], argv + 5);
+        }
         if (argc >= 6 && strcmp(argv[1], "--program-pane") == 0) {
             char *end;
             unsigned long count = strtoul(argv[4], &end, 10);

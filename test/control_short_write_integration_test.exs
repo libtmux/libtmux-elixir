@@ -1,7 +1,7 @@
 defmodule LibTmux.ControlShortWriteIntegrationTest do
   use ExUnit.Case, async: false
 
-  alias LibTmux.{Control, Deadline, Operation, Server}
+  alias LibTmux.{Control, Deadline, Operation}
   alias LibTmux.Control.{Births, Records, Request}
   alias LibTmux.Test.OwnedTmux
 
@@ -101,9 +101,7 @@ defmodule LibTmux.ControlShortWriteIntegrationTest do
     on_exit(fn -> :socket.close(socket) end)
     assert :ok = :socket.bind(socket, %{family: :local, path: socket_path})
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: tmux_socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: tmux_socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
 
     parent =
       start_supervised!(%{

@@ -463,10 +463,20 @@ defmodule LibTmux.ExampleCheck do
       "singleton_argv" => "ok",
       "creating_beam_exited" => true,
       "respawn" => "ok",
-      "removed_copy_respawn_exit" => 1
+      "removed_copy_respawn_exit" => 1,
+      "tmux" => version,
+      "borrowed_control" => %{"status" => status, "evidence" => evidence}
     } = result
 
-    IO.puts("PASS: packed singleton argv survives caller exit; retained-path respawn qualified")
+    IO.puts("PASS: packed one-shot singleton argv survives caller exit and respawns")
+
+    case status do
+      "passed" ->
+        IO.puts("PASS: packed borrowed-control singleton argv on tmux #{version} (#{evidence})")
+
+      "skipped" ->
+        IO.puts("SKIP: packed borrowed-control singleton argv on tmux #{version} (#{evidence})")
+    end
   end
 
   # A failing caller still reaches teardown; a halted VM leaves its server to

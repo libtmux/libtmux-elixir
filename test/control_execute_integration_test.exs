@@ -1,6 +1,6 @@
 defmodule LibTmux.ControlExecuteIntegrationTest do
   use ExUnit.Case, async: true
-  alias LibTmux.{Control, Operation, Server}
+  alias LibTmux.{Control, Operation}
   alias LibTmux.Control.{Admission, Births, ExecutionError}
   alias LibTmux.Control.Request
   alias LibTmux.Test.OwnedTmux
@@ -11,8 +11,7 @@ defmodule LibTmux.ControlExecuteIntegrationTest do
   test "caller death reclaims after the operation retires and timeout leaves inspectable work" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: info.socket)
+    server = info.server
 
     {:ok, root, control} =
       Control.start_link(
@@ -135,8 +134,7 @@ defmodule LibTmux.ControlExecuteIntegrationTest do
   test "128 sequential executions reclaim operation and receipt capacity before returning" do
     fixture = start_supervised!({OwnedTmux, []})
     info = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: info.socket)
+    server = info.server
 
     for limits <- [[], [capacity: 1, waiter_capacity: 1, metadata_capacity: 1]] do
       {:ok, root, control} =

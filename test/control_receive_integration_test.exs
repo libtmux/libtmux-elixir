@@ -1,6 +1,6 @@
 defmodule LibTmux.ControlReceiveIntegrationTest do
   use ExUnit.Case, async: true
-  alias LibTmux.{Codec, Control, Deadline, Operation, Server}
+  alias LibTmux.{Codec, Control, Deadline, Operation}
   alias LibTmux.Control.{Births, Request}
   alias LibTmux.Test.{OwnedTmux, Processes}
 
@@ -17,9 +17,7 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
   @tag :queued_reply
   test "native exit preserves a queued large reply and its registered waiter", %{signal: signal} do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
     value = String.duplicate("\n", 6000)
     assert {"", 0} = OwnedTmux.command(fixture, ["set-option", "-s", "@receive_tail", value])
 
@@ -161,9 +159,7 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
 
   test "a late TERM request names an already retired client", %{signal: signal} do
     fixture = start_supervised!({OwnedTmux, []})
-    %{socket: socket} = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
-    server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+    %{server: server} = OwnedTmux.info(fixture)
     options = [server: server, session: {:existing, "$0"}, lane: :host_qualified]
 
     assert {:ok, watcher} =
@@ -190,9 +186,7 @@ defmodule LibTmux.ControlReceiveIntegrationTest do
       signal: signal
     } do
       fixture = start_supervised!({OwnedTmux, []})
-      %{socket: socket} = OwnedTmux.info(fixture)
-      executable = LibTmux.Test.TmuxPath.executable()
-      server = Server.new(executable: executable, socket: socket, cwd: "/", env: %{})
+      %{server: server} = OwnedTmux.info(fixture)
       value = String.duplicate("\n", 6000)
       assert {"", 0} = OwnedTmux.command(fixture, ["set-option", "-s", "@receive_tail", value])
 

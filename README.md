@@ -118,7 +118,7 @@ $ mix deps.get
 - Linux with kernel headers and a C11 compiler to build the I/O helper
 
 On tmux versions before 3.7, attaching a managed control client to an existing
-server requires the [control cleanup fix](docs/ownership.md#accounting-and-scope).
+server requires a [verified backport](docs/managed-control.md#borrowed-servers).
 
 The core uses no NIF or third-party runtime packages. See
 [Packages and support](docs/implementation.md#packages-and-support) for the tested versions.
@@ -369,9 +369,8 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
   exported functions; the [changelog](CHANGELOG.md) marks each break. Pin an
   exact version to avoid one.
 - **Linux.** The helper that owns tmux processes needs Linux.
-- **tmux.** The core starts at 3.3. For managed control on a server you already
-  run, use tmux 3.7 or a build with the [control cleanup fix](docs/ownership.md#accounting-and-scope).
-  An unpatched 3.3 or 3.3a daemon can lose its sessions during attachment.
+- **tmux.** One-shot operations support 3.3 or newer. Managed control on a
+  borrowed daemon requires 3.7 or a [verified backport](docs/managed-control.md#borrowed-servers).
 
 ## What it leaves out
 

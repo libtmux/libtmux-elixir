@@ -48,11 +48,11 @@ defmodule LibTmux.ControlPublicStartTest do
     server = %{options()[:server] | env: %{"KEEP" => value, "TMUX" => "ambient"}}
     spec = Control.child_spec(Keyword.put(options(), :server, server))
     %{start: {_module, _function, [prepared]}} = spec
-    payload = prepared.options[:payload]
+    payload = prepared.target
 
     assert byte_size(payload) < 32_768
     assert :binary.referenced_byte_size(payload) == byte_size(payload)
-    assert :binary.match(payload, "KEEP=") != :nomatch
+    assert :binary.match(payload, "KEEP") != :nomatch
     assert :binary.match(payload, "ambient") == :nomatch
     refute Map.has_key?(prepared, :server)
   end
@@ -69,10 +69,10 @@ defmodule LibTmux.ControlPublicStartTest do
       %{start: {_module, _function, [prepared]}} =
         Control.child_spec(Keyword.put(options(), :server, server))
 
-      payload = prepared.options[:payload]
+      payload = prepared.target
 
-      assert :binary.match(payload, "TMUX=ambient-tmux") != :nomatch == kept?
-      assert :binary.match(payload, "TMUX_PANE=ambient-pane") != :nomatch == kept?
+      assert :binary.match(payload, "ambient-tmux") != :nomatch == kept?
+      assert :binary.match(payload, "ambient-pane") != :nomatch == kept?
     end
   end
 

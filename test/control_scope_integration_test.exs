@@ -1,6 +1,6 @@
 defmodule LibTmux.ControlScopeIntegrationTest do
   use ExUnit.Case, async: true
-  alias LibTmux.{Control, Server}
+  alias LibTmux.{Control}
   alias LibTmux.Control.{Births, Request}
   alias LibTmux.Test.OwnedTmux
   @moduletag :integration
@@ -151,10 +151,9 @@ defmodule LibTmux.ControlScopeIntegrationTest do
 
   defp options(fixture) do
     info = OwnedTmux.info(fixture)
-    executable = LibTmux.Test.TmuxPath.executable()
 
     [
-      server: Server.new(executable: executable, socket: info.socket),
+      server: info.server,
       session: {:existing, "$0"},
       lane: :host_qualified,
       timeout: 800
