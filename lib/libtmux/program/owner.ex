@@ -4,7 +4,15 @@ defmodule LibTmux.Program.Owner do
 
   alias LibTmux.Deadline
 
-  defstruct [:socket, :monitors, :release_from, :deadline, result: :provisional, cancelled: false]
+  defstruct [
+    :socket,
+    :monitors,
+    :release_from,
+    :deadline,
+    :completion,
+    result: :provisional,
+    cancelled: false
+  ]
 
   def attach(socket, lifetime, daemon, deadline) do
     with {:ok, remaining} <- remaining(deadline),
@@ -18,6 +26,20 @@ defmodule LibTmux.Program.Owner do
           Process.exit(owner, :kill)
           error
       end
+    end
+  end
+
+  def wait_for_completion(completion, deadline) do
+    monitor = Process.monitor(completion)
+
+    try do
+      receive do
+        {:DOWN, ^monitor, :process, ^completion, _reason} -> :ok
+      after
+        Deadline.remaining(deadline) -> :timeout
+      end
+    after
+      Process.demonitor(monitor, [:flush])
     end
   end
 
@@ -51,6 +73,11 @@ defmodule LibTmux.Program.Owner do
 
   def handle_call(:result, _from, state), do: {:reply, state.result, state}
 
+  def handle_call(:join, _from, %{result: :running, completion: completion} = state),
+    do: {:reply, {:pending, completion}, state}
+
+  def handle_call(:join, _from, state), do: {:reply, state.result, state}
+
   def handle_call({:cancel, deadline}, _from, %{result: :running, cancelled: false} = state) do
     with {:ok, remaining} <- remaining(deadline),
          :ok <- :inet.setopts(state.socket, send_timeout: min(remaining, 50)),
@@ -71,8 +98,11 @@ defmodule LibTmux.Program.Owner do
          {child, "\n"} when child > 0 <- Integer.parse(child),
          {:ok, _remaining} <- remaining(state.deadline),
          :ok <- :inet.setopts(socket, active: :once) do
+      completion = completion_signal()
       GenServer.reply(state.release_from, {:ok, child})
-      {:noreply, %{state | result: :running, release_from: nil, deadline: nil}}
+
+      {:noreply,
+       %{state | result: :running, completion: completion, release_from: nil, deadline: nil}}
     else
       {:error, reason} -> release_failed(state, reason)
       _ -> release_failed(state, release_error(frame))
@@ -81,7 +111,7 @@ defmodule LibTmux.Program.Owner do
 
   def handle_info({:tcp, socket, frame}, %{socket: socket, result: :running} = state) do
     :gen_tcp.close(socket)
-    {:noreply, %{state | result: decode(frame)}}
+    settle(state, decode(frame))
   end
 
   def handle_info({:tcp_closed, socket}, %{socket: socket} = state),
@@ -99,9 +129,27 @@ defmodule LibTmux.Program.Owner do
   defp channel_lost(%{result: :releasing} = state, reason), do: release_failed(state, reason)
 
   defp channel_lost(%{result: :running} = state, reason),
-    do: {:noreply, %{state | result: {:error, {:unknown_cleanup, reason}}}}
+    do: settle(state, {:error, {:unknown_cleanup, reason}})
 
   defp channel_lost(state, _reason), do: {:noreply, state}
+
+  defp completion_signal do
+    owner = self()
+
+    spawn(fn ->
+      monitor = Process.monitor(owner)
+
+      receive do
+        {:DOWN, ^monitor, :process, ^owner, _reason} -> :ok
+      end
+    end)
+  end
+
+  defp settle(state, result) do
+    # The signal wakes callers. This owner retains the native evidence.
+    Process.exit(state.completion, :shutdown)
+    {:noreply, %{state | result: result, completion: nil}}
+  end
 
   defp release_error(frame) do
     case decode(frame) do
