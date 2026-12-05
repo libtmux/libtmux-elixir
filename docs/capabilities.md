@@ -97,12 +97,10 @@ supported range. An older tmux can already provide the primitive.
 | `pane-generation-fence` | Invalidate a per-pane marker on respawn and guard a same-queue action | 3.8 |
 | `pane-rendered-history` | Observe retained and discarded rows around rendered capture | 3.8 |
 
-Each decision includes a link to pinned tmux source. These are tmux primitives,
-not implemented Elixir Program operations. The registry covers known source
-profiles from 3.3 through 3.8, including listed letter releases. Unknown patches,
-prereleases and future releases return `unsupported_version` with the observed
-release and minimum. Parsed ordering does not establish support for an unknown
-profile. Runtime compatibility has its own [support cells](implementation.md).
+Each decision links to the pinned tmux source for that primitive. The registry
+covers known releases from 3.3 through 3.8, including listed letter releases.
+Unknown patches, prereleases and future releases return `unsupported_version`
+with the observed release and minimum. See the [tested runtime combinations](implementation.md#packages-and-support).
 
 ## Read a daemon's advertised commands
 
@@ -133,11 +131,12 @@ All command observations require the same native bootstrap described below.
   [implementation status](implementation.md).
 - Both calls use one monotonic timeout, default 1000ms, with the existing
   bounded transport and cleanup errors. A timeout is not authority to replay.
-- A report is captured data. Pure checks do not authenticate future commands
-  or turn the report into an ownership token. A future managed Program API
-  needs its own current capability and generation checks before effects.
+- A report describes the daemon at the time of discovery. `Program.run/4`
+  checks the current daemon and pane before starting an application.
+  See [owned programs](owned-program-concept.md).
 
-The exhaustive command, flag, option and hook map remains in
-[the release-map proposal](https://github.com/libtmux/libtmux-elixir/issues/81).
-[Managed Program ownership](https://github.com/libtmux/libtmux-elixir/issues/89),
-readiness/streaming and MCP are separate work.
+Use `LibTmux.ReleaseMap.lookup/2` to look up a command, flag, setting, hook or
+format in a tagged tmux release without connecting to a daemon. See the
+[release lookup example](api-examples.md#choose-a-native-release).
+The [MCP package guide](../packages/mcp/README.md) exposes its own tools for observing
+panes and applying authorized workspaces.
