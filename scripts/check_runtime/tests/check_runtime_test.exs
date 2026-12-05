@@ -26,13 +26,23 @@ defmodule CheckRuntimeTest do
     assert identity["elixir"] == System.version()
   end
 
-  test "installation guides name the supported runtime floors" do
+  test "installation guides pair each supported runtime series with its minimum" do
     support = @root |> Path.join("priv/tmux/support.json") |> File.read!() |> JSON.decode!()
 
-    for path <- ["README.md", ".github/CONTRIBUTING.md"] do
-      guide = @root |> Path.join(path) |> File.read!() |> String.replace("`", "")
-      assert guide =~ "Elixir #{support["elixir"]["minimum"]}"
-      assert guide =~ "OTP #{support["otp"]["minimum"]}"
+    for path <- ["README.md", ".github/CONTRIBUTING.md", "docs/implementation.md"] do
+      guide =
+        @root
+        |> Path.join(path)
+        |> File.read!()
+        |> String.replace("`", "")
+        |> String.split()
+        |> Enum.join(" ")
+
+      for {runtime, key} <- [{"Elixir", "elixir"}, {"Erlang/OTP", "otp"}] do
+        %{"line" => series, "minimum" => minimum} = Map.fetch!(support, key)
+        requirement = "#{runtime} #{series}.x (minimum #{minimum})"
+        assert guide =~ requirement, "#{path} must list #{requirement}"
+      end
     end
   end
 
