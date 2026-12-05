@@ -132,6 +132,8 @@ Notable changes to `libtmux`.
   (#141)
 - Document the borrowed-daemon failure seen in the tmux 3.3 and 3.3a
   control tests and the build details needed to compare results. (#167)
+- Verify cold-start retirement by comparing the supervisor’s exit time with
+  the API return on the same BEAM clock. (#5)
 - Record when the Guardian sends and the test receives the suspended-router
   timeout notice. (#153)
 - Signal the owned tmux client through a retained pidfd in queued-reply
