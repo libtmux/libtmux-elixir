@@ -47,6 +47,8 @@ Notable changes to `libtmux`.
 
 ### Changed
 
+- Wake `Program.run/4` when the native owner reports completion. The final
+  screen read still waits for the retained pane. (#179)
 - Read `:first_listed_release` in `Schema.fields/1` in place of `:since`.
   Derived fields return `nil` for the release. (#148)
 
