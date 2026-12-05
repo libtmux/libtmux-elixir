@@ -70,6 +70,8 @@ Notable changes to `libtmux`.
   response limit. (#138)
 - Coalesce control Router retirement notices to keep the Manager's pending
   hints bounded across slot reuse. (#153)
+- Run an owned Program when the server socket occupies all 107 usable bytes
+  of a Linux Unix socket path. (#177)
 - Build the Linux helper with read-only dependency sources by using a
   writable Mix build directory. (#161)
 - Regenerate a cached helper with missing execute bits and honor a forced

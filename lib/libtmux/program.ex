@@ -310,7 +310,9 @@ defmodule LibTmux.Program do
     with {:ok, arguments} <- launch_arguments(argv, options[:cwd], options[:env]),
          true <- is_binary(server.socket),
          true <- is_pid(server.daemon),
-         path = Path.join(Path.dirname(server.socket), "p-" <> generation),
+         # Keep the listener within the owned server's validated socket path length.
+         name = String.slice("p-" <> generation, 0, byte_size(Path.basename(server.socket))),
+         path = Path.join(Path.dirname(server.socket), name),
          args = [Server.native_helper(server), "--program-pane", path | arguments],
          split_options = [command: {:argv, args}] ++ Keyword.take(options, [:axis, :size]),
          {:ok, command} <- Action.split_with_process(target, split_options) do

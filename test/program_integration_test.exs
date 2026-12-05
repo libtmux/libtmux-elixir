@@ -59,6 +59,27 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "runs at the owned server socket path limit" do
+      parent = TmuxPath.private_directory("/tmp", "program-root")
+      on_exit(fn -> File.rm_rf!(parent) end)
+      socket_suffix = "/libtmux-0000000000000000/tmux.sock"
+      padding = 107 - byte_size(parent <> "/" <> socket_suffix)
+      root = Path.join(parent, String.duplicate("x", padding))
+      File.mkdir!(root)
+
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          assert byte_size(server.socket) == 107
+          assert {:ok, _report} = Program.capabilities(server, target)
+
+          assert {:ok, %{exit: {:status, 0}, pane_cleanup: :removed}} =
+                   Program.run(server, target, ["/usr/bin/true"])
+        end,
+        root: root
+      )
+    end
+
     test "a fast replacement cannot lend its screen or be removed by an older handle" do
       with_program_server(fn server, target ->
         {:ok, program} = Program.start(server, target, ["/usr/bin/printf", "original"])
@@ -917,9 +938,9 @@ defmodule LibTmux.ProgramIntegrationTest do
 
   defp with_program_server(fun), do: with_program_server(TmuxPath.executable(), fun)
 
-  defp with_program_server(executable, fun) do
+  defp with_program_server(executable, fun, options \\ []) do
     {socket, identities} =
-      Server.with_owned([executable: executable], fn server ->
+      Server.with_owned([executable: executable] ++ options, fn server ->
         Server.new_session!(server, "program", command: {:argv, ["/bin/cat"]})
         pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
         {:ok, target} = Ref.from_observation(pane)
