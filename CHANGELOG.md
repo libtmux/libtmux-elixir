@@ -82,6 +82,8 @@ Notable changes to `libtmux`.
 - Show how to [compare two snapshots](docs/observations.md#compare-two-snapshots)
   to identify a removed window link and verify its window and panes remain.
   (#136)
+- Run unreleased examples from a sibling core checkout and select it for the
+  Workspace plan and apply commands. (#185, #186)
 - List the supported Elixir and OTP patch floors and install Hex before
   compiling a development checkout. (#154)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
