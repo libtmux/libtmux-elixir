@@ -12,7 +12,7 @@ defmodule LibTmuxMcp.MixProject do
       description: "A host-authorized Model Context Protocol server for tmux",
       package: [
         licenses: ["MIT"],
-        files: ~w(mix.exs mix_tasks c_src lib README.md LICENSE),
+        files: ~w(mix.exs mix_tasks c_src lib README.md client.md examples/read_pane.go LICENSE),
         links: %{"Source" => "https://github.com/libtmux/libtmux-elixir"}
       ],
       deps: [

@@ -70,6 +70,9 @@ $ ./libtmux_mcp/bin/libtmux_mcp eval 'LibTmuxMcp.CLI.main()'
 Use stdout for the newline-delimited JSON-RPC connection. The adapter
 writes startup and transport diagnostics to stderr.
 
+Use the [Go SDK example](client.md) to discover tools, follow cursors,
+and read a pane from an installed release.
+
 ## Page and operation limits
 
 - Each input line and encoded response is limited to 64 KiB. JSON
