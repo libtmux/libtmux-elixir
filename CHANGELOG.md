@@ -97,6 +97,8 @@ Notable changes to `libtmux`.
 
 ### Development
 
+- Run the Workspace and MCP test suites in every native Linux tmux CI cell.
+  (#175)
 - Run all discovered maintainer script tests in one CI step or locally
   with `elixir scripts/test.exs`. (#165)
 - Fail maintainer entry points on compiler warnings and name failure
