@@ -4,6 +4,12 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Documentation
+
+- Fence the remaining Elixir API docstring examples and the `libtmux.workspace`
+  Mix task usage blocks so `libtmux.org` and HexDocs render them as
+  highlighted code blocks.
+
 ## libtmux 0.1.4 (2026-12-06)
 
 ### Added
