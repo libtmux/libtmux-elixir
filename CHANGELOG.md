@@ -4,6 +4,10 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.5-alpha.3 (2026-12-06)
+
+- Default Linux CI and release jobs to `ubuntu-24.04-arm` and run non-dispatch `plan` jobs with pure `jq` on `ubuntu-slim` without installing BEAM. (#213)
+
 ## libtmux 0.1.5-alpha.2 (2026-12-06)
 
 - Raise ExUnit timeout and limit `check_examples` concurrency to avoid CPU contention under CI runners. (#213)

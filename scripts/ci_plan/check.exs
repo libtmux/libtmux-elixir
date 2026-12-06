@@ -36,7 +36,7 @@ defmodule CiPlan do
     "schedule" => "full"
   }
   @tmate_modes ~w(off before-tests on-failure)
-  @runners ~w(ubuntu-24.04 ubuntu-24.04-arm ubuntu-latest ubuntu-22.04)
+  @runners ~w(ubuntu-24.04-arm ubuntu-24.04 ubuntu-latest ubuntu-22.04)
 
   # A mistyped list should fail rather than fan out into a huge matrix.
   @max_custom_legs 12
