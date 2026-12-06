@@ -37,8 +37,8 @@ defmodule CiWorkflowTest do
     end)
   end
 
-  defp field(job, key) do
-    case Regex.run(~r/^    #{Regex.escape(key)}: (.*)$/m, job) do
+  defp field(block, key, prefix \\ "    ") do
+    case Regex.run(~r/^#{prefix}#{Regex.escape(key)}:[ \t]*(.*)$/m, block) do
       [_, value] -> String.trim(value)
       nil -> nil
     end
@@ -51,6 +51,22 @@ defmodule CiWorkflowTest do
       |> List.flatten()
 
   defp steps(job), do: job |> String.split(~r/^(?=      - )/m) |> tl()
+
+  defp step_field(step, key), do: field(step, key, "(?:      - |        )")
+
+  defp step_env(step) do
+    case Regex.run(~r/^(?:      - |        )env: *\n(?: {10}.*\n)*/m, step) do
+      [env] -> env
+      nil -> ""
+    end
+  end
+
+  defp env_value(env, key) do
+    case field(env, key, "          ") do
+      nil -> nil
+      value -> String.replace(value, ~r/\A(["'])(.*)\1\z/, "\\2")
+    end
+  end
 
   defp dispatch_inputs(text) do
     [_, body] = Regex.run(~r/^  workflow_dispatch:\n    inputs:\n(.*?)^  workflow_call:/ms, text)
@@ -156,7 +172,7 @@ defmodule CiWorkflowTest do
     setup = Enum.find(native_steps, "", &(&1 =~ "uses: #{@setup_tmux}@"))
     select = Enum.find(native_steps, "", &(&1 =~ "- name: Name the tmux binary"))
 
-    [
+    failed([
       {String.contains?(native, "otp-version: ${{ matrix.otp }}") and
          String.contains?(native, "elixir-version: ${{ matrix.elixir }}"),
        "native: the Elixir and OTP versions come from the plan"},
@@ -176,11 +192,35 @@ defmodule CiWorkflowTest do
        "native: setup-tmux must install the plan's ref"},
       {setup =~ "          compile: true\n", "native: setup-tmux must compile from source"},
       {setup =~ "        id: tmux\n" && setup =~ "          add-to-path: false\n" &&
-         select =~ "TMUX_BINARY: ${{ steps.tmux.outputs.binary }}\n" &&
-         select =~ ~s|echo "LIBTMUX_TEST_TMUX=$TMUX_BINARY" >> "$GITHUB_ENV"|,
+         env_value(step_env(select), "TMUX_BINARY") == "${{ steps.tmux.outputs.binary }}" &&
+         step_field(select, "run") == ~s|echo "LIBTMUX_TEST_TMUX=$TMUX_BINARY" >> "$GITHUB_ENV"|,
        "native: LIBTMUX_TEST_TMUX must select the setup-tmux binary explicitly"}
+    ]) ++ native_package_problems(native_steps)
+  end
+
+  defp native_package_problems(native_steps) do
+    mcp_paths = [
+      {"LIBTMUX_MCP_CORE_PATH", "${{ github.workspace }}"},
+      {"LIBTMUX_MCP_WORKSPACE_PATH", "${{ github.workspace }}/packages/workspace"}
     ]
-    |> failed()
+
+    for {package, paths} <- [{"workspace", []}, {"mcp", mcp_paths}],
+        env = [{"LIBTMUX_SOURCE_DEPS", "1"} | paths],
+        not Enum.any?(native_steps, &package_test_step?(&1, package, env)),
+        do:
+          "native: packages/#{package} must pass the full suite with checkout dependencies on the selected tmux"
+  end
+
+  defp package_test_step?(step, package, env) do
+    run = ~r/\A(?:time )?mix test(?: --warnings-as-errors| --max-cases [1-9]\d*)*\z/
+    env_block = step_env(step)
+
+    step_field(step, "working-directory") == "packages/#{package}" and
+      Regex.match?(run, step_field(step, "run") || "") and
+      step_field(step, "if") in [nil, "success()", "${{ success() }}"] and
+      step_field(step, "continue-on-error") in [nil, "false"] and
+      env_value(env_block, "LIBTMUX_TEST_TMUX") in [nil, "${{ steps.tmux.outputs.binary }}"] and
+      Enum.all?(env, fn {key, value} -> env_value(env_block, key) == value end)
   end
 
   defp gate_problems(jobs) do
@@ -412,6 +452,47 @@ defmodule CiWorkflowTest do
     {"tests select a different binary", :scaffold,
      "TMUX_BINARY: ${{ steps.tmux.outputs.binary }}", "TMUX_BINARY: /usr/bin/tmux",
      "must select the setup-tmux binary explicitly"},
+    {"the binary export overwrites the cell's selection", :scaffold,
+     ~s|        run: echo "LIBTMUX_TEST_TMUX=$TMUX_BINARY" >> "$GITHUB_ENV"|,
+     """
+             run: |
+               echo "LIBTMUX_TEST_TMUX=$TMUX_BINARY" >> "$GITHUB_ENV"
+               echo "LIBTMUX_TEST_TMUX=/usr/bin/tmux" >> "$GITHUB_ENV"
+     """
+     |> String.trim_trailing(), "must select the setup-tmux binary explicitly"},
+    {"Workspace uses the published core", :scaffold,
+     ~r/(packages\/workspace\n)        env:\n          LIBTMUX_SOURCE_DEPS: '1'\n/, "\\1",
+     "packages/workspace must pass the full suite with checkout dependencies"},
+    {"MCP does not select source dependencies for Workspace", :scaffold,
+     ~r/(packages\/mcp\n        env:\n)          LIBTMUX_SOURCE_DEPS: '1'\n/, "\\1",
+     "packages/mcp must pass the full suite with checkout dependencies"},
+    {"MCP uses a different core checkout", :scaffold,
+     "LIBTMUX_MCP_CORE_PATH: ${{ github.workspace }}\n",
+     "LIBTMUX_MCP_CORE_PATH: ${{ github.workspace }}/other\n",
+     "packages/mcp must pass the full suite with checkout dependencies"},
+    {"MCP uses a different Workspace checkout", :scaffold,
+     "LIBTMUX_MCP_WORKSPACE_PATH: ${{ github.workspace }}/packages/workspace\n",
+     "LIBTMUX_MCP_WORKSPACE_PATH: ${{ github.workspace }}/packages/other\n",
+     "packages/mcp must pass the full suite with checkout dependencies"},
+    {"the Workspace test step can be skipped", :scaffold,
+     "        working-directory: packages/workspace\n",
+     "        if: false\n        working-directory: packages/workspace\n",
+     "packages/workspace must pass the full suite with checkout dependencies"},
+    {"the MCP test step can fail without failing the job", :scaffold,
+     "        working-directory: packages/mcp\n",
+     "        continue-on-error: true\n        working-directory: packages/mcp\n",
+     "packages/mcp must pass the full suite with checkout dependencies"},
+    {"Workspace shadows the native tmux selection", :scaffold,
+     "        working-directory: packages/workspace\n        env:\n",
+     "        working-directory: packages/workspace\n        env:\n          LIBTMUX_TEST_TMUX: /usr/bin/tmux\n",
+     "packages/workspace must pass the full suite with checkout dependencies"},
+    {"MCP shadows the native tmux selection", :scaffold,
+     "        working-directory: packages/mcp\n        env:\n",
+     "        working-directory: packages/mcp\n        env:\n          LIBTMUX_TEST_TMUX: /usr/bin/tmux\n",
+     "packages/mcp must pass the full suite with checkout dependencies"},
+    {"the Workspace test command runs a subset", :scaffold,
+     ~r/(packages\/workspace\n(?: {8}.*\n)*?        run: .+)\n/, "\\1 --only focused\n",
+     "packages/workspace must pass the full suite with checkout dependencies"},
     {"a raw apt-get returns", :scaffold, "      - name: Build tmux",
      "      - name: Prerequisites\n        run: sudo apt-get install --yes jq\n      - name: Build tmux",
      "calls apt or apt-get directly"},
