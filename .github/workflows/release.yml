@@ -45,6 +45,16 @@ jobs:
           version-type: loose
           install-hex: true
           install-rebar: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            _build
+            ~/.hex
+            ~/.mix
+          key: ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-${{ hashFiles('mix.lock', 'mix.exs', 'c_src/owned_io.c') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-
       - name: Verify runtime and compiled OTP identity
         run: time elixir scripts/check_runtime/check_runtime.exs tracking
       - name: Validate release metadata
