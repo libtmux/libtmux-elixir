@@ -15,12 +15,16 @@ defmodule LibTmux.CheckPackageTest do
 
   setup do
     root = ScriptTest.scratch!()
+    setup_workspace(root)
+    %{root: root}
+  end
+
+  defp setup_workspace(root) do
     File.mkdir_p!(Path.join(root, "c_src"))
     File.write!(Path.join(root, "c_src/owned_io.c"), "int main(void) { return 0; }\n")
     File.mkdir_p!(Path.join(root, "priv/tmux"))
     Enum.each(@native_tables, &File.write!(Path.join(root, &1), "{}\n"))
     File.write!(Path.join(root, "CHANGELOG.md"), "# Changelog\n")
-    %{root: root}
   end
 
   test "refuses unknown options before building", %{root: root} do
@@ -56,48 +60,80 @@ defmodule LibTmux.CheckPackageTest do
     assert {output, 1} = check(root)
     assert output =~ "cannot read the Hex archive"
 
-    for {entries, diagnostic} <- [
-          {[{~c"metadata.config", ~s({<<"requirements">>, []}.)}],
-           "Hex archive is missing contents.tar.gz"},
-          {[{~c"contents.tar.gz", "unused"}], "Hex archive is missing metadata.config"}
-        ] do
-      archive(root, entries)
-      assert {output, 1} = check(root)
-      assert output =~ diagnostic
-    end
+    [
+      {[{~c"metadata.config", ~s({<<"requirements">>, []}.)}],
+       "Hex archive is missing contents.tar.gz"},
+      {[{~c"contents.tar.gz", "unused"}], "Hex archive is missing metadata.config"}
+    ]
+    |> Enum.map(fn item -> {item, ScriptTest.scratch!()} end)
+    |> Task.async_stream(
+      fn {{entries, diagnostic}, case_root} ->
+        setup_workspace(case_root)
+        project(case_root, archive: :fixture)
+        archive(case_root, entries)
+        assert {output, 1} = check(case_root)
+        assert output =~ diagnostic
+      end,
+      max_concurrency: System.schedulers_online(),
+      timeout: 60_000
+    )
+    |> Enum.each(fn {:ok, _} -> :ok end)
   end
 
-  test "reports invalid metadata, runtime dependencies and invalid payloads", %{root: root} do
-    project(root, archive: :fixture)
-
-    for {metadata, diagnostic} <- [
-          {"{", "cannot read Hex archive metadata.config"},
-          {~s({<<"requirements">>, [not_allowed]}.),
-           "Hex archive must declare zero runtime dependencies"},
-          {~s({<<"requirements">>, []}.), "cannot unpack Hex archive contents.tar.gz"}
-        ] do
-      archive(root, [{~c"metadata.config", metadata}, {~c"contents.tar.gz", "not gzip"}])
-      assert {output, 1} = check(root)
-      assert output =~ diagnostic
-    end
+  test "reports invalid metadata, runtime dependencies and invalid payloads" do
+    [
+      {"{", "cannot read Hex archive metadata.config"},
+      {~s({<<"requirements">>, [not_allowed]}.),
+       "Hex archive must declare zero runtime dependencies"},
+      {~s({<<"requirements">>, []}.), "cannot unpack Hex archive contents.tar.gz"}
+    ]
+    |> Enum.map(fn item -> {item, ScriptTest.scratch!()} end)
+    |> Task.async_stream(
+      fn {{metadata, diagnostic}, case_root} ->
+        setup_workspace(case_root)
+        project(case_root, archive: :fixture)
+        archive(case_root, [{~c"metadata.config", metadata}, {~c"contents.tar.gz", "not gzip"}])
+        assert {output, 1} = check(case_root)
+        assert output =~ diagnostic
+      end,
+      max_concurrency: System.schedulers_online(),
+      timeout: 60_000
+    )
+    |> Enum.each(fn {:ok, _} -> :ok end)
   end
 
-  test "a missing archive entry names the omitted file", %{root: root} do
-    for missing <- ["c_src/owned_io.c", "CHANGELOG.md" | @native_tables] do
-      project(root, files: List.delete(@archive_files, missing))
-      assert {output, 1} = check(root)
-      assert output =~ "packed package is missing #{missing}"
-    end
+  test "a missing archive entry names the omitted file" do
+    ["c_src/owned_io.c", "CHANGELOG.md" | @native_tables]
+    |> Enum.map(fn item -> {item, ScriptTest.scratch!()} end)
+    |> Task.async_stream(
+      fn {missing, case_root} ->
+        setup_workspace(case_root)
+        project(case_root, files: List.delete(@archive_files, missing))
+        assert {output, 1} = check(case_root)
+        assert output =~ "packed package is missing #{missing}"
+      end,
+      max_concurrency: System.schedulers_online(),
+      timeout: 60_000
+    )
+    |> Enum.each(fn {:ok, _} -> :ok end)
   end
 
-  test "maintainer scripts and generated helpers stay out of the archive", %{root: root} do
-    for path <- ["scripts", "priv/native"] do
-      File.mkdir_p!(Path.join(root, path))
-      File.write!(Path.join([root, path, "fixture.txt"]), "fixture\n")
-      project(root, files: [path | @archive_files])
-      assert {output, 1} = check(root)
-      assert output =~ "packed package contains #{path}"
-    end
+  test "maintainer scripts and generated helpers stay out of the archive" do
+    ["scripts", "priv/native"]
+    |> Enum.map(fn item -> {item, ScriptTest.scratch!()} end)
+    |> Task.async_stream(
+      fn {path, case_root} ->
+        setup_workspace(case_root)
+        File.mkdir_p!(Path.join(case_root, path))
+        File.write!(Path.join([case_root, path, "fixture.txt"]), "fixture\n")
+        project(case_root, files: [path | @archive_files])
+        assert {output, 1} = check(case_root)
+        assert output =~ "packed package contains #{path}"
+      end,
+      max_concurrency: System.schedulers_online(),
+      timeout: 60_000
+    )
+    |> Enum.each(fn {:ok, _} -> :ok end)
   end
 
   test "warns when a package compiles without enforcing its C prerequisite", %{root: root} do

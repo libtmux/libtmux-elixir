@@ -10,6 +10,13 @@ Notable changes to `libtmux`.
   Mix task usage blocks so `libtmux.org` and HexDocs render them as
   highlighted code blocks.
 
+### Maintenance
+
+- Default Linux CI and release jobs to `ubuntu-24.04-arm`, run non-dispatch
+  `plan` jobs with `jq` on `ubuntu-slim`, cache Mix and Hex build artifacts,
+  parallelize maintainer script and packed example checks, and scope
+  `docs.yml` concurrency to `publish`. (#212, #213)
+
 ## libtmux 0.1.4 (2026-12-06)
 
 ### Added

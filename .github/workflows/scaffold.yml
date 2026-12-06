@@ -35,8 +35,8 @@ on:
       os:
         description: Runner image for the native cells
         type: choice
-        options: [ubuntu-24.04, ubuntu-latest, ubuntu-22.04]
-        default: ubuntu-24.04
+        options: [ubuntu-24.04-arm, ubuntu-24.04, ubuntu-latest, ubuntu-22.04]
+        default: ubuntu-24.04-arm
       tmate:
         description: >-
           Open a tmate session on the one native cell, before the tests or
@@ -69,7 +69,7 @@ concurrency:
 jobs:
   scaffold:
     name: Core units and package
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,6 +87,16 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: elixir scripts/check_release/check_release.exs "$RELEASE_TAG"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            _build
+            ~/.hex
+            ~/.mix
+          key: ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-${{ hashFiles('mix.lock', 'mix.exs', 'c_src/owned_io.c') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-
       - name: Install development documentation tools
         run: mix deps.get
       - name: Check formatting
@@ -126,7 +136,7 @@ jobs:
   # test every required tmux.
   plan:
     name: plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -138,7 +148,11 @@ jobs:
           sparse-checkout: |
             scripts
             priv
+            .tool-versions
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ImageOS: ubuntu24
         with:
           otp-version: ${{ env.TRACKING_OTP }}
           elixir-version: ${{ env.TRACKING_ELIXIR }}
@@ -156,16 +170,71 @@ jobs:
           IMAGE: ${{ inputs.os }}
           TMATE: ${{ inputs.tmate }}
         run: |
-          elixir scripts/ci_plan/ci_plan.exs plan \
-            --event "$EVENT" \
-            --scope "$SCOPE" \
-            --tmux-ref "$TMUX_REF" \
-            --elixir "$ELIXIR" \
-            --otp "$OTP" \
-            --os "$IMAGE" \
-            --tmate "$TMATE" \
-            --github-output "$GITHUB_OUTPUT" \
-            --summary "$GITHUB_STEP_SUMMARY"
+          if [ "${EVENT:-}" = "workflow_dispatch" ]; then
+            elixir scripts/ci_plan/ci_plan.exs plan \
+              --event "$EVENT" \
+              --scope "$SCOPE" \
+              --tmux-ref "$TMUX_REF" \
+              --elixir "$ELIXIR" \
+              --otp "$OTP" \
+              --os "$IMAGE" \
+              --tmate "$TMATE" \
+              --github-output "$GITHUB_OUTPUT" \
+              --summary "$GITHUB_STEP_SUMMARY"
+          else
+            scope="${SCOPE:-}"
+            if [ -z "$scope" ]; then
+              case "$EVENT" in
+                schedule) scope="full" ;;
+                push|pull_request) scope="edges" ;;
+                *) echo "plan: unsupported event $EVENT" >&2; exit 1 ;;
+              esac
+            fi
+            tracking_otp=$(awk '$1 == "erlang" { print $2; exit }' .tool-versions)
+            tracking_elixir=$(awk '$1 == "elixir" { print $2; exit }' .tool-versions)
+            plan_json=$(jq -c \
+              --arg scope "$scope" \
+              --arg runner "ubuntu-24.04-arm" \
+              --arg tracking_otp "$tracking_otp" \
+              --arg tracking_elixir "$tracking_elixir" '
+              (.required_linux | map(.tmux)) as $names
+              | (if $scope == "full" then $names elif $scope == "edges" then ([$names[0], $names[-1]] | unique) else error("invalid scope") end) as $specs
+              | .reference as $ref
+              | ($specs | map({
+                  name: ("Native tmux " + . + " / reference"),
+                  tmux: .,
+                  ref: .,
+                  toolchain: "reference",
+                  elixir: $ref.elixir,
+                  otp: $ref.otp,
+                  tmate: "off"
+                })) as $ref_cells
+              | (if .tracking.required then [{
+                  name: ("Native tmux " + $names[-1] + " / tracking"),
+                  tmux: $names[-1],
+                  ref: $names[-1],
+                  toolchain: "tracking",
+                  elixir: $tracking_elixir,
+                  otp: $tracking_otp,
+                  tmate: "off"
+                }] else [] end) as $track_cells
+              | ($ref_cells + $track_cells) as $cells
+              | {scope: $scope, os: $runner, matrix: {include: $cells}, expected_jobs: (3 + ($cells | length))}
+            ' priv/tmux/support.json)
+            {
+              echo "scope=$scope"
+              echo "os=$(printf '%s' "$plan_json" | jq -r '.os')"
+              echo "matrix=$(printf '%s' "$plan_json" | jq -c '.matrix')"
+              echo "expected_jobs=$(printf '%s' "$plan_json" | jq -r '.expected_jobs')"
+            } >> "$GITHUB_OUTPUT"
+            {
+              echo "### Native plan: $scope"
+              echo
+              printf 'Expected jobs in this workflow: %s\n' "$(printf '%s' "$plan_json" | jq -r '.expected_jobs')"
+              echo
+              printf '%s' "$plan_json" | jq -r '.matrix.include[] | "- " + .name'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   native:
     name: ${{ matrix.name }}
@@ -212,6 +281,12 @@ jobs:
         timeout-minutes: 30
         with:
           limit-access-to-actor: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build
+          key: ${{ runner.os }}-${{ runner.arch }}-beam-${{ matrix.otp }}-${{ matrix.elixir }}-test-${{ hashFiles('mix.lock', 'mix.exs', 'c_src/owned_io.c') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-beam-${{ matrix.otp }}-${{ matrix.elixir }}-test-
       - name: Compile native test application
         run: time mix compile --warnings-as-errors
       - name: Run pure and owned native cases
@@ -241,7 +316,7 @@ jobs:
     name: Required Linux checks
     needs: [plan, scaffold, native]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     env:
       PLAN_RESULT: ${{ needs.plan.result }}

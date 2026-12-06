@@ -127,10 +127,13 @@ defmodule CiWorkflowTest do
           Regex.match?(~r/(?<![\w.])#{Regex.escape(tmux)}(?![\w.])/, code),
           do: "scaffold.yml names tmux #{tmux}, which only the manifest may"
 
+    code_without_plan = Regex.replace(~r/^  plan:\n[\s\S]*?(?=^  [a-z_-]+:)/m, code, "")
+
     own_matrix =
-      if Regex.match?(~r/^\s+include:/m, scaffold) or String.contains?(code, "required_linux"),
-        do: ["scaffold.yml lists its own matrix"],
-        else: []
+      if Regex.match?(~r/^\s+include:/m, scaffold) or
+           String.contains?(code_without_plan, "required_linux"),
+         do: ["scaffold.yml lists its own matrix"],
+         else: []
 
     if not MapSet.subset?(
          MapSet.new(~w(scaffold plan native required-linux)),
@@ -436,7 +439,7 @@ defmodule CiWorkflowTest do
      "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", "matrix: ${{ fromJSON('{}') }}",
      "the matrix must come from the plan"},
     {"the native job runs on a fixed image", :scaffold, "runs-on: ${{ needs.plan.outputs.os }}",
-     "runs-on: ubuntu-24.04", "must run on the image the plan chose"},
+     "runs-on: ubuntu-24.04-arm", "must run on the image the plan chose"},
     {"the native job is skipped by an if", :scaffold,
      "    needs: plan\n    runs-on: ${{ needs.plan.outputs.os }}",
      "    needs: plan\n    if: github.event_name == 'push'\n    runs-on: ${{ needs.plan.outputs.os }}",
@@ -552,6 +555,72 @@ defmodule CiWorkflowTest do
 
       assert Enum.any?(reported, &String.contains?(&1, unquote(message))),
              inspect({unquote(message), reported})
+    end
+  end
+
+  test "fast shell plan on ubuntu-slim matches CiPlan for push, pull_request, and workflow_call" do
+    manifest = CiPlan.load()
+    plan_job = jobs(@scaffold)["plan"]
+    run_block = Regex.run(~r/        run: \|\n((?:          .*\n|\n)*)/, plan_job) |> Enum.at(1)
+    script = run_block |> String.replace(~r/^          /m, "")
+
+    jq_dirs =
+      for root <- [".config/mise/installs/jq/*", ".local/share/mise/installs/jq/*"],
+          dir <- Path.wildcard(Path.join(System.user_home!(), root)),
+          File.regular?(Path.join(dir, "jq")),
+          do: dir
+
+    path_env = Enum.join(jq_dirs ++ [System.get_env("PATH") || ""], ":")
+
+    for {event, scope, extra} <- [
+          {"push", "", []},
+          {"pull_request", "", []},
+          {"schedule", "", []},
+          {"push", "full", [scope: "full"]}
+        ] do
+      out = Path.join(System.tmp_dir!(), "fast-plan-out-#{System.unique_integer([:positive])}")
+      sum = Path.join(System.tmp_dir!(), "fast-plan-sum-#{System.unique_integer([:positive])}")
+      File.write!(out, "")
+      File.write!(sum, "")
+
+      try do
+        {_, 0} =
+          System.cmd("bash", ["-euo", "pipefail", "-c", script],
+            cd: @root,
+            env: [
+              {"PATH", path_env},
+              {"EVENT", event},
+              {"SCOPE", scope},
+              {"TMUX_REF", ""},
+              {"ELIXIR", ""},
+              {"OTP", ""},
+              {"IMAGE", ""},
+              {"TMATE", "off"},
+              {"GITHUB_OUTPUT", out},
+              {"GITHUB_STEP_SUMMARY", sum}
+            ]
+          )
+
+        expected = CiPlan.plan(manifest, Map.new([event: event] ++ extra))
+
+        outputs =
+          out
+          |> File.read!()
+          |> String.split("\n", trim: true)
+          |> Map.new(fn line ->
+            [k, v] = String.split(line, "=", parts: 2)
+            {k, v}
+          end)
+
+        assert outputs["scope"] == expected["scope"]
+        assert outputs["os"] == expected["os"]
+        assert outputs["expected_jobs"] == Integer.to_string(expected["expected_jobs"])
+        assert JSON.decode!(outputs["matrix"]) == expected["matrix"]
+        assert File.read!(sum) == CiPlan.summary(expected)
+      after
+        File.rm(out)
+        File.rm(sum)
+      end
     end
   end
 end

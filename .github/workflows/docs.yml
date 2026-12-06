@@ -48,16 +48,13 @@ on:
 permissions:
   contents: read
 
-# Keep publication and close cleanup in one queue. The lock covers builds
-# too, so a close event cannot delete a preview before its build publishes.
-concurrency:
-  group: docs-deploy-${{ github.repository }}
-  queue: max
-
 jobs:
   # The shared identity uses github.sha, the tested PR merge commit. Only
   # same-repository PRs publish; fork PRs run the build without publishing.
   build:
+    concurrency:
+      group: docs-build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     uses: libtmux/docs/.github/workflows/port-docs.yml@f6bdade648a40a71b15b396d325b3faa0add17fc
     with:
       port: elixir
@@ -73,6 +70,10 @@ jobs:
   publish:
     needs: build
     if: needs.build.outputs.should-publish == 'true'
+    # Serialize bucket writes and preview cleanup in one queue without blocking concurrent builds.
+    concurrency:
+      group: docs-deploy-${{ github.repository }}
+      queue: max
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
