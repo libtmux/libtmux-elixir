@@ -137,7 +137,9 @@ reports an errno independently from the application's own exit. Expiry after
 release can leave startup and cleanup unknown.
 
 `Program.await/2` preserves separate variants for a normal status and a
-terminating signal. A timed-out wait sends no cancellation.
+terminating signal. Concurrent callers can wait on the same retained result
+with independent deadlines. Each caller uses its remaining budget for the
+final screen capture. A timed-out wait sends no cancellation.
 `Program.cancel/2` requests SIGTERM through the private connection,
 escalates to SIGKILL after 250 ms and waits within the caller's budget.
 The supervisor signals its unreaped child and reports the actual `waitpid`
@@ -199,10 +201,6 @@ outside this qualification. Descendant retirement depends on a surviving
 subreaper and Linux process state.
 The application has the caller's filesystem and network access.
 
-Program uses the daemon-bound report from
-[PR #94](https://github.com/libtmux/libtmux-elixir/pull/94) and requires
-the 3.8 release for this prototype.
-[Issue #81](https://github.com/libtmux/libtmux-elixir/issues/81) tracks the
-broader release map, and
-[issue #89](https://github.com/libtmux/libtmux-elixir/issues/89) tracks the
-remaining owned-program contract.
+Program checks the [connected daemon's capabilities](capabilities.md) and
+requires tmux 3.8 for this release. For a lookup against upstream source,
+use the [release map](api-examples.md#choose-a-native-release).

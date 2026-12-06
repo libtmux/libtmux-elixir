@@ -41,9 +41,10 @@ It prints the IDs of the active panes, in numeric order, as JSON.
 - To capture a server that already runs, build the descriptor with
   `Server.new/1` in place of `Server.with_owned/2`, passing `socket:` or
   `socket_name:`.
-- With neither, `Server.new/1` reads `LIBTMUX_SOCKET_PATH`, then
-  `LIBTMUX_SOCKET` (a socket name). With neither set, it passes tmux no socket,
-  and tmux uses its default socket.
+- With neither option, `Server.new/1` reads `LIBTMUX_SOCKET_PATH`, then
+  `LIBTMUX_SOCKET` (a socket name). If both are unset, tmux follows the server
+  named by `TMUX` in the descriptor's environment. With `TMUX` unset, tmux
+  uses its default socket.
 - A pane is active within its physical window. This does not choose one
   session's active window. Linked windows do not duplicate their panes.
 - `Server.new/1` builds a descriptor with no I/O. `Server.snapshot/2` runs

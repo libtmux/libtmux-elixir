@@ -55,10 +55,9 @@ and dependencies fetched, run the notebook test on a private tmux server.
 $ mix run examples/interactive.exs
 ```
 
-The test prints `SAVED 1`. The [program](examples/interactive.exs) waits for
-the notebook's `READY` line, types a note with [`Pane.send_text!/4`][text],
-and submits it with [`Pane.send_keys!/4`][keys]. Its `await_line` helper
-reads the screen until it sees the receipt or the wait expires.
+The [program](examples/interactive.exs) waits for the notebook's `READY` line,
+types a note and submits it with Enter. `Pane.wait_for_text/4` checks for
+the notebook's `SAVED 1` receipt before the test prints it.
 
 <!-- example: examples/interactive.exs#submit -->
 
@@ -66,7 +65,8 @@ reads the screen until it sees the receipt or the wait expires.
 Pane.send_text!(server, pane, "buy milk")
 unless omit_enter?, do: Pane.send_keys!(server, pane, ["Enter"])
 
-InteractiveDemo.await_line(server, pane, "SAVED 1", timeout)
+wait = [match: :line, max_bytes: 4096, timeout: timeout]
+Pane.wait_for_text(server, pane, "SAVED 1", wait)
 ```
 
 <!-- /example -->
@@ -90,28 +90,38 @@ data in both cases.
 
 ## Installation
 
-Add the package to your Mix dependencies:
+For a published release, add the Hex package to your Mix dependencies.
 
 ```elixir
 {:libtmux, "~> 0.1"}
 ```
 
-Fetch dependencies:
+For an API listed under [Unreleased](CHANGELOG.md#unreleased), use a checkout
+that contains it. With `libtmux-elixir` beside your application, use this Mix
+dependency instead.
+
+```elixir
+{:libtmux, path: "../libtmux-elixir"}
+```
+
+Fetch the selected dependency.
 
 ```console
 $ mix deps.get
 ```
 
-It needs:
+### Requirements
 
-- Elixir 1.20.4 or later in the 1.20 line, compiled for OTP 29
-- OTP 29.1.2 or later in the 29 line
+- Elixir 1.20.x (minimum 1.20.4), built for OTP 29
+- Erlang/OTP 29.x (minimum 29.1.2)
 - tmux 3.3 or newer
-- Linux and a C compiler, which builds a small helper
-- no third-party runtime packages and no NIF
+- Linux with kernel headers and a C11 compiler to build the I/O helper
 
-The exact floors and tested releases are in
-[Packages and support](docs/implementation.md#packages-and-support).
+On tmux versions before 3.7, attaching a managed control client to an existing
+server requires a [verified backport](docs/managed-control.md#borrowed-servers).
+
+The core uses no NIF or third-party runtime packages. See
+[Packages and support](docs/implementation.md#packages-and-support) for the tested versions.
 
 [Ship a CLI](docs/ship-a-cli.md) covers a Mix consumer, a relocated release
 and the escript delivery choices for owned and existing tmux servers.

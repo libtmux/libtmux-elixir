@@ -742,7 +742,9 @@ defmodule LibTmux.Pane do
 
   Returns `{:ok, result}` with bytes as `value` after acknowledged completion
   and native retirement. Failed commands return
-  `{:error, %LibTmux.Action.CompletionError{}}` with their original evidence.
+  `{:error, %LibTmux.Action.CompletionError{}}` with native exit status,
+  stderr and retirement evidence. A failed preflight capture includes bounded
+  stdout if it is empty or the hook check qualifies it as screen bytes.
   Defaults: visible lines 0 through `:last`, no line joining, 65536 stdout
   bytes, 65536 stderr bytes and 5000ms. `:last` is accepted only for `end_line`.
   Negative line numbers include history;
@@ -750,14 +752,19 @@ defmodule LibTmux.Pane do
   error, never a successful partial screen. This observes rendered screen
   state, not the program's original output stream.
 
+  Keep the native `if-shell`, `list-commands`, `show-hooks`, and
+  `capture-pane` commands unaliased. tmux still runs applicable hooks.
+  The [one-shot read hook rules](LibTmux.Server.html#module-one-shot-read-hooks)
+  apply to `after-capture-pane`. The output budget allows another 64 KiB
+  for the hook check, plus any identity reply.
+
   By default, `verify: :preflight` checks the incarnation before capture.
   With `verify: :same_client`, a bounded passive probe reads the daemon PID
   and start time. The capture client checks the pane ID, then reads the
   daemon identity and screen on that same client. The identity must match
   the probe, and the Linux incarnation must match the reference before and
   after capture. Both reads share one deadline. The byte limit applies to
-  the screen. This mode requires native `if-shell`, `list-commands` and
-  `capture-pane` semantics and hooks that preserve their output framing.
+  the screen.
 
   A Control argument returns `unsupported_transport`: arbitrary screen bytes
   are not qualified for shared control framing. No fallback occurs.

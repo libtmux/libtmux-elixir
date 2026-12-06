@@ -47,6 +47,8 @@ Notable changes to `libtmux`.
 
 ### Changed
 
+- Wake `Program.run/4` when the native owner reports completion. The final
+  screen read still waits for the retained pane. (#179)
 - Read `:first_listed_release` in `Schema.fields/1` in place of `:since`.
   Derived fields return `nil` for the release. (#148)
 
@@ -58,20 +60,29 @@ Notable changes to `libtmux`.
 
 - Include OTP's `:crypto` application in Mix releases that use libtmux
   to start private servers. (#137)
+- Retry `Program.close/2` after a lost removal reply. The handle retires
+  when its daemon confirms the pane is gone. (#178)
 - Keep the first failure and its stacktrace when the advanced capture
   example also fails to close. Set `LIBTMUX_EXAMPLE_TIMEOUT_MS` to change
   its control call budgets. (#150)
 - Check the daemon incarnation for targeted one-shot actions and snapshots
   without running `after-display-message`. Native listing and mutation
   commands keep their configured hooks. (#146)
+- Pane captures and option reads return `:unqualified_hook` when tmux hook
+  output could be mistaken for the requested value. (#183)
 - Return a complete empty graph from `LibTmux.Server.snapshot/2` when a live
   server has zero sessions. (#149)
 - Apply per-window Workspace environment overrides on top of the tmux
   daemon’s environment. (#176)
 - Read oversized pane listings in bounded batches under the existing
   response limit. (#138)
+- Read MCP operation outcomes even when the journal exceeds the response
+  limit. Observation pages account for JSON encoding before consuming their
+  cursor. (#180, #181)
 - Coalesce control Router retirement notices to keep the Manager's pending
   hints bounded across slot reuse. (#153)
+- Run an owned Program when the server socket occupies all 107 usable bytes
+  of a Linux Unix socket path. (#177)
 - Build the Linux helper with read-only dependency sources by using a
   writable Mix build directory. (#161)
 - Regenerate a cached helper with missing execute bits and honor a forced
@@ -83,19 +94,30 @@ Notable changes to `libtmux`.
   API reference. (#170)
 - Test an interactive program from the README by submitting a note and
   checking its receipt. Omit Enter to see the screen on timeout. (#133)
+- Run the notebook example with `Pane.wait_for_text/4` to see the saved
+  receipt or the last screen after a timeout. (#184)
 - Show how to [compare two snapshots](docs/observations.md#compare-two-snapshots)
   to identify a removed window link and verify its window and panes remain.
   (#136)
+- Run unreleased examples from a sibling core checkout and select it for the
+  Workspace plan and apply commands. (#185, #186)
 - List the supported Elixir and OTP patch floors and install Hex before
   compiling a development checkout. (#154)
+- Follow a cursor and read an exact pane through STDIO with the
+  [Go MCP client](https://github.com/libtmux/libtmux-elixir/blob/main/packages/mcp/client.md)
+  . (#182)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
   tmux 3.4 package with `libutempter`. (#152)
 - Show how to build and relocate a Mix release for a [pane CLI](docs/ship-a-cli.md).
   (#137)
 - Document the `:ok` result when another process calls `Server.stop/2`
   on an already retired owned server. (#159)
+- Find the separate runtime capability probes, release metadata and MCP
+  client entry points in the capability guide. (#188)
 - Run standalone examples for typed navigation, rename observation, pane
   input, window creation, renaming, movement and layout. (#147)
+- Explain how `Server.new/1` selects the surrounding tmux socket when the
+  process inherits `TMUX` . (#187)
 - Shorten the README server setup and link its executable guide, add the
   Markdown documentation index, and name the control-ownership sections. (#142)
 
@@ -116,6 +138,8 @@ Notable changes to `libtmux`.
   (#141)
 - Document the borrowed-daemon failure seen in the tmux 3.3 and 3.3a
   control tests and the build details needed to compare results. (#167)
+- Verify cold-start retirement by comparing the supervisor’s exit time with
+  the API return on the same BEAM clock. (#5)
 - Record when the Guardian sends and the test receives the suspended-router
   timeout notice. (#153)
 - Signal the owned tmux client through a retained pidfd in queued-reply

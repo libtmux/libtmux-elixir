@@ -76,6 +76,7 @@ defmodule LibTmux.MixProject do
         {"mix.exs", blob <> "mix.exs"},
         {"REVIEW.md", blob <> "REVIEW.md"}
       ],
+      "docs/capabilities.md" => [{"../packages/mcp/README.md", blob <> "packages/mcp/README.md"}],
       "docs/implementation.md" => [
         {"../priv/tmux/support.json", blob <> "priv/tmux/support.json"}
       ],

@@ -34,9 +34,14 @@ copy the complete references returned by observations, including the
 opaque `token`.
 
 Both `capture_pane` and pane streams verify the pane and daemon on the tmux
-client that supplies the screen. They require the native `if-shell`,
-`list-commands` and `capture-pane` commands and hooks that preserve their
-reply framing. Set `allow_pane_streams` to `true` to allow retained observations.
+client that supplies the screen. Keep the native `if-shell`, `list-commands`,
+`show-hooks`, and `capture-pane` commands unaliased. Capture qualifies
+applicable `after-capture-pane` hooks made only of native `wait-for` commands
+with simple channel names and no flag or one of `-L`, `-S`, and `-U`.
+Other applicable hooks can share the screen's stdout and return
+`unqualified_hook` when the native command succeeds. The client allows
+another 64 KiB in its output budget for the hook check, plus the identity
+reply. Set `allow_pane_streams` to `true` to allow retained observations.
 `list_servers` shows the configured permission.
 
 Replace the policy file atomically to update authority. Each tool
@@ -70,6 +75,9 @@ $ ./libtmux_mcp/bin/libtmux_mcp eval 'LibTmuxMcp.CLI.main()'
 Use stdout for the newline-delimited JSON-RPC connection. The adapter
 writes startup and transport diagnostics to stderr.
 
+Use the [Go SDK example](client.md) to discover tools, follow cursors,
+and read a pane from an installed release.
+
 ## Page and operation limits
 
 - Each input line and encoded response is limited to 64 KiB. JSON
@@ -81,10 +89,16 @@ writes startup and transport diagnostics to stderr.
   An additional request reports `busy` when it needs a worker. The
   writer has one dispatched response and up to eight queued. A full
   response queue closes the connection.
-- A snapshot enumerates up to 128 results, 16 per page. Use the
-  single-use token with `next_page` to read the rest of that immutable
-  observation. Pane capture returns up to 8 KiB and identifies its
-  UTF-8 or Base64 encoding.
+- A snapshot enumerates up to 128 results. Each page holds up to 16
+  rows within the encoded response limit, including JSON escaping, the
+  request ID and the trailing newline. Use the cursor with `next_page`
+  to read the rest of that immutable observation. The adapter consumes
+  the cursor when it queues the next page. A refusal leaves a
+  still-valid cursor available until expiry.
+  A session name or pane title over 1024 bytes or with invalid UTF-8
+  appears as `null` and is listed in that row's `omitted_fields`.
+  The row keeps its exact reference. Pane capture returns up to 8 KiB
+  and identifies its UTF-8 or Base64 encoding.
 - Exact references are valid for their server ID, daemon incarnation and
   STDIO connection for 60 seconds after issuance. Observe the target
   again after expiry, a server or connection restart, or a change to
@@ -93,8 +107,8 @@ writes startup and transport diagnostics to stderr.
   connection. Each entry is limited to 64 KiB of encoded term data.
   Tokens expire after 60 seconds, measured from the last page issued,
   plan creation, operation completion or stream opening. A restart
-  clears them. An operation whose journal exceeds the retention limit
-  keeps its outcome and reports `journal_error`.
+  clears them. An operation whose journal exceeds the retention or
+  response limit keeps its outcome and reports `journal_error`.
 - Read operations have a five-second core budget. Workspace planning
   and application each have a ten-second core budget. After 12 seconds,
   the adapter requests forced worker termination and reports it with

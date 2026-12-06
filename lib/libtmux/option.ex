@@ -6,11 +6,15 @@ defmodule LibTmux.Option do
   pane reference. Built-in names, aliases, scopes and array keys use the
   connected daemon's table in `LibTmux.Settings`. A targeted command has
   the same incarnation check and check/use race as other one-shot actions.
-  Keep the native profile and option commands unaliased for the operation.
+  Keep the native `list-commands`, `if-shell`, `show-hooks`, and option
+  commands unaliased for the operation.
   """
 
-  alias LibTmux.{Error, Ref, Server, Settings, SettingsTarget}
+  alias LibTmux.{Command, Error, Ref, Server, Settings, SettingsTarget}
+  alias LibTmux.Server.Probe
   alias LibTmux.Transport.OneShot
+
+  @read_hook "after-show-options"
 
   @typedoc "The server, a global option set or an exact observed reference."
   @type target :: :server | :global_session | :global_window | Ref.t()
@@ -51,7 +55,9 @@ defmodule LibTmux.Option do
   The value has tmux's `show-options -v` representation. tmux 3.4 escapes
   some bytes, including variable-shaped dollars, in this output.
   An empty indexed response needs a second read to distinguish an absent entry.
-  Conflicting observations return an option_changed error.
+  Conflicting observations return `:option_changed`. The
+  [one-shot read hook rules](LibTmux.Server.html#module-one-shot-read-hooks)
+  apply to `after-show-options`.
   """
   @spec get(Server.t(), target(), key(), [get_option()]) ::
           {:ok, :unset | {:value, binary()}} | {:error, Error.t()}
@@ -61,11 +67,10 @@ defmodule LibTmux.Option do
          {:ok, name, index} <- key(key),
          {:ok, state} <- SettingsTarget.open(server, target, options[:timeout]),
          {:ok, native_key} <- native_key(state, name, index),
-         {:ok, flags} <- read_flags(state, options[:mode]),
+         {:ok, read} <- read_scope(state, options[:mode]),
          :ok <- SettingsTarget.verify_target(state),
-         {:ok, %{stdout: output}} <-
-           SettingsTarget.run(state, "show-options", flags ++ ["-qv", "--", native_key]) do
-      resolve_value(output, state, flags, native_key, index)
+         {:ok, output} <- read_option(state, read, native_key, "-qv") do
+      resolve_value(output, state, read, native_key, index)
     else
       :unset -> {:ok, :unset}
       {:error, _} = error -> error
@@ -108,21 +113,37 @@ defmodule LibTmux.Option do
     end
   end
 
-  defp read_flags(state, :local), do: {:ok, state.flags}
-  defp read_flags(state, :effective), do: {:ok, ["-A" | state.flags]}
+  defp read_scope(%{flags: flags, target: target}, mode) when mode in [:local, :effective] do
+    flags = if mode == :effective, do: ["-A" | flags], else: flags
+    id = if is_struct(target, Ref), do: target.id
+    {:ok, {flags, id}}
+  end
 
-  defp read_flags(state, :inherited) do
-    with {:ok, flags} <- SettingsTarget.inherited(state), do: {:ok, ["-A" | flags]}
+  defp read_scope(state, :inherited) do
+    with {:ok, flags, target} <- SettingsTarget.inherited(state),
+         do: {:ok, {["-A" | flags], target}}
+  end
+
+  defp read_option(state, {flags, target}, key, representation) do
+    read = Command.new("show-options", flags ++ [representation, "--", key])
+    {command, proof} = Probe.read_command([read], @read_hook, target)
+
+    with {:ok, %{stdout: output}} <- SettingsTarget.run(state, command),
+         {:ok, value} <- Probe.read_reply(output, proof) do
+      {:ok, value}
+    else
+      {:error, %Error{kind: :invalid_reply}} -> invalid_reply()
+      error -> error
+    end
   end
 
   # show-options -v prints the same newline for an empty and an absent
   # indexed entry. The whole array names each existing index and quotes
   # embedded newlines. A concurrent change between reads is observable.
-  defp resolve_value("\n", state, flags, key, index) when is_integer(index) do
+  defp resolve_value("\n", state, read, key, index) when is_integer(index) do
     [name, _] = :binary.split(key, "[")
 
-    with {:ok, %{stdout: body}} <-
-           SettingsTarget.run(state, "show-options", flags ++ ["-q", "--", name]) do
+    with {:ok, body} <- read_option(state, read, name, "-q") do
       row =
         Enum.find(:binary.split(body, "\n", [:global]), fn line ->
           hd(:binary.split(line, " ")) in [key, key <> "*"]
@@ -145,7 +166,10 @@ defmodule LibTmux.Option do
 
     case output do
       <<value::binary-size(^size), "\n">> -> {:ok, {:value, value}}
-      _ -> {:error, %Error{kind: :invalid_option_reply, phase: :command, certainty: :observed}}
+      _ -> invalid_reply()
     end
   end
+
+  defp invalid_reply,
+    do: {:error, %Error{kind: :invalid_option_reply, phase: :command, certainty: :observed}}
 end
