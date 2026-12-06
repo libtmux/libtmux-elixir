@@ -4,6 +4,8 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.4 (2026-12-06)
+
 ### Added
 
 - Check native tmux prerequisites on the answering daemon with
@@ -104,8 +106,8 @@ Notable changes to `libtmux`.
 - List the supported Elixir and OTP patch floors and install Hex before
   compiling a development checkout. (#154)
 - Follow a cursor and read an exact pane through STDIO with the
-  [Go MCP client](https://github.com/libtmux/libtmux-elixir/blob/main/packages/mcp/client.md)
-  . (#182)
+  [Go MCP client](https://github.com/libtmux/libtmux-elixir/blob/main/packages/mcp/client.md).
+  (#182)
 - Describe the retained-pane status and hook delay observed on Ubuntu's
   tmux 3.4 package with `libutempter`. (#152)
 - Show how to build and relocate a Mix release for a [pane CLI](docs/ship-a-cli.md).
@@ -117,7 +119,7 @@ Notable changes to `libtmux`.
 - Run standalone examples for typed navigation, rename observation, pane
   input, window creation, renaming, movement and layout. (#147)
 - Explain how `Server.new/1` selects the surrounding tmux socket when the
-  process inherits `TMUX` . (#187)
+  process inherits `TMUX`. (#187)
 - Shorten the README server setup and link its executable guide, add the
   Markdown documentation index, and name the control-ownership sections. (#142)
 
