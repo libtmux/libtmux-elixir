@@ -84,10 +84,8 @@ defmodule LibTmux.APIExamplesIntegrationTest do
 
   defp eval_example(doc, bindings, file) do
     source =
-      doc
-      |> String.split("\n")
-      |> Enum.filter(&String.starts_with?(&1, "    "))
-      |> Enum.map_join("\n", &String.replace_prefix(&1, "    ", ""))
+      Regex.scan(~r/^```elixir[ \t]*\n(.*?)^```[ \t]*$/ms, doc, capture: :all_but_first)
+      |> Enum.map_join("\n\n", fn [block] -> String.trim_trailing(block) end)
 
     assert source != "", "missing source for #{file}"
 
