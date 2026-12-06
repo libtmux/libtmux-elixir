@@ -4,16 +4,6 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
-## libtmux 0.1.5-alpha.3 (2026-12-06)
-
-- Default Linux CI and release jobs to `ubuntu-24.04-arm` and run non-dispatch `plan` jobs with pure `jq` on `ubuntu-slim` without installing BEAM. (#213)
-
-## libtmux 0.1.5-alpha.2 (2026-12-06)
-
-- Raise ExUnit timeout and limit `check_examples` concurrency to avoid CPU contention under CI runners. (#213)
-
-## libtmux 0.1.5-alpha.1 (2026-12-06)
-
 ### Documentation
 
 - Fence the remaining Elixir API docstring examples and the `libtmux.workspace`
@@ -22,8 +12,10 @@ Notable changes to `libtmux`.
 
 ### Maintenance
 
-- Benchmark CI caching, parallel maintainer script tests, and release workflow
-  timings. (#212, #213)
+- Default Linux CI and release jobs to `ubuntu-24.04-arm`, run non-dispatch
+  `plan` jobs with `jq` on `ubuntu-slim`, cache Mix and Hex build artifacts,
+  parallelize maintainer script and packed example checks, and scope
+  `docs.yml` concurrency to `publish`. (#212, #213)
 
 ## libtmux 0.1.4 (2026-12-06)
 
