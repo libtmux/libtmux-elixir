@@ -44,75 +44,101 @@ defmodule LibTmux.ExampleCheck do
     }
 
     timeout = packed_vm_timeout!()
+    parallel = max(System.schedulers_online(), 4)
 
     check_quickstart(context)
 
     for name <- ["query_values", "encoding_values"] do
-      check_pure_example(context, name, timeout)
-      IO.puts("PASS: packed #{name}; executed public reference examples")
+      Task.async(fn ->
+        check_pure_example(context, name, timeout)
+        IO.puts("PASS: packed #{name}; executed public reference examples")
+      end)
     end
+    |> Task.await_many(timeout)
 
-    for name <- [
-          "readme",
-          "private_server",
-          "choose_server",
-          "filtering",
-          "snapshot_changes",
-          "capture_and_filter",
-          "capture_diagnostics",
-          "navigate",
-          "watch_window",
-          "send_keys",
-          "rename_window",
-          "create_window",
-          "move_window",
-          "set_layout",
-          "one_shot_actions",
-          "window_membership",
-          "managed_control",
-          "capabilities",
-          "capture_and_read"
-        ] do
-      [result] = example(context, Path.join(package, "examples/#{name}.exs"))
-      check(name, result)
-      IO.puts("PASS: packed #{name}; owned server and pane processes exited")
-    end
+    [readme_result] = example(context, Path.join(package, "examples/readme.exs"))
+    check("readme", readme_result)
+    IO.puts("PASS: packed readme; owned server and pane processes exited")
 
-    [normal, faults] =
-      cases(context, "recovery_cases.exs", Path.join(package, "examples/recover_command.exs"))
+    tmux_tasks =
+      for name <- [
+            "private_server",
+            "choose_server",
+            "filtering",
+            "snapshot_changes",
+            "capture_and_filter",
+            "capture_diagnostics",
+            "navigate",
+            "watch_window",
+            "send_keys",
+            "rename_window",
+            "create_window",
+            "move_window",
+            "set_layout",
+            "one_shot_actions",
+            "window_membership",
+            "managed_control",
+            "capabilities",
+            "capture_and_read"
+          ] do
+        fn ->
+          [result] = example(context, Path.join(package, "examples/#{name}.exs"))
+          check(name, result)
+          IO.puts("PASS: packed #{name}; owned server and pane processes exited")
+        end
+      end
 
-    check("recover_command", normal)
+    tail_tasks = [
+      fn ->
+        [normal, faults] =
+          cases(context, "recovery_cases.exs", Path.join(package, "examples/recover_command.exs"))
 
-    %{"recovery_cases" => "ok", "inspected_before_scope_exit" => true, "native_exited" => true} =
-      faults
+        check("recover_command", normal)
 
-    IO.puts(
-      "PASS: packed recovery example; admission, uncertainty, context loss and primary cleanup evidence"
+        %{
+          "recovery_cases" => "ok",
+          "inspected_before_scope_exit" => true,
+          "native_exited" => true
+        } =
+          faults
+
+        IO.puts(
+          "PASS: packed recovery example; admission, uncertainty, context loss and primary cleanup evidence"
+        )
+      end,
+      fn ->
+        [normal, faults] =
+          cases(
+            context,
+            "supervision_cases.exs",
+            Path.join(package, "examples/supervised_control.exs")
+          )
+
+        check("supervised_control", normal)
+
+        %{"supervision_cases" => "ok", "native_exited" => true, "unknown_cleanup_refused" => true} =
+          faults
+
+        IO.puts(
+          "PASS: packed supervision recipe; stale handles, explicit recovery and unknown cleanup"
+        )
+      end,
+      fn -> check_program(context) end,
+      fn -> singleton_argv(context) end,
+      fn -> failure_paths(context) end,
+      fn -> check_mix_recipes(context) end,
+      fn -> check_escript(context) end,
+      fn -> check_embedded_escript(context) end,
+      fn -> check_cli_delivery(context) end
+    ]
+
+    (tmux_tasks ++ tail_tasks)
+    |> Task.async_stream(fn task -> task.() end,
+      max_concurrency: parallel,
+      ordered: true,
+      timeout: 180_000
     )
-
-    [normal, faults] =
-      cases(
-        context,
-        "supervision_cases.exs",
-        Path.join(package, "examples/supervised_control.exs")
-      )
-
-    check("supervised_control", normal)
-
-    %{"supervision_cases" => "ok", "native_exited" => true, "unknown_cleanup_refused" => true} =
-      faults
-
-    IO.puts(
-      "PASS: packed supervision recipe; stale handles, explicit recovery and unknown cleanup"
-    )
-
-    check_program(context)
-    singleton_argv(context)
-    failure_paths(context)
-    check_mix_recipes(context)
-    check_escript(context)
-    check_embedded_escript(context)
-    check_cli_delivery(context)
+    |> Enum.each(fn {:ok, _} -> :ok end)
   end
 
   defp check_quickstart(%{mix: mix, package: package, executable: executable}) do

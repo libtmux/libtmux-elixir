@@ -35,7 +35,7 @@ on:
       os:
         description: Runner image for the native cells
         type: choice
-        options: [ubuntu-24.04, ubuntu-latest, ubuntu-22.04]
+        options: [ubuntu-24.04, ubuntu-24.04-arm, ubuntu-latest, ubuntu-22.04]
         default: ubuntu-24.04
       tmate:
         description: >-
@@ -87,6 +87,15 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: elixir scripts/check_release/check_release.exs "$RELEASE_TAG"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            _build
+            ~/.hex
+          key: ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-${{ hashFiles('mix.lock', 'mix.exs', 'c_src/owned_io.c') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-
       - name: Install development documentation tools
         run: mix deps.get
       - name: Check formatting
@@ -126,7 +135,7 @@ jobs:
   # test every required tmux.
   plan:
     name: plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -212,6 +221,12 @@ jobs:
         timeout-minutes: 30
         with:
           limit-access-to-actor: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build
+          key: ${{ runner.os }}-${{ runner.arch }}-beam-${{ matrix.otp }}-${{ matrix.elixir }}-test-${{ hashFiles('mix.lock', 'mix.exs', 'c_src/owned_io.c') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-beam-${{ matrix.otp }}-${{ matrix.elixir }}-test-
       - name: Compile native test application
         run: time mix compile --warnings-as-errors
       - name: Run pure and owned native cases
@@ -241,7 +256,7 @@ jobs:
     name: Required Linux checks
     needs: [plan, scaffold, native]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     env:
       PLAN_RESULT: ${{ needs.plan.result }}

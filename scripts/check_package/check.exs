@@ -18,6 +18,8 @@ defmodule LibTmux.PackageCheck do
         LibTmux.ExampleCheck
       end
 
+    if example_check, do: example_check.executable()
+
     root =
       Path.join(
         System.tmp_dir!(),
