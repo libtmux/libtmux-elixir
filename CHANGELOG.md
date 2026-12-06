@@ -66,6 +66,8 @@ Notable changes to `libtmux`.
   commands keep their configured hooks. (#146)
 - Return a complete empty graph from `LibTmux.Server.snapshot/2` when a live
   server has zero sessions. (#149)
+- Apply per-window Workspace environment overrides on top of the tmux
+  daemon’s environment. (#176)
 - Read oversized pane listings in bounded batches under the existing
   response limit. (#138)
 - Coalesce control Router retirement notices to keep the Manager's pending
