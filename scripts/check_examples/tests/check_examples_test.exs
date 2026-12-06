@@ -38,13 +38,14 @@ defmodule LibTmux.CheckExamplesHelper do
   end
 end
 
-defmodule LibTmux.CheckExamplesWarningsTest do
+defmodule LibTmux.CheckExamplesDiagnosticsTest do
   use ExUnit.Case, async: true
 
   alias LibTmux.CheckExamplesHelper, as: Helper
   alias LibTmux.ScriptTest
 
   @moduletag :slow
+  @moduletag timeout: 120_000
   @moduletag reason: "Exercises the packed example entry point in fresh local projects"
 
   test "the optional example checker fails on warnings before it packs" do
@@ -89,15 +90,6 @@ defmodule LibTmux.CheckExamplesWarningsTest do
 
     assert message =~ "packed examples require tmux"
   end
-end
-
-defmodule LibTmux.CheckExamplesResultTest do
-  use ExUnit.Case, async: true
-
-  alias LibTmux.CheckExamplesHelper, as: Helper
-
-  @moduletag :slow
-  @moduletag reason: "Exercises the packed example entry point in fresh local projects"
 
   test "an unexpected packed example result names the program and preserves its output" do
     root = Helper.project!()
@@ -113,12 +105,13 @@ defmodule LibTmux.CheckExamplesResultTest do
   end
 end
 
-defmodule LibTmux.CheckExamplesFailureTest do
+defmodule LibTmux.CheckExamplesExecutionTest do
   use ExUnit.Case, async: true
 
   alias LibTmux.CheckExamplesHelper, as: Helper
 
   @moduletag :slow
+  @moduletag timeout: 120_000
   @moduletag reason: "Exercises the packed example entry point in fresh local projects"
 
   test "a packed child failure reports the exit status and original diagnostic" do
@@ -133,15 +126,6 @@ defmodule LibTmux.CheckExamplesFailureTest do
     assert message =~ "exit 1, expected 0"
     assert message =~ "fixture failed inside the example"
   end
-end
-
-defmodule LibTmux.CheckExamplesQuickstartTest do
-  use ExUnit.Case, async: true
-
-  alias LibTmux.CheckExamplesHelper, as: Helper
-
-  @moduletag :slow
-  @moduletag reason: "Exercises the packed example entry point in fresh local projects"
 
   test "a quickstart failure reports the child failure before running the examples" do
     root = Helper.project!()

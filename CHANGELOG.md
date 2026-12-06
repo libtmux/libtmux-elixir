@@ -4,6 +4,10 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.5-alpha.2 (2026-12-06)
+
+- Raise ExUnit timeout and limit `check_examples` concurrency to avoid CPU contention under CI runners. (#213)
+
 ## libtmux 0.1.5-alpha.1 (2026-12-06)
 
 ### Documentation
