@@ -93,6 +93,7 @@ jobs:
             deps
             _build
             ~/.hex
+            ~/.mix
           key: ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-${{ hashFiles('mix.lock', 'mix.exs', 'c_src/owned_io.c') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-beam-${{ env.TRACKING_OTP }}-${{ env.TRACKING_ELIXIR }}-dev-
@@ -148,6 +149,8 @@ jobs:
             scripts
             priv
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        env:
+          ImageOS: ubuntu24
         with:
           otp-version: ${{ env.TRACKING_OTP }}
           elixir-version: ${{ env.TRACKING_ELIXIR }}
