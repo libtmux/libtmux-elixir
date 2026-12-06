@@ -140,9 +140,14 @@ defmodule LibTmux.Session do
   `LibTmux.Server.new_session/3`. The new window uses tmux's next available
   index in this session. Existing observations remain unchanged.
 
-      alias LibTmux.Session
+  ## Examples
 
-      Session.new_window(server, session_ref, "logs", command: {:argv, ["/bin/cat"]})
+  ```elixir
+  alias LibTmux.Session
+
+  command = {:argv, ["/bin/cat"]}
+  Session.new_window(server, session_ref, "logs", command: command)
+  ```
   """
   @spec new_window(LibTmux.Server.t(), LibTmux.Ref.t(), binary(), [
           LibTmux.Action.creation_option()
@@ -170,9 +175,13 @@ defmodule LibTmux.Session do
   to 5000ms.
   Old observations stay unchanged. See `LibTmux.Action` for outcome semantics.
 
-      alias LibTmux.Session
+  ## Examples
 
-      Session.rename(server, session_ref, "work")
+  ```elixir
+  alias LibTmux.Session
+
+  Session.rename(server, session_ref, "work")
+  ```
   """
   @spec rename(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
           LibTmux.Control.call_option()
@@ -199,9 +208,13 @@ defmodule LibTmux.Session do
   connection cannot kill what it is attached to. Observations you already hold
   keep describing the session.
 
-      alias LibTmux.Session
+  ## Examples
 
-      Session.kill(server, session_ref)
+  ```elixir
+  alias LibTmux.Session
+
+  Session.kill(server, session_ref)
+  ```
   """
   @spec kill(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -329,9 +342,13 @@ defmodule LibTmux.Window do
   membership in that exact session; it does not select a captured link index.
   `timeout` defaults to 5000ms. See `LibTmux.Action` for transport and outcomes.
 
-      alias LibTmux.Window
+  ## Examples
 
-      Window.rename(control, window_ref, "editor")
+  ```elixir
+  alias LibTmux.Window
+
+  Window.rename(control, window_ref, "editor")
+  ```
   """
   @spec rename(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -414,9 +431,13 @@ defmodule LibTmux.Window do
   connection cannot kill what it is attached to. Observations you already hold
   keep describing the window.
 
-      alias LibTmux.Window
+  ## Examples
 
-      Window.kill(server, window_ref)
+  ```elixir
+  alias LibTmux.Window
+
+  Window.kill(server, window_ref)
+  ```
   """
   @spec kill(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -641,11 +662,15 @@ defmodule LibTmux.Pane do
   when a new observation is needed. See `LibTmux.Action` for outcomes and the
   one-shot identity check/use limitation.
 
-      alias LibTmux.Pane
+  ## Examples
 
-      {:ok, %{value: %{ref: created}}} =
-        Pane.split(control, pane_ref, axis: :horizontal, size: {:percent, 30})
-      Pane.send_text(control, created, "hello")
+  ```elixir
+  alias LibTmux.Pane
+
+  {:ok, %{value: %{ref: created}}} =
+    Pane.split(control, pane_ref, axis: :horizontal, size: {:percent, 30})
+  Pane.send_text(control, created, "hello")
+  ```
   """
   @spec split(LibTmux.Action.connection(), LibTmux.Ref.t(), [split_option()]) ::
           {:ok, LibTmux.Action.result(split_value())} | {:error, LibTmux.Action.error()}
@@ -690,9 +715,13 @@ defmodule LibTmux.Pane do
   how input is handled; acknowledgement does not prove program consumption.
   Options and outcomes follow `LibTmux.Action`. For named keys use `send_keys/4`.
 
-      alias LibTmux.Pane
+  ## Examples
 
-      Pane.send_text(control, pane_ref, "printf 'hello'")
+  ```elixir
+  alias LibTmux.Pane
+
+  Pane.send_text(control, pane_ref, "printf 'hello'")
+  ```
   """
   @spec send_text(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
           LibTmux.Action.option()
@@ -719,9 +748,13 @@ defmodule LibTmux.Pane do
   fail before admission; tmux could otherwise type their spelling as text.
   Options and outcomes follow `LibTmux.Action`.
 
-      alias LibTmux.Pane
+  ## Examples
 
-      Pane.send_keys(control, pane_ref, ["Enter", "C-c"])
+  ```elixir
+  alias LibTmux.Pane
+
+  Pane.send_keys(control, pane_ref, ["Enter", "C-c"])
+  ```
   """
   @spec send_keys(LibTmux.Action.connection(), LibTmux.Ref.t(), [String.t()], [
           LibTmux.Action.option()
@@ -769,9 +802,13 @@ defmodule LibTmux.Pane do
   A Control argument returns `unsupported_transport`: arbitrary screen bytes
   are not qualified for shared control framing. No fallback occurs.
 
-      alias LibTmux.Pane
+  ## Examples
 
-      Pane.capture(server, pane_ref, start_line: -100, max_bytes: 131_072)
+  ```elixir
+  alias LibTmux.Pane
+
+  Pane.capture(server, pane_ref, start_line: -100, max_bytes: 131_072)
+  ```
   """
   @spec capture(LibTmux.Action.connection(), LibTmux.Ref.t(), [capture_option()]) ::
           {:ok, LibTmux.Action.result(binary())}
@@ -835,9 +872,13 @@ defmodule LibTmux.Pane do
   connection cannot kill what it is attached to. Observations you already hold
   keep describing the pane.
 
-      alias LibTmux.Pane
+  ## Examples
 
-      Pane.kill(server, pane_ref)
+  ```elixir
+  alias LibTmux.Pane
+
+  Pane.kill(server, pane_ref)
+  ```
   """
   @spec kill(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}

@@ -5,8 +5,13 @@ defmodule Mix.Tasks.Libtmux.Workspace do
   @moduledoc """
   Run from a Mix project that depends on libtmux_workspace.
 
-      mix libtmux.workspace plan FILE --socket PATH
-      mix libtmux.workspace apply FILE --socket PATH
+  ```console
+  $ mix libtmux.workspace plan FILE --socket PATH
+  ```
+
+  ```console
+  $ mix libtmux.workspace apply FILE --socket PATH
+  ```
 
   Use --tmux PATH to select the executable. Each run prints a JSON result.
   """

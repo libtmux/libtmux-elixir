@@ -163,18 +163,21 @@ defmodule LibTmux.Server do
   Start a private server for the length of a function. This creates a
   session, lists its panes, and leaves nothing behind:
 
-      alias LibTmux.{Selection, Server, Snapshot}
+  ```elixir
+  alias LibTmux.{Selection, Server, Snapshot}
 
-      tmux = System.find_executable("tmux")
+  tmux = System.find_executable("tmux")
 
-      Server.with_owned([executable: tmux], fn server ->
-        {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
+  Server.with_owned([executable: tmux], fn server ->
+    command = {:argv, ["/bin/cat"]}
+    {:ok, _} = Server.new_session(server, "demo", command: command)
 
-        server
-        |> Server.snapshot!()
-        |> Snapshot.panes()
-        |> Enum.map(& &1.id)
-      end)
+    server
+    |> Server.snapshot!()
+    |> Snapshot.panes()
+    |> Enum.map(& &1.id)
+  end)
+  ```
 
   The result is `["%0"]`. To inspect a server that already runs, set
   `executable` to the absolute tmux executable and `socket` to the
@@ -183,21 +186,23 @@ defmodule LibTmux.Server do
   socket. This example captures once and lists each physical window's active
   pane:
 
-      alias LibTmux.{Selection, Server, Snapshot}
+  ```elixir
+  alias LibTmux.{Selection, Server, Snapshot}
 
-      server =
-        Server.new(
-          executable: executable,
-          socket: socket,
-          env: Map.drop(System.get_env(), ["TMUX", "TMUX_PANE"])
-        )
+  server =
+    Server.new(
+      executable: executable,
+      socket: socket,
+      env: Map.drop(System.get_env(), ["TMUX", "TMUX_PANE"])
+    )
 
-      snapshot = Server.snapshot!(server)
+  snapshot = Server.snapshot!(server)
 
-      snapshot
-      |> Snapshot.panes()
-      |> Selection.where(active: true)
-      |> Enum.map(& &1.id)
+  snapshot
+  |> Snapshot.panes()
+  |> Selection.where(active: true)
+  |> Enum.map(& &1.id)
+  ```
 
   The result is a list of pane IDs, such as `["%0", "%2"]`, with linked
   windows counted once. The [capture and filter guide](first-task.html) has
@@ -401,11 +406,15 @@ defmodule LibTmux.Server do
   the private directory remains if retirement is unknown. It starts only
   on Linux.
 
-      alias LibTmux.Server
+  ## Examples
 
-      {:ok, server} = Server.start(executable: System.find_executable("tmux"))
-      {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
-      :ok = Server.stop(server)
+  ```elixir
+  alias LibTmux.Server
+
+  {:ok, server} = Server.start(executable: System.find_executable("tmux"))
+  {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
+  :ok = Server.stop(server)
+  ```
   """
   @spec start([start_option()]) :: {:ok, t()} | {:error, Error.t()}
   def start(options), do: LibTmux.Server.Daemon.start(options, self())
@@ -489,9 +498,13 @@ defmodule LibTmux.Server do
   directory of a server from `start/1`; use `stop/2` for that. The only
   option is `timeout` (5000 ms by default). See `LibTmux.Action` for outcomes.
 
-      alias LibTmux.Server
+  ## Examples
 
-      Server.kill(server)
+  ```elixir
+  alias LibTmux.Server
+
+  Server.kill(server)
+  ```
   """
   @spec kill(t(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -520,9 +533,13 @@ defmodule LibTmux.Server do
   Acknowledgement does not prove that the program started or finished.
   See `LibTmux.Action` for completion and failure handling.
 
-      alias LibTmux.Server
+  ## Examples
 
-      Server.new_session(server, "extra-work", command: {:argv, ["/bin/cat"]})
+  ```elixir
+  alias LibTmux.Server
+
+  Server.new_session(server, "extra-work", command: {:argv, ["/bin/cat"]})
+  ```
   """
   @spec new_session(t(), binary(), [LibTmux.Action.creation_option()]) ::
           {:ok, LibTmux.Action.result(LibTmux.Action.creation_value())}

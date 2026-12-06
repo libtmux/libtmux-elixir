@@ -134,11 +134,15 @@ defmodule LibTmux.Control do
   limitation; a timeout can report unknown cleanup while its owner is still
   unwinding startup. It does not promise a hard native process-exit deadline.
 
-      alias LibTmux.Control
+  ## Examples
 
-      Control.with_connection(options, fn control ->
-        Control.execute(control, LibTmux.Control.Request.field("pid"))
-      end)
+  ```elixir
+  alias LibTmux.Control
+
+  Control.with_connection(options, fn control ->
+    Control.execute(control, LibTmux.Control.Request.field("pid"))
+  end)
+  ```
   """
   @spec with_connection([scope_option()], (t() -> value)) ::
           {:ok, value} | {:error, Error.t() | LibTmux.Control.ScopeFailure.t(value)}
@@ -259,9 +263,13 @@ defmodule LibTmux.Control do
   asynchronously when the owner processes closure.
   Use `submit/3` when a retained handle is required after successful waiting.
 
-      alias LibTmux.Control
+  ## Examples
 
-      Control.execute(control, LibTmux.Control.Request.field("pid"))
+  ```elixir
+  alias LibTmux.Control
+
+  Control.execute(control, LibTmux.Control.Request.field("pid"))
+  ```
   """
   @spec execute(t(), Request.t(), [call_option()]) ::
           {:ok, Operation.result()} | {:error, Error.t() | ExecutionError.t()}
