@@ -55,7 +55,7 @@ jobs:
     concurrency:
       group: docs-build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    uses: libtmux/docs/.github/workflows/port-docs.yml@f6bdade648a40a71b15b396d325b3faa0add17fc
+    uses: libtmux/docs/.github/workflows/port-docs.yml@1bad96ff18b0d6c566b4ff452952785567c55453
     with:
       port: elixir
       tag-prefix: ''
@@ -80,7 +80,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@f6bdade648a40a71b15b396d325b3faa0add17fc
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1bad96ff18b0d6c566b4ff452952785567c55453
     with:
       # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
       # `port` is set, so this becomes en/elixir/<version>.
