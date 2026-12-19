@@ -212,3 +212,41 @@ error with the report.
 Use `max_response_bytes` to fit a known large row or listing. `max_bytes`
 and `timeout` still bound the entire capture, including every fallback. Log
 the report alone to leave out captured output that may be present in the error.
+
+## Projected queries
+
+When you only need one entity kind or a subset of fields, use `LibTmux.Query`
+to avoid reading the full five-entity graph:
+
+<!-- example: examples/projected_query.exs -->
+
+```elixir
+alias LibTmux.{Query, Server}
+
+Server.with_owned(fn server ->
+  Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
+
+  {:ok, panes, diag} =
+    Query.panes()
+    |> Query.select([:id, :active, :current_command])
+    |> Query.where(active: true)
+    |> Query.fetch_with_diagnostics(server)
+
+  [pane] = Enum.to_list(panes)
+  true = diag.commands == 1
+  true = pane.width == :unloaded
+
+  IO.puts(JSON.encode!(%{id: pane.id, commands: diag.commands}))
+end)
+```
+
+<!-- /example -->
+
+```console
+$ mix run examples/projected_query.exs
+{"id":"%0","commands":1}
+```
+
+Unselected fields remain `:unloaded`; filtering on an unselected field raises
+`:field_not_loaded`. Relational `where/2` criteria pull only the fields and
+foreign keys needed by the filter.

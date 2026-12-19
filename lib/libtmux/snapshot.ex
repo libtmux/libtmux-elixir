@@ -554,6 +554,9 @@ defmodule LibTmux.Snapshot do
     end
   end
 
+  @doc false
+  def relation_requirements(entity, relation), do: requirements(entity, relation)
+
   defp requirements(:pane, :window), do: {[], [pane: :window_id]}
   defp requirements(:client, :session), do: {[], [client: :session_id]}
   defp requirements(:window_link, :session), do: {[], [window_link: :session_id]}

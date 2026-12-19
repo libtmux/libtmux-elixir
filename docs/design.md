@@ -25,7 +25,7 @@ development selector does not establish support for older OTP 29 releases.
 | Snapshot | Implemented: immutable graph, capture interval, server identity, and coverage |
 | Selection | Implemented: ordered materialized values implementing `Enumerable`; no hidden I/O |
 | Filter | Implemented: validated portable criteria; native Elixir predicates remain local code |
-| Query | Planned: explicit source plan; execution occurs at fetch, not enumeration |
+| Query | Implemented: explicit immutable plan; execution occurs at fetch, not enumeration |
 | Tracker | Planned: optional supervised owner of retained snapshots with visible status and bounded refresh |
 
 Model physical windows separately from session window links. Pane identity

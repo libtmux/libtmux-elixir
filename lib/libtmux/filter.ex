@@ -162,6 +162,50 @@ defmodule LibTmux.Filter do
   def to_wire(%__MODULE__{} = filter), do: LibTmux.Filter.Wire.encode(new!(filter.entity, filter))
 
   @doc false
+  def dependencies(%__MODULE__{entity: entity, tree: tree}) do
+    collect_deps(tree, entity, %{
+      entities: MapSet.new([entity]),
+      fields: %{entity => MapSet.new()}
+    })
+  end
+
+  defp collect_deps({boolean, children}, entity, acc) when boolean in [:and, :or] do
+    Enum.reduce(children, acc, &collect_deps(&1, entity, &2))
+  end
+
+  defp collect_deps({:not, child}, entity, acc), do: collect_deps(child, entity, acc)
+
+  defp collect_deps({:field, field, _op, _value}, entity, acc) do
+    add_field(acc, entity, field)
+  end
+
+  defp collect_deps({:count, relation, _checks}, entity, acc) do
+    add_relation(acc, entity, relation)
+  end
+
+  defp collect_deps({:relation, relation, _quantifier, child}, entity, acc) do
+    {_card, target} = Map.fetch!(Schema.relations(entity), relation)
+    acc = add_relation(acc, entity, relation)
+    if child == nil, do: acc, else: collect_deps(child, target, acc)
+  end
+
+  defp add_field(acc, entity, field) do
+    fields =
+      Map.update(acc.fields, entity, MapSet.new([field]), &MapSet.put(&1, field))
+
+    %{acc | entities: MapSet.put(acc.entities, entity), fields: fields}
+  end
+
+  defp add_relation(acc, entity, relation) do
+    {_card, target} = Map.fetch!(Schema.relations(entity), relation)
+    {complete, required} = LibTmux.Snapshot.relation_requirements(entity, relation)
+
+    acc = %{acc | entities: MapSet.put(acc.entities, target)}
+    acc = Enum.reduce(complete, acc, &%{&2 | entities: MapSet.put(&2.entities, &1)})
+    Enum.reduce(required, acc, fn {e, f}, state -> add_field(state, e, f) end)
+  end
+
+  @doc false
   @spec limits([limit_option()]) :: limits()
   def limits(options) do
     values =

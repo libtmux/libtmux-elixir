@@ -29,6 +29,7 @@ defmodule LibTmux do
     Error,
     Filter,
     Pane,
+    Query,
     Ref,
     Schema,
     Selection,
@@ -284,4 +285,17 @@ defmodule LibTmux do
   @doc "Delegates to `LibTmux.Ref.from_observation!/1`."
   @spec ref!(Schema.observation()) :: Ref.t()
   def ref!(observation), do: Ref.from_observation!(observation)
+
+  @doc "Delegates to `LibTmux.Query.new/1`."
+  @spec query(Schema.entity_selector()) :: Query.t()
+  def query(entity), do: Query.new(entity)
+
+  @doc "Delegates to `LibTmux.Query.fetch/3`."
+  @spec fetch(Query.t(), Server.t(), [Capture.option()]) ::
+          {:ok, Selection.t()} | {:error, Error.t()}
+  def fetch(query, server, options \\ []), do: Query.fetch(query, server, options)
+
+  @doc "Delegates to `LibTmux.Query.fetch!/3`."
+  @spec fetch!(Query.t(), Server.t(), [Capture.option()]) :: Selection.t()
+  def fetch!(query, server, options \\ []), do: Query.fetch!(query, server, options)
 end

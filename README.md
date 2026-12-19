@@ -374,7 +374,7 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## What it leaves out
 
-- **A query planner.** Selections run locally over a snapshot; `Query`,
+- **A query planner.** `LibTmux.Query` handles projected one-shot reads;
   `Batch` and `Plan` are planned.
 - **Change notifications.** `Observation` and `Tracker` are planned.
 
