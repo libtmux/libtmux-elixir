@@ -4,6 +4,8 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.7 (2026-12-18)
+
 ### Added
 
 - Add `Window.{select,select_layout,move,swap,rotate}`,
