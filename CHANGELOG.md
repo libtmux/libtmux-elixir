@@ -4,6 +4,8 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.6 (2026-12-18)
+
 ### Added
 
 - Default `:executable` via `System.find_executable("tmux")` in `Server.new/1`,
