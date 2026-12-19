@@ -86,6 +86,18 @@ defmodule LibTmux.Test.OwnedTmux do
     end
   end
 
+  @doc "Waits until tmux records the exit status or signal of a retained pane."
+  def await_pane_exit(fixture, pane_id, milliseconds \\ 5000) do
+    format = Processes.pane_exit_format()
+
+    read = fn ->
+      {text, 0} = command(fixture, ["display-message", "-p", "-t", pane_id, format])
+      text
+    end
+
+    Processes.await_pane_exit(info(fixture).server_pid, read, milliseconds)
+  end
+
   @impl true
   def init(options) do
     executable = Keyword.get_lazy(options, :executable, &TmuxPath.executable/0)

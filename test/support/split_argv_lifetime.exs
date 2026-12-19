@@ -69,7 +69,6 @@ defmodule SplitArgvLifetime do
 
       tmux!(server, "set-environment", ["-t", session, "LIBTMUX_ARGV_SOCKET", peer_path])
       tmux!(server, "set-option", ["-w", "-t", "@0", "remain-on-exit", "on"])
-      tmux!(server, "set-hook", ["-w", "-t", "@0", "pane-died", "wait-for -S argv-died"])
 
       {:ok, listener} = :socket.open(:local, :stream, :default)
       :ok = :socket.bind(listener, %{family: :local, path: peer_path})
@@ -186,7 +185,7 @@ defmodule SplitArgvLifetime do
       observe(server, listener, pane, program)
       File.rm!(copied)
       tmux!(server, "respawn-pane", ["-t", pane])
-      tmux!(server, "wait-for", ["argv-died"])
+      :ok = await_pane_exit(server, pane)
       "1" = field(server, pane, "pane_dead_status")
     after
       tmux!(server, "kill-pane", ["-t", pane])
@@ -209,10 +208,16 @@ defmodule SplitArgvLifetime do
 
     watched = Processes.identity!(pid)
     :ok = :socket.send(peer, <<23>>)
-    tmux!(server, "wait-for", ["argv-died"])
+    :ok = await_pane_exit(server, pane)
     :ok = Processes.await_exit([watched], 5_000)
     :ok = :socket.close(peer)
     "23" = field(server, pane, "pane_dead_status")
+  end
+
+  defp await_pane_exit(server, pane) do
+    format = Processes.pane_exit_format()
+    read = fn -> tmux!(server, "display-message", ["-p", "-t", pane, format]) end
+    server |> field(pane, "pid") |> String.to_integer() |> Processes.await_pane_exit(read)
   end
 
   defp field(server, pane, name),

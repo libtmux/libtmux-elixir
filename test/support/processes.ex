@@ -20,6 +20,22 @@ defmodule LibTmux.Test.Processes do
     await(identities, deadline, 1)
   end
 
+  @pane_exit ~S"#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}"
+
+  @doc "The tmux format that `await_pane_exit/3` reads for a pane."
+  def pane_exit_format, do: @pane_exit
+
+  @doc """
+  Waits until tmux records the exit status or signal of a retained pane.
+
+  `read` returns the pane's `pane_exit_format/0` text from the tmux server
+  whose process is `server_pid`. Raises when the wait expires.
+  """
+  def await_pane_exit(server_pid, read, milliseconds \\ 5000) do
+    deadline = System.monotonic_time(:millisecond) + milliseconds
+    await_pane_exit(server_pid, read, deadline, 1)
+  end
+
   @doc "Waits until the process is stopped by a signal, or returns `{:running, state}`."
   def await_stopped(pid, milliseconds \\ 750) do
     deadline = System.monotonic_time(:millisecond) + milliseconds
@@ -152,6 +168,31 @@ defmodule LibTmux.Test.Processes do
 
   defp sha256(pid),
     do: :sha256 |> :crypto.hash(File.read!("/proc/#{pid}/exe")) |> Base.encode16(case: :lower)
+
+  # A tmux built with utempter, as Debian and Ubuntu package it, can lose a
+  # pane's exit. libutempter resets SIGCHLD to its default while its helper
+  # updates utmp for the closing pane, and the kernel discards the pane's own
+  # SIGCHLD when it arrives in that window. tmux then retains the pane with
+  # no exit status and never runs pane-died. Its SIGCHLD handler collects
+  # every exited child, so sending the signal again recovers the exit.
+  defp await_pane_exit(server_pid, read, deadline, delay) do
+    case read.() |> String.trim_trailing("\n") |> String.split("|") do
+      ["1", status, signal] when status != "" or signal != "" ->
+        :ok
+
+      state ->
+        if System.monotonic_time(:millisecond) >= deadline,
+          do: raise("tmux did not record the pane's exit: #{inspect(state)}")
+
+        if match?(["1" | _], state),
+          do: {_, 0} = System.cmd("kill", ["-CHLD", Integer.to_string(server_pid)])
+
+        receive do
+        after
+          delay -> await_pane_exit(server_pid, read, deadline, min(delay * 2, 16))
+        end
+    end
+  end
 
   defp await(identities, deadline, delay) do
     case Enum.filter(identities, &alive?/1) do
