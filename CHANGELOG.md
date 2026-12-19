@@ -4,20 +4,28 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.2.0 (2026-12-18)
+
 ### Added
 
 - Add `LibTmux.Observation` for bounded live control-mode notifications and
   pane output streaming with explicit register-before-action cursors, octal
-  decoding, explicit gap reports, coalesced subscriber wakeups, and epoch
-  boundaries across reconnects. (#242)
+  decoding, explicit gap reports, coalesced subscriber wakeups, epoch-checked
+  reads across reconnects, `:stderr` read credit, and `terminal_ack` teardown.
+  Attaches with `-f ignore-size` (or `-f ignore-size,no-output` when
+  `output_panes: :none`) to avoid tmux 3.8 `CLIENT_READONLY` `send-keys`
+  rejections. (#242)
 - Add `LibTmux.Tracker`, an optional supervised owner of a retained
-  `LibTmux.Snapshot` with zero-I/O ETS reads, epoch-fenced refresh tasks,
-  optional observation invalidation, and capability-gated fallback polling
-  when `pane_exit_reporting` is not `:qualified`. (#243)
-- Upgrade `packages/mcp` with full tool annotations, actionable error hints,
-  projected `LibTmux.Query` backing for `list_sessions` and `list_panes`, and
-  bounded tools for `query_entities`, `buffer_{list,get,set}`, and
-  `observation_{open,read,close}`. (#244)
+  `LibTmux.Snapshot` with zero-I/O ETS reads (`table/1`), epoch-fenced refresh
+  tasks (cancelling stale in-flight tasks on `advance_epoch/1`), bounded
+  observation drain loops, monitored borrowed observations, and
+  capability-gated fallback polling when `pane_exit_reporting` is not
+  `:qualified`. (#243)
+- Upgrade `packages/mcp` with full tool annotations (accurate
+  `idempotentHint` and `openWorldHint`), actionable error hints, projected
+  `LibTmux.Query` backing for `list_sessions` and `list_panes`, frame-checked
+  `query_entities`, `buffer_{list,get,set}`, and worker-backed
+  `observation_{open,read,close}` with active 60-second expiry. (#244)
 
 ## libtmux 0.1.8 (2026-12-18)
 
