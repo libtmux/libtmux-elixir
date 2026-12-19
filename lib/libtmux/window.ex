@@ -45,6 +45,15 @@ defmodule LibTmux.Window do
   - Resize: `resize/3`
   - Raise on failure: `resize!/3`
 
+  **Selecting, moving, swapping and rotating.** Change active window, layout,
+  index, position or pane rotation.
+
+  - Select: `select/3`, `select!/3`
+  - Layout: `select_layout/4`, `select_layout!/4`
+  - Move: `move/5`, `move!/5`
+  - Swap: `swap/4`, `swap!/4`
+  - Rotate: `rotate/3`, `rotate!/3`
+
   **Killing.** Kill the window, with its panes, in every session that links it,
   through a Server. A Control connection returns `unsupported_transport`.
 
@@ -193,6 +202,90 @@ defmodule LibTmux.Window do
           :ok
   def resize!(connection, ref, options),
     do: connection |> resize(ref, options) |> LibTmux.Action.unwrap()
+
+  @typedoc "A preset tmux layout name or explicit layout string."
+  @type layout ::
+          :even_horizontal
+          | :even_vertical
+          | :main_horizontal
+          | :main_vertical
+          | :tiled
+          | binary()
+
+  @typedoc "Options for `move/5`."
+  @type move_option :: {:timeout, 1..600_000} | {:detached | :kill_existing, boolean()}
+
+  @typedoc "Options for `swap/4`."
+  @type swap_option :: {:timeout, 1..600_000} | {:detached, boolean()}
+
+  @typedoc "Options for `rotate/3`."
+  @type rotate_option :: LibTmux.Action.option() | {:direction, :down | :up}
+
+  @doc "Selects an exact window through one-shot execution."
+  @spec select(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def select(connection, ref, options \\ []),
+    do: LibTmux.Action.run(:select_window, connection, ref, nil, options)
+
+  @doc "Returns `:ok` when `select/3` completes; raises otherwise."
+  @spec select!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
+  def select!(connection, ref, options \\ []),
+    do: connection |> select(ref, options) |> LibTmux.Action.unwrap()
+
+  @doc "Applies a preset or explicit tmux layout to an exact window."
+  @spec select_layout(LibTmux.Server.t(), target(), layout(), [LibTmux.Action.option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def select_layout(connection, ref, layout, options \\ []),
+    do: LibTmux.Action.run(:select_layout, connection, ref, layout, options)
+
+  @doc "Returns `:ok` when `select_layout/4` completes; raises otherwise."
+  @spec select_layout!(LibTmux.Server.t(), target(), layout(), [LibTmux.Action.option()]) :: :ok
+  def select_layout!(connection, ref, layout, options \\ []),
+    do: connection |> select_layout(ref, layout, options) |> LibTmux.Action.unwrap()
+
+  @doc "Moves a window or observed link to `index` in `destination` session."
+  @spec move(
+          LibTmux.Server.t(),
+          target() | LibTmux.WindowLink.target(),
+          LibTmux.Session.target(),
+          0..2_147_483_647,
+          [move_option()]
+        ) :: {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def move(connection, source, destination, index, options \\ []),
+    do: LibTmux.Action.run(:move_window, connection, source, {destination, index}, options)
+
+  @doc "Returns `:ok` when `move/5` completes; raises otherwise."
+  @spec move!(
+          LibTmux.Server.t(),
+          target() | LibTmux.WindowLink.target(),
+          LibTmux.Session.target(),
+          0..2_147_483_647,
+          [move_option()]
+        ) :: :ok
+  def move!(connection, source, destination, index, options \\ []),
+    do: connection |> move(source, destination, index, options) |> LibTmux.Action.unwrap()
+
+  @doc "Swaps two exact physical windows on the same server incarnation."
+  @spec swap(LibTmux.Server.t(), target(), target(), [swap_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def swap(connection, source, destination, options \\ []),
+    do: LibTmux.Action.run(:swap_window, connection, source, destination, options)
+
+  @doc "Returns `:ok` when `swap/4` completes; raises otherwise."
+  @spec swap!(LibTmux.Server.t(), target(), target(), [swap_option()]) :: :ok
+  def swap!(connection, source, destination, options \\ []),
+    do: connection |> swap(source, destination, options) |> LibTmux.Action.unwrap()
+
+  @doc "Rotates panes inside an exact window (`direction: :down | :up`, default `:down`)."
+  @spec rotate(LibTmux.Server.t(), target(), [rotate_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def rotate(connection, ref, options \\ []),
+    do: LibTmux.Action.run(:rotate_window, connection, ref, nil, options)
+
+  @doc "Returns `:ok` when `rotate/3` completes; raises otherwise."
+  @spec rotate!(LibTmux.Server.t(), target(), [rotate_option()]) :: :ok
+  def rotate!(connection, ref, options \\ []),
+    do: connection |> rotate(ref, options) |> LibTmux.Action.unwrap()
 
   @doc """
   Kills an exact window through one-shot execution.

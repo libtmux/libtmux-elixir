@@ -1,19 +1,18 @@
-alias LibTmux.{Command, Ref, Selection, Server, Snapshot, Window}
+alias LibTmux.{Hook, Selection, Server, Snapshot, Window}
 
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
-Server.with_owned([executable: tmux], fn server ->
+Server.with_owned(fn server ->
   Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
-  snapshot = Server.snapshot!(server)
-  window = snapshot |> Snapshot.windows() |> Selection.one!()
-  {:ok, ref} = Ref.from_observation(window)
-  :ok = Window.rename!(server, ref, "draft")
+
+  window =
+    server |> Server.snapshot!() |> Snapshot.windows() |> Selection.one!()
+
+  :ok = Window.rename!(server, window, "draft")
 
   # tmux remembers the signal even if the rename happens before the wait.
-  hook = ["-w", "-t", window.id, "window-renamed", "wait-for -S renamed"]
-  {:ok, _} = Server.run(server, Command.new("set-hook", hook))
-  writer = Task.async(fn -> Window.rename!(server, ref, "ready") end)
-  {:ok, _} = Server.run(server, Command.new("wait-for", ["renamed"]))
+  signal = Server.wait_for_command("renamed", :signal)
+  Hook.set!(server, window, "window-renamed", signal)
+  writer = Task.async(fn -> Window.rename!(server, window, "ready") end)
+  :ok = Server.wait_for!(server, "renamed")
   :ok = Task.await(writer)
 
   {:ok, %Window{name: "ready"} = changed} =

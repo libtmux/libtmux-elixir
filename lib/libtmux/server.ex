@@ -144,6 +144,7 @@ defmodule LibTmux.Server do
 
   - Build: `LibTmux.Command.new/2`
   - Build an identity probe or literal reply: `probe_command/1`
+  - Wait on a channel: `wait_for/3`, `wait_for!/3`, `wait_for_command/2`
   - Run: `run/3`
 
   ## One-shot read hooks
@@ -603,6 +604,33 @@ defmodule LibTmux.Server do
           LibTmux.Action.creation_value()
   def new_session!(server, name, options \\ []),
     do: server |> new_session(name, options) |> LibTmux.Action.unwrap()
+
+  @typedoc "Options for `wait_for/3`."
+  @type wait_for_option ::
+          {:timeout, 1..600_000} | {:mode, :wait | :signal | :lock | :unlock}
+
+  @doc """
+  Waits for, signals, locks, or unlocks a named tmux `wait-for` channel.
+
+  Channels must match `[A-Za-z0-9_.:@][A-Za-z0-9_.:@-]{0,127}`. On tmux `< 3.6`
+  builds linked against `libutempter`, a closing pane's `SIGCHLD` can be
+  dropped so `pane-died` hooks may never signal the channel; inspect
+  `capabilities/2` `:pane_exit_reporting` before waiting on `pane-died`.
+  """
+  @spec wait_for(t(), String.t(), [wait_for_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def wait_for(%__MODULE__{} = server, channel, options \\ []),
+    do: LibTmux.Action.run(:wait_for, server, nil, channel, options)
+
+  @doc "Returns `:ok` when `wait_for/3` completes; raises otherwise."
+  @spec wait_for!(t(), String.t(), [wait_for_option()]) :: :ok
+  def wait_for!(%__MODULE__{} = server, channel, options \\ []),
+    do: server |> wait_for(channel, options) |> LibTmux.Action.unwrap()
+
+  @doc "Builds a validated `wait-for` `LibTmux.Command` (for hooks such as `LibTmux.Hook.set!/5`)."
+  @spec wait_for_command(String.t(), :wait | :signal | :lock | :unlock) :: Command.t()
+  def wait_for_command(channel, mode \\ :wait),
+    do: LibTmux.Action.wait_for_command(channel, mode)
 
   @doc """
   Builds a command that prints the daemon's identity or a literal reply.

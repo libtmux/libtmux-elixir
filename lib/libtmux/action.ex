@@ -104,21 +104,39 @@ defmodule LibTmux.Action do
   @ungrouped_session ~S"#{!=:#{session_grouped},1}"
   @grouped_reply "libtmux: grouped session"
   @stale_link_reply "libtmux: stale window link"
+  @wait_channel ~r/\A[A-Za-z0-9_.:@][A-Za-z0-9_.:@-]{0,127}\z/
+  @layout_presets %{
+    even_horizontal: "even-horizontal",
+    even_vertical: "even-vertical",
+    main_horizontal: "main-horizontal",
+    main_vertical: "main-vertical",
+    tiled: "tiled"
+  }
+  @one_shot_only [
+    :capture,
+    :new_session,
+    :new_window,
+    :link_window,
+    :unlink_window,
+    :kill_server,
+    :kill_session,
+    :kill_window,
+    :kill_pane,
+    :select_window,
+    :select_layout,
+    :move_window,
+    :swap_window,
+    :rotate_window,
+    :select_pane,
+    :swap_pane,
+    :respawn_pane,
+    :clear_history,
+    :wait_for
+  ]
 
   @doc false
-  def run(kind, %Control{}, _target, _value, _options)
-      when kind in [
-             :capture,
-             :new_session,
-             :new_window,
-             :link_window,
-             :unlink_window,
-             :kill_server,
-             :kill_session,
-             :kill_window,
-             :kill_pane
-           ],
-      do: failure(:unsupported_transport)
+  def run(kind, %Control{}, _target, _value, _options) when kind in @one_shot_only,
+    do: failure(:unsupported_transport)
 
   def run(:kill_server, %Server{} = server, nil, nil, options) do
     entered_at = System.monotonic_time(:millisecond)
@@ -128,6 +146,18 @@ defmodule LibTmux.Action do
          {:ok, _payload} <- Server.prepare_command(server, command) do
       server
       |> execute(:kill_server, command, deadline)
+      |> require_completion()
+    end
+  end
+
+  def run(:wait_for, %Server{} = server, nil, channel, options) do
+    entered_at = System.monotonic_time(:millisecond)
+
+    with {:ok, deadline, options} <- prepare_options(options, entered_at),
+         {:ok, command} <- command(:wait_for, nil, channel, options, nil, :one_shot),
+         {:ok, _payload} <- Server.prepare_command(server, command) do
+      server
+      |> execute(:wait_for, command, deadline)
       |> require_completion()
     end
   end
@@ -184,6 +214,14 @@ defmodule LibTmux.Action do
 
   defp coerce_value(:link_window, {destination, index}) do
     with {:ok, ref} <- Ref.coerce(destination), do: {:ok, {ref, index}}
+  end
+
+  defp coerce_value(:move_window, {destination, index}) do
+    with {:ok, ref} <- Ref.coerce(destination), do: {:ok, {ref, index}}
+  end
+
+  defp coerce_value(kind, destination) when kind in [:swap_window, :swap_pane] do
+    Ref.coerce(destination)
   end
 
   defp coerce_value(_kind, value), do: {:ok, value}
@@ -418,19 +456,41 @@ defmodule LibTmux.Action do
 
   defp defaults(kind) when kind in [:link_window, :unlink_window], do: []
 
+  defp defaults(:wait_for), do: [mode: :wait]
+  defp defaults(:move_window), do: [detached: true, kill_existing: false]
+  defp defaults(kind) when kind in [:swap_window, :swap_pane], do: [detached: true]
+  defp defaults(:rotate_window), do: [session: nil, direction: :down]
+
+  defp defaults(:respawn_pane),
+    do: [session: nil, kill_running: false, cwd: nil, command: :default]
+
   defp defaults(kind) when kind in [:new_session, :new_window],
     do: [cwd: nil, command: :default]
 
   defp defaults(kind)
-       when kind in [:rename_window, :send_text, :send_keys, :kill_window, :kill_pane],
+       when kind in [
+              :rename_window,
+              :send_text,
+              :send_keys,
+              :kill_window,
+              :kill_pane,
+              :select_window,
+              :select_layout,
+              :select_pane,
+              :clear_history
+            ],
        do: [session: nil]
 
   defp defaults(_kind), do: invalid!([:action], "expected a supported domain action")
 
-  defp target(kind, nil, _instance) when kind in [:new_session, :kill_server], do: :ok
+  defp target(kind, nil, _instance) when kind in [:new_session, :kill_server, :wait_for], do: :ok
 
-  defp target(kind, _target, _instance) when kind in [:new_session, :kill_server],
+  defp target(kind, _target, _instance) when kind in [:new_session, :kill_server, :wait_for],
     do: failure(:invalid_target)
+
+  defp target(:move_window, %Ref{entity: entity} = target, instance)
+       when entity in [:window, :window_link],
+       do: Ref.validate(target, instance)
 
   defp target(kind, %Ref{entity: entity} = target, instance) do
     expected =
@@ -438,10 +498,32 @@ defmodule LibTmux.Action do
         kind when kind in [:rename_session, :new_window, :kill_session] ->
           :session
 
-        kind when kind in [:rename_window, :resize_window, :link_window, :kill_window] ->
+        kind
+        when kind in [
+               :rename_window,
+               :resize_window,
+               :link_window,
+               :kill_window,
+               :select_window,
+               :select_layout,
+               :swap_window,
+               :rotate_window
+             ] ->
           :window
 
-        kind when kind in [:split, :resize_pane, :send_text, :send_keys, :capture, :kill_pane] ->
+        kind
+        when kind in [
+               :split,
+               :resize_pane,
+               :send_text,
+               :send_keys,
+               :capture,
+               :kill_pane,
+               :select_pane,
+               :swap_pane,
+               :respawn_pane,
+               :clear_history
+             ] ->
           :pane
 
         :unlink_window ->
@@ -457,19 +539,8 @@ defmodule LibTmux.Action do
   defp session(%Ref{entity: :session} = session, instance), do: Ref.validate(session, instance)
   defp session(_session, _instance), do: failure(:invalid_target)
 
-  defp lane(kind, _value, :control)
-       when kind in [
-              :capture,
-              :new_session,
-              :new_window,
-              :link_window,
-              :unlink_window,
-              :kill_server,
-              :kill_session,
-              :kill_window,
-              :kill_pane
-            ],
-       do: failure(:unsupported_transport)
+  defp lane(kind, _value, :control) when kind in @one_shot_only,
+    do: failure(:unsupported_transport)
 
   defp lane(_kind, _value, _lane), do: :ok
 
@@ -526,6 +597,102 @@ defmodule LibTmux.Action do
   end
 
   defp build(:kill_server, nil, nil, _options), do: new_command!("kill-server", [])
+
+  defp build(:wait_for, nil, channel, options),
+    do: wait_for_command!(channel, options[:mode])
+
+  defp build(:select_window, target, nil, options),
+    do: new_command!("select-window", ["-t", target_string(target, options[:session])])
+
+  defp build(:select_layout, target, layout, options) do
+    name = layout!(layout)
+    new_command!("select-layout", ["-t", target_string(target, options[:session]), "--", name])
+  end
+
+  defp build(:move_window, source, {%Ref{entity: :session} = destination, index}, options) do
+    case Ref.validate(destination, source.server_instance) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
+    source_target =
+      case source do
+        %Ref{entity: :window, id: id} -> id
+        %Ref{entity: :window_link, id: {session_id, idx, _window_id}} -> "#{session_id}:#{idx}"
+      end
+
+    target = destination.id <> ":" <> window_index!(index)
+
+    args =
+      flag(options[:detached], "-d", :detached) ++
+        flag(options[:kill_existing], "-k", :kill_existing) ++ ["-s", source_target, "-t", target]
+
+    new_command!("move-window", args)
+  end
+
+  defp build(:move_window, _source, _destination, _options),
+    do: invalid!([:destination], "expected an exact session reference or observation")
+
+  defp build(:swap_window, source, %Ref{entity: :window} = destination, options) do
+    case Ref.validate(destination, source.server_instance) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
+    args = flag(options[:detached], "-d", :detached) ++ ["-s", source.id, "-t", destination.id]
+    new_command!("swap-window", args)
+  end
+
+  defp build(:swap_window, _source, _destination, _options),
+    do: invalid!([:destination], "expected an exact window reference or observation")
+
+  defp build(:rotate_window, target, nil, options) do
+    direction =
+      case options[:direction] do
+        :down -> ["-D"]
+        :up -> ["-U"]
+        _ -> invalid!([:options, :direction], "expected :down or :up")
+      end
+
+    new_command!("rotate-window", direction ++ ["-t", target_string(target, options[:session])])
+  end
+
+  defp build(:select_pane, target, nil, options),
+    do: new_command!("select-pane", ["-t", target_string(target, options[:session])])
+
+  defp build(:swap_pane, source, %Ref{entity: :pane} = destination, options) do
+    case Ref.validate(destination, source.server_instance) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
+    args = flag(options[:detached], "-d", :detached) ++ ["-s", source.id, "-t", destination.id]
+    new_command!("swap-pane", args)
+  end
+
+  defp build(:swap_pane, _source, _destination, _options),
+    do: invalid!([:destination], "expected an exact pane reference or observation")
+
+  defp build(:respawn_pane, target, nil, options) do
+    unless options[:command] == :default or match?({:shell, _}, options[:command]) or
+             match?({:argv, _}, options[:command]),
+           do:
+             invalid!(
+               [:options, :command],
+               "respawn expects :default, {:shell, bytes} or {:argv, arguments}"
+             )
+
+    args =
+      flag(options[:kill_running], "-k", :kill_running) ++
+        cwd_args(options[:cwd]) ++
+        ["-t", target_string(target, options[:session]), "--"] ++
+        pane_command!(options[:command], options[:native_helper])
+
+    new_command!("respawn-pane", args)
+  end
+
+  defp build(:clear_history, target, nil, options),
+    do: new_command!("clear-history", ["-t", target_string(target, options[:session])])
 
   defp build(kind, target, nil, options)
        when kind in [:kill_session, :kill_window, :kill_pane] do
@@ -664,6 +831,42 @@ defmodule LibTmux.Action do
       Command.render(refusal)
     ])
   end
+
+  @doc false
+  def wait_for_command(channel, mode \\ :wait), do: wait_for_command!(channel, mode)
+
+  defp wait_for_command!(channel, mode) do
+    unless is_binary(channel) and Regex.match?(@wait_channel, channel),
+      do:
+        invalid!([:channel], "expected a channel matching [A-Za-z0-9_.:@][A-Za-z0-9_.:@-]{0,127}")
+
+    flags =
+      case mode do
+        :wait -> []
+        :signal -> ["-S"]
+        :lock -> ["-L"]
+        :unlock -> ["-U"]
+        _ -> invalid!([:options, :mode], "expected :wait, :signal, :lock or :unlock")
+      end
+
+    new_command!("wait-for", flags ++ ["--", channel])
+  end
+
+  defp layout!(preset) when is_atom(preset) do
+    case Map.fetch(@layout_presets, preset) do
+      {:ok, name} -> name
+      :error -> invalid!([:layout], "expected a supported layout preset atom or layout string")
+    end
+  end
+
+  defp layout!(layout) when is_binary(layout) and byte_size(layout) in 1..4096 do
+    if :binary.match(layout, [<<0>>, "\n", "\r"]) == :nomatch,
+      do: layout,
+      else: invalid!([:layout], "expected a NUL- and newline-free layout string")
+  end
+
+  defp layout!(_layout),
+    do: invalid!([:layout], "expected a layout preset atom or 1..4096-byte layout string")
 
   defp window_index!(index) when is_integer(index) and index in 0..2_147_483_647,
     do: Integer.to_string(index)
