@@ -95,4 +95,98 @@ defmodule LibTmux.CapabilitiesTest do
       apply(Server, :capabilities, [server, [timeout: 0]])
     end
   end
+
+  @tag :tmp_dir
+  test "assess_pane_exit classifies release, linked, full-path, static, missing, and timeout", %{
+    tmp_dir: dir
+  } do
+    alias LibTmux.{Capabilities, Deadline}
+
+    {:ok, r34} = Capabilities.parse_release("3.4")
+    {:ok, r36} = Capabilities.parse_release("3.6")
+
+    assert {:ok, %{state: :qualified, since: "3.6", evidence: :upstream_release}} =
+             Capabilities.assess_pane_exit(r36, Path.join(dir, "unused"), Deadline.new(1000))
+
+    assert {:ok, %{state: :unverified, since: "3.6", evidence: :unreadable_executable}} =
+             Capabilities.assess_pane_exit(r34, Path.join(dir, "missing"), Deadline.new(1000))
+
+    unlinked = write_elf64(dir, "unlinked", ["libc.so.6"], true)
+    linked = write_elf64(dir, "linked", ["libc.so.6", "libutempter.so.0"], true)
+    full_path = write_elf64(dir, "full-path", ["/usr/lib/libutempter.so.0"], true)
+    static_pie = write_elf64(dir, "static-pie", [], false)
+
+    assert {:ok, %{state: :qualified, since: "3.6", evidence: :unlinked_build}} =
+             Capabilities.assess_pane_exit(r34, unlinked, Deadline.new(1000))
+
+    assert {:ok, %{state: :unverified, since: "3.6", evidence: :utempter_linked}} =
+             Capabilities.assess_pane_exit(r34, linked, Deadline.new(1000))
+
+    assert {:ok, %{state: :unverified, since: "3.6", evidence: :utempter_linked}} =
+             Capabilities.assess_pane_exit(r34, full_path, Deadline.new(1000))
+
+    assert {:ok, %{state: :unverified, since: "3.6", evidence: :static_executable}} =
+             Capabilities.assess_pane_exit(r34, static_pie, Deadline.new(1000))
+
+    expired = %Deadline{expires_at: System.monotonic_time(:millisecond) - 1}
+
+    assert {:error, %Error{kind: :timeout, phase: :capabilities}} =
+             Capabilities.assess_pane_exit(r34, unlinked, expired)
+  end
+
+  test "from_observation preserves pane_exit_reporting context" do
+    decision = %{state: :unverified, since: "3.6", evidence: :utempter_linked}
+    context = Map.put(@context, :pane_exit_reporting, decision)
+
+    assert {:ok, report} = LibTmux.Capabilities.from_observation("3.4", context)
+    assert report.pane_exit_reporting == decision
+
+    assert {:ok, control} =
+             LibTmux.Capabilities.from_observation("3.8", %{@context | source: :control})
+
+    assert control.pane_exit_reporting == nil
+  end
+
+  defp write_elf64(dir, name, libs, include_interp?) do
+    {strtab, offsets} =
+      Enum.reduce(libs, {<<0>>, []}, fn lib, {table, acc} ->
+        {table <> lib <> <<0>>, [byte_size(table) | acc]}
+      end)
+
+    offsets = Enum.reverse(offsets)
+
+    dyn =
+      ([{5, 0x400000}, {10, byte_size(strtab)}] ++ Enum.map(offsets, &{1, &1}) ++ [{0, 0}])
+      |> Enum.map(fn {tag, val} -> <<tag::little-64, val::little-64>> end)
+      |> IO.iodata_to_binary()
+
+    phnum = if include_interp?, do: 3, else: 2
+    dyn_offset = 64 + phnum * 56
+    strtab_offset = dyn_offset + byte_size(dyn)
+
+    ehdr =
+      <<0x7F, "ELF", 2, 1, 1, 0, 0, 0::56, 2::little-16, 183::little-16, 1::little-32,
+        0::little-64, 64::little-64, 0::little-64, 0::little-32, 64::little-16, 56::little-16,
+        phnum::little-16, 0::little-16, 0::little-16, 0::little-16>>
+
+    phdr = fn type, offset, vaddr, filesz ->
+      <<type::little-32, 4::little-32, offset::little-64, vaddr::little-64, vaddr::little-64,
+        filesz::little-64, filesz::little-64, 1::little-64>>
+    end
+
+    interp = if include_interp?, do: phdr.(3, 0, 0, 0), else: <<>>
+
+    bytes = [
+      ehdr,
+      interp,
+      phdr.(1, strtab_offset, 0x400000, byte_size(strtab)),
+      phdr.(2, dyn_offset, 0, byte_size(dyn)),
+      dyn,
+      strtab
+    ]
+
+    path = Path.join(dir, name)
+    File.write!(path, IO.iodata_to_binary(bytes))
+    path
+  end
 end

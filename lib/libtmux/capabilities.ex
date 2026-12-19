@@ -13,7 +13,10 @@ defmodule LibTmux.Capabilities do
   A later operation still needs its own identity and capability checks.
 
   One-shot reports put the cleanup decision for a borrowed control client in
-  `:borrowed_control`. An established control epoch leaves that field `nil`.
+  `:borrowed_control` and the timely pane-exit check in `:pane_exit_reporting`.
+  An established control epoch leaves both fields `nil`. On Linux daemons
+  before tmux 3.6, `:pane_exit_reporting` inspects the executable's ELF
+  `DT_NEEDED` entries for `libutempter`.
   See the [managed control guide](managed-control.html#borrowed-servers).
 
   Server discovery requires the native, unaliased `list-commands` bootstrap
@@ -21,7 +24,7 @@ defmodule LibTmux.Capabilities do
   discovery inherits the connection's host qualification for hooks and aliases.
   """
 
-  alias LibTmux.{Codec, Command, Control, Deadline, Error, ProcessIdentity, Server}
+  alias LibTmux.{Codec, Command, Control, Deadline, Elf, Error, ProcessIdentity, Server}
   alias LibTmux.Control.{Qualification, Request}
 
   @registry_path Path.expand("../../priv/tmux/capabilities.json", __DIR__)
@@ -32,6 +35,7 @@ defmodule LibTmux.Capabilities do
   @minimum JSON.decode!(File.read!(@support_path))["tmux_minimum"]
   @entries Map.new(@registry["features"], &{&1["id"], &1})
   @profiles @registry["profiles"]
+  @pane_exit_since "3.6"
 
   @enforce_keys [:daemon_version, :server_instance, :source, :features]
   defstruct [
@@ -42,7 +46,8 @@ defmodule LibTmux.Capabilities do
     :features,
     :native_commands,
     :daemon_witness,
-    :borrowed_control
+    :borrowed_control,
+    :pane_exit_reporting
   ]
 
   @typedoc "A native primitive decision, independent of whether the library exposes that operation."
@@ -69,6 +74,18 @@ defmodule LibTmux.Capabilities do
             | :unreadable_executable
         }
 
+  @typedoc "Whether the daemon reliably reports retained pane exits without waiting for another child."
+  @type pane_exit_reporting :: %{
+          state: :qualified | :unverified,
+          since: String.t(),
+          evidence:
+            :upstream_release
+            | :unlinked_build
+            | :utempter_linked
+            | :static_executable
+            | :unreadable_executable
+        }
+
   @typedoc "Captured daemon evidence; a one-shot report does not pin the descriptor's future connections."
   @type t :: %__MODULE__{
           daemon_version: String.t(),
@@ -78,6 +95,7 @@ defmodule LibTmux.Capabilities do
           features: %{String.t() => decision()},
           native_commands: %{String.t() => native_command()} | nil,
           borrowed_control: borrowed_control() | nil,
+          pane_exit_reporting: pane_exit_reporting() | nil,
           daemon_witness: daemon_witness() | nil
         }
 
@@ -167,7 +185,8 @@ defmodule LibTmux.Capabilities do
          features: Map.new(@entries, fn {id, entry} -> {id, decision(entry, version)} end),
          native_commands: context[:native_commands],
          daemon_witness: context[:daemon_witness],
-         borrowed_control: context[:borrowed_control]
+         borrowed_control: context[:borrowed_control],
+         pane_exit_reporting: context[:pane_exit_reporting]
        }}
     end
   end
@@ -205,6 +224,7 @@ defmodule LibTmux.Capabilities do
              server.control_backport_sha256,
              deadline
            ),
+         {:ok, pane_exit} <- assess_pane_exit(release, "/proc/#{first.pid}/exe", deadline),
          {:ok, commands} <- inventory(server, first, deadline, native_commands?),
          {:ok, second} <- probe(server, deadline),
          {:ok, after_instance} <- ProcessIdentity.read(first.pid) do
@@ -217,7 +237,8 @@ defmodule LibTmux.Capabilities do
             epoch: nil,
             native_commands: commands,
             daemon_witness: Map.put(identity, :started, first.started),
-            borrowed_control: decision
+            borrowed_control: decision,
+            pane_exit_reporting: pane_exit
           },
           deadline
         )
@@ -408,6 +429,46 @@ defmodule LibTmux.Capabilities do
   defp fixed_release?(release) do
     {:ok, first_fixed} = release(Qualification.since())
     release >= first_fixed
+  end
+
+  @doc false
+  @spec assess_pane_exit(tuple(), Path.t(), Deadline.t()) ::
+          {:ok, pane_exit_reporting()} | {:error, Error.t()}
+  def assess_pane_exit(release, exe_path, deadline) do
+    {:ok, first_fixed} = release(@pane_exit_since)
+
+    if release >= first_fixed do
+      {:ok, %{state: :qualified, since: @pane_exit_since, evidence: :upstream_release}}
+    else
+      case Elf.needed_libraries(exe_path, deadline) do
+        {:ok, libs} ->
+          evidence =
+            if Enum.any?(libs, &utempter_needed?/1),
+              do: :utempter_linked,
+              else: :unlinked_build
+
+          state = if evidence == :unlinked_build, do: :qualified, else: :unverified
+          {:ok, %{state: state, since: @pane_exit_since, evidence: evidence}}
+
+        {:error, :static_elf} ->
+          {:ok, %{state: :unverified, since: @pane_exit_since, evidence: :static_executable}}
+
+        {:error, :timeout} ->
+          failure(:timeout, :observation_deadline, :observed)
+
+        {:error, _reason} ->
+          {:ok, %{state: :unverified, since: @pane_exit_since, evidence: :unreadable_executable}}
+      end
+    end
+  end
+
+  @doc false
+  @spec parse_release(String.t()) :: {:ok, tuple()} | :error
+  def parse_release(version), do: release(version)
+
+  defp utempter_needed?(entry) do
+    name = Path.basename(entry)
+    name == "libutempter.so" or String.starts_with?(name, "libutempter.so.")
   end
 
   defp profile(version) do

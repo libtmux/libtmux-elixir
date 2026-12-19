@@ -47,6 +47,53 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
     end
   end
 
+  defp assert_pane_exit_reporting(report, daemon_pid) do
+    assert %{state: state, since: since, evidence: evidence} = report.pane_exit_reporting
+    {:ok, actual} = Capabilities.parse_release(report.daemon_version)
+    {:ok, floor} = Capabilities.parse_release(since)
+
+    if actual >= floor do
+      assert {state, evidence} == {:qualified, :upstream_release}
+    else
+      exe = "/proc/#{daemon_pid}/exe"
+
+      with readelf when is_binary(readelf) <- System.find_executable("readelf"),
+           {phdrs, 0} <- System.cmd(readelf, ["-lW", exe], stderr_to_stdout: true),
+           true <- String.contains?(phdrs, "INTERP"),
+           {dynamic, 0} <- System.cmd(readelf, ["-dW", exe], stderr_to_stdout: true) do
+        needed =
+          Regex.scan(~r/\(NEEDED\)\s+Shared library: \[([^\]]+)\]/, dynamic,
+            capture: :all_but_first
+          )
+          |> List.flatten()
+
+        utempter? =
+          Enum.any?(needed, fn entry ->
+            name = Path.basename(entry)
+            name == "libutempter.so" or String.starts_with?(name, "libutempter.so.")
+          end)
+
+        if utempter?,
+          do: assert({state, evidence} == {:unverified, :utempter_linked}),
+          else: assert({state, evidence} == {:qualified, :unlinked_build})
+      else
+        false ->
+          assert {state, evidence} == {:unverified, :static_executable}
+
+        nil ->
+          assert {state, evidence} in [
+                   {:qualified, :unlinked_build},
+                   {:unverified, :utempter_linked},
+                   {:unverified, :static_executable},
+                   {:unverified, :unreadable_executable}
+                 ]
+
+        _error ->
+          assert {state, evidence} == {:unverified, :unreadable_executable}
+      end
+    end
+  end
+
   test "one-shot discovery observes the actual daemon without hooks or persistent resources" do
     expected = version()
 
@@ -73,6 +120,7 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
           assert report.source == :one_shot
           assert report.epoch == nil
           assert report.features["event-wait"].scope == :tmux_primitive
+          assert_pane_exit_reporting(report, String.to_integer(pid))
 
           if Capabilities.supports?(report, "event-wait") do
             assert {:ok, _} = Capabilities.require(report, "event-wait")
@@ -219,6 +267,7 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
                      assert report.server_instance == status.instance
                      assert report.epoch == status.epoch
                      assert report.source == :control
+                     assert report.pane_exit_reporting == nil
                    end
 
                    assert :ok = Control.close(control)
