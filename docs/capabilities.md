@@ -127,8 +127,18 @@ All command observations require the same native bootstrap described below.
 - A `Control` report stays on its already established epoch. Its field read
   inherits the connection's [host qualification](managed-control.md#before-you-start)
   for hooks, aliases and other writers. It does not reconnect or change
-  transport. Mixed client/daemon connection limits remain in
+  transport. Both `:borrowed_control` and `:pane_exit_reporting` stay `nil` on
+  control reports. Mixed client/daemon connection limits remain in
   [implementation status](implementation.md).
+- On one-shot reports, `:pane_exit_reporting` checks whether the daemon
+  reliably reports retained pane exits without waiting for another child.
+  Releases from tmux 3.6 onward report `:upstream_release`. On older Linux
+  daemons, the check inspects ELF `DT_NEEDED` entries on `/proc/<pid>/exe`
+  with a bounded pure-Elixir reader and reports `:utempter_linked`,
+  `:unlinked_build`, `:static_executable`, or `:unreadable_executable`. It
+  cannot detect `libutempter.a` linked statically into a dynamic executable;
+  non-Linux `< 3.6` daemons report `:unreadable_executable`. The library never
+  signals a borrowed daemon to recover a lost `SIGCHLD`.
 - Both calls use one monotonic timeout, default 1000ms, with the existing
   bounded transport and cleanup errors. A timeout is not authority to replay.
 - A report describes the daemon at the time of discovery. `Program.run/4`

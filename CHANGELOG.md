@@ -4,6 +4,12 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Report `pane_exit_reporting` on one-shot `Server.capabilities/2` results so
+  callers can detect tmux `< 3.6` daemons linked with `libutempter` (plus
+  static and unreadable executables) without signalling borrowed daemons. (#220)
+
 ### Documentation
 
 - Fence the remaining Elixir API docstring examples and the `libtmux.workspace`

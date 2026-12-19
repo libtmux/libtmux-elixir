@@ -672,6 +672,8 @@ defmodule LibTmux.Server do
   call can reach a replacement daemon. Reports do not authorize later mutations.
   The `:borrowed_control` field reports `:qualified` or `:unverified` with the
   reason. Older daemon builds can qualify through `:control_backport_sha256`.
+  The `:pane_exit_reporting` field reports whether retained pane exits arrive
+  promptly (upstream tmux 3.6+, or Linux ELF `DT_NEEDED` check on older builds).
   Unknown release profiles and uncertain or changed evidence return an error.
   The native `list-commands` bootstrap must remain unaliased throughout the
   call, without concurrent administrative changes. Discovery does not inspect
