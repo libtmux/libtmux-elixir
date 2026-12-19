@@ -123,6 +123,7 @@ defmodule LibTmux.ControlManagerTest do
       send(manager, :sweep)
       assert %{phase: :ready, closing_at: ^cutoff} = :sys.get_state(manager)
       assert :ok = Lifetime.revoke(lifetime, ready.generation)
+      send(manager, :wake)
       ending = metadata(ready, ready.epoch, {:connection, :retired})
       assert %{phase: :closing, closing_at: ^cutoff} = :sys.get_state(manager)
       :ok = :sys.resume(ready.router)
@@ -308,6 +309,7 @@ defmodule LibTmux.ControlManagerTest do
     accounting_turn(manager)
 
     assert :ok = Lifetime.revoke(lifetime, ready.generation)
+    send(manager, :wake)
     retired = metadata(ready, ready.epoch, {:connection, :retired})
     assert :sys.get_state(manager, 500).phase == :closing
     assert :pending = Inbox.result(ready.inbox, retired)
@@ -333,6 +335,7 @@ defmodule LibTmux.ControlManagerTest do
     peer = bootstrap(view)
     ready = result(initial, waiting)
     assert :ok = Lifetime.revoke(lifetime, ready.generation)
+    send(manager, :wake)
     retired = metadata(ready, ready.epoch, {:connection, :retired})
     assert :sys.get_state(manager, 500).phase == :closing
     monitor = Process.monitor(peer.guardian)
@@ -368,6 +371,7 @@ defmodule LibTmux.ControlManagerTest do
     assert ready.generation == 2
     accounting_turn(manager)
     assert :ok = Lifetime.revoke(lifetime, ready.generation)
+    send(manager, :wake)
     ending = metadata(ready, ready.epoch, {:connection, :retired})
     retire(peer)
     assert :ok = result(ready, ending)
@@ -889,6 +893,7 @@ defmodule LibTmux.ControlManagerTest do
         500
       )
 
+    send(manager, :sweep)
     assert_receive {:accounted, ^token}, 100
   end
 

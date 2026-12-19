@@ -24,7 +24,7 @@ defmodule LibTmux.Capture do
   """
 
   alias LibTmux.{Codec, Command, Deadline, Error, Format, Schema, Server, Snapshot}
-  alias LibTmux.Capture.Row
+  alias LibTmux.Capture.{Common, Row}
   alias LibTmux.Server.Probe
 
   @typedoc """
@@ -96,34 +96,12 @@ defmodule LibTmux.Capture do
   end
 
   defp capture(server, options, fallbacks) do
-    if Keyword.has_key?(options, :deadline) and Keyword.has_key?(options, :timeout),
-      do: raise(ArgumentError, "pass a deadline or timeout, not both")
+    options = Common.validate_budgets!(options)
 
     deadline =
       Keyword.get_lazy(options, :deadline, fn ->
         Deadline.new(Keyword.get(options, :timeout, 5000))
       end)
-
-    options =
-      Keyword.validate!(options, [
-        :deadline,
-        :timeout,
-        attempts: 2,
-        max_entities: 1024,
-        max_commands: 512,
-        max_bytes: 8_388_608,
-        max_response_bytes: 65_536
-      ])
-
-    unless options[:attempts] in 1..3 and
-             Enum.all?([:max_entities, :max_commands, :max_bytes, :max_response_bytes], fn key ->
-               is_integer(options[key]) and options[key] > 0
-             end),
-           do:
-             raise(
-               ArgumentError,
-               "capture budgets must be positive integers; attempts must be 1..3"
-             )
 
     state = %{
       server: server,
@@ -191,17 +169,7 @@ defmodule LibTmux.Capture do
     end
   end
 
-  defp retryable?(%Error{kind: kind})
-       when kind in [
-              :topology_changed,
-              :inconsistent_snapshot,
-              :conflicting_rows,
-              :conflicting_link
-            ],
-       do: true
-
-  defp retryable?(%Error{kind: :command_error, details: %{code: :not_found}}), do: true
-  defp retryable?(_error), do: false
+  defp retryable?(error), do: Common.retryable?(error)
 
   defp topology(state) do
     {sessions, state} = list(state, "list-sessions", [], :session, @session_fields)
@@ -494,8 +462,7 @@ defmodule LibTmux.Capture do
     end
   end
 
-  defp response_limit(state),
-    do: min(state.options.max_bytes - state.bytes, state.options.max_response_bytes)
+  defp response_limit(state), do: Common.response_limit(state)
 
   defp read(state, command, arguments, source \\ :other),
     do: read_command(state, Command.new(command, arguments), source)

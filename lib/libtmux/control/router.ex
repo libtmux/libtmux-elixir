@@ -19,43 +19,44 @@ defmodule LibTmux.Control.Router do
   defp init_epoch(options) do
     manager = Keyword.fetch!(options, :manager)
     deadline = Keyword.fetch!(options, :deadline)
-    Process.send_after(self(), :sweep, 25)
 
-    {:ok,
-     %{
-       manager: manager,
-       manager_monitor: Process.monitor(manager),
-       epoch: Keyword.fetch!(options, :epoch),
-       lifetime: Keyword.fetch!(options, :lifetime),
-       generation: Keyword.fetch!(options, :generation),
-       pool: Keyword.fetch!(options, :pool),
-       records: Keyword.fetch!(options, :records),
-       waiter_inbox: Keyword.fetch!(options, :waiter_inbox),
-       native_helper: options[:native_helper],
-       bootstrap_token: Keyword.fetch!(options, :bootstrap),
-       bootstrap: Bootstrap.new(deadline),
-       deadline: deadline,
-       guardian: nil,
-       guardian_monitor: nil,
-       startup_events: [],
-       phase: :starting,
-       instance: nil,
-       parser:
-         Protocol.new(
-           max_chunk_bytes: 8192,
-           max_line_bytes: 65_536,
-           max_frame_bytes: 65_536,
-           max_frame_lines: 1024,
-           max_events: 128
-         ),
-       startup_bytes: 0,
-       last_number: -1,
-       operations: %{},
-       queue: :queue.new(),
-       replies: :queue.new(),
-       writer: nil,
-       close_reason: nil
-     }}
+    state = %{
+      manager: manager,
+      manager_monitor: Process.monitor(manager),
+      epoch: Keyword.fetch!(options, :epoch),
+      lifetime: Keyword.fetch!(options, :lifetime),
+      generation: Keyword.fetch!(options, :generation),
+      pool: Keyword.fetch!(options, :pool),
+      records: Keyword.fetch!(options, :records),
+      waiter_inbox: Keyword.fetch!(options, :waiter_inbox),
+      native_helper: options[:native_helper],
+      bootstrap_token: Keyword.fetch!(options, :bootstrap),
+      bootstrap: Bootstrap.new(deadline),
+      deadline: deadline,
+      guardian: nil,
+      guardian_monitor: nil,
+      startup_events: [],
+      phase: :starting,
+      instance: nil,
+      parser:
+        Protocol.new(
+          max_chunk_bytes: 8192,
+          max_line_bytes: 65_536,
+          max_frame_bytes: 65_536,
+          max_frame_lines: 1024,
+          max_events: 128
+        ),
+      startup_bytes: 0,
+      last_number: -1,
+      operations: %{},
+      queue: :queue.new(),
+      replies: :queue.new(),
+      writer: nil,
+      close_reason: nil,
+      sweep_timer: nil
+    }
+
+    {:ok, schedule_sweep(state)}
   end
 
   @impl true
@@ -99,7 +100,7 @@ defmodule LibTmux.Control.Router do
         {:guardian, epoch, guardian, event},
         %{epoch: epoch, guardian: guardian} = state
       ),
-      do: {:noreply, guardian_event(state, event)}
+      do: {:noreply, state |> guardian_event(event) |> schedule_sweep()}
 
   def handle_info(
         {:submit, epoch, %Admission.Lease{} = lease, %Request{} = request},
@@ -128,7 +129,12 @@ defmodule LibTmux.Control.Router do
         }
 
         state = store(state, entry)
-        {:noreply, dispatch(%{state | queue: :queue.in({lease.slot, token}, state.queue)})}
+
+        {:noreply,
+         state
+         |> Map.put(:queue, :queue.in({lease.slot, token}, state.queue))
+         |> dispatch()
+         |> schedule_sweep()}
       else
         {:error, error} -> {:noreply, close_epoch(state, error.kind)}
         false -> {:noreply, close_epoch(state, :invalid_publication)}
@@ -142,6 +148,8 @@ defmodule LibTmux.Control.Router do
     do: {:noreply, close_epoch(state, :invalid_publication)}
 
   def handle_info(:sweep, %{phase: phase} = state) when phase in [:starting, :ready] do
+    state = %{state | sweep_timer: nil}
+
     state =
       cond do
         phase == :starting and Deadline.remaining(state.deadline) == 0 ->
@@ -154,8 +162,7 @@ defmodule LibTmux.Control.Router do
           state
       end
 
-    if state.phase in [:starting, :ready], do: Process.send_after(self(), :sweep, 25)
-    {:noreply, dispatch(state)}
+    {:noreply, state |> dispatch() |> schedule_sweep()}
   end
 
   def handle_info({:DOWN, monitor, :process, _pid, _reason}, %{manager_monitor: monitor} = state),
@@ -173,8 +180,34 @@ defmodule LibTmux.Control.Router do
   def terminate(_reason, %{phase: :retired}), do: :ok
 
   def terminate(_reason, state) do
+    if is_reference(state.sweep_timer), do: Process.cancel_timer(state.sweep_timer)
     send_guardian(state, {:close, self(), state.epoch, :router_down})
     :ok
+  end
+
+  defp schedule_sweep(state) do
+    if is_reference(state.sweep_timer), do: Process.cancel_timer(state.sweep_timer)
+
+    timer =
+      cond do
+        state.phase == :starting ->
+          Process.send_after(self(), :sweep, max(Deadline.remaining(state.deadline), 0))
+
+        state.phase == :ready and map_size(state.operations) > 0 ->
+          delay =
+            state.operations
+            |> Map.values()
+            |> Enum.map(&Deadline.remaining(&1.life.deadline))
+            |> Enum.min()
+            |> max(0)
+
+          Process.send_after(self(), :sweep, delay)
+
+        true ->
+          nil
+      end
+
+    %{state | sweep_timer: timer}
   end
 
   defp guardian_event(%{phase: :starting} = state, {:read_credit, credit}) do

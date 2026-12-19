@@ -92,7 +92,8 @@ defmodule LibTmux.Control.Manager do
       ready_waiting: [],
       retiring: [],
       metadata_fault: false,
-      reason: nil
+      reason: nil,
+      sweep_timer: nil
     }
 
     state = put_terminal(state, nil)
@@ -105,35 +106,44 @@ defmodule LibTmux.Control.Manager do
         state
       end
 
-    Process.send_after(self(), :sweep, 25)
-    {:ok, publish(state)}
+    {:ok, state |> publish() |> schedule_sweep()}
   end
 
   @impl true
-  def handle_info(:sweep, state) do
-    state = harvest(state)
-
-    state =
-      case Inbox.reap(state.inbox) do
-        {:ok, _count} -> state
-        {:error, _error} -> %{state | metadata_fault: true}
-      end
-
+  def handle_info(:wake, state) do
+    state = reap_inbox(harvest(state))
     state = requests(state)
-    state = account(state) |> service_waiters() |> progress() |> publish()
-    Process.send_after(self(), :sweep, 25)
+    state = account(state) |> service_waiters() |> progress() |> publish() |> schedule_sweep()
+    {:noreply, state}
+  end
+
+  def handle_info(:sweep, state) do
+    state = reap_inbox(harvest(%{state | sweep_timer: nil}))
+    state = requests(state)
+    state = account(state) |> service_waiters() |> progress() |> publish() |> schedule_sweep()
     {:noreply, state}
   end
 
   def handle_info({Inbox, :wake, table, generation}, state) when table == state.inbox.table do
     Inbox.consume_wake(state.inbox, {self(), table, generation})
-    {:noreply, state |> harvest() |> requests() |> service_waiters() |> progress() |> publish()}
+
+    state =
+      state
+      |> harvest()
+      |> reap_inbox()
+      |> requests()
+      |> service_waiters()
+      |> progress()
+      |> publish()
+      |> schedule_sweep()
+
+    {:noreply, state}
   end
 
   def handle_info({Inbox, :wake, table, generation}, state)
       when table == state.waiters.inbox.table do
     Inbox.consume_wake(state.waiters.inbox, {self(), table, generation})
-    {:noreply, state |> service_waiters() |> progress() |> publish()}
+    {:noreply, state |> service_waiters() |> progress() |> publish() |> schedule_sweep()}
   end
 
   def handle_info({ref, result}, %{qualification: %Task{ref: ref}} = state) do
@@ -147,7 +157,7 @@ defmodule LibTmux.Control.Manager do
         {:error, error} -> finish_list(state, :waiting, {:error, error})
       end
 
-    {:noreply, state |> service_waiters() |> progress() |> publish()}
+    {:noreply, state |> service_waiters() |> progress() |> publish() |> schedule_sweep()}
   end
 
   def handle_info(message, state) do
@@ -165,11 +175,12 @@ defmodule LibTmux.Control.Manager do
           end
       end
 
-    {:noreply, state |> service_waiters() |> progress() |> publish()}
+    {:noreply, state |> service_waiters() |> progress() |> publish() |> schedule_sweep()}
   end
 
   @impl true
   def terminate(_reason, state) do
+    if is_reference(state.sweep_timer), do: Process.cancel_timer(state.sweep_timer)
     cancel_qualification(state)
     if state.births, do: Births.close(state.births)
     if state.phase != :closed, do: abandon(state.lifetime, state.generation)
@@ -833,6 +844,83 @@ defmodule LibTmux.Control.Manager do
     :ets.insert(state.view, {:connection, endpoint(state)})
     state
   end
+
+  defp reap_inbox(state) do
+    case Inbox.reap(state.inbox) do
+      {:ok, _count} -> state
+      {:error, _error} -> %{state | metadata_fault: true}
+    end
+  end
+
+  defp schedule_sweep(state) do
+    if is_reference(state.sweep_timer), do: Process.cancel_timer(state.sweep_timer)
+
+    timer =
+      case next_sweep_delay(state) do
+        nil -> nil
+        delay -> Process.send_after(self(), :sweep, delay)
+      end
+
+    %{state | sweep_timer: timer}
+  end
+
+  defp next_sweep_delay(state) do
+    {:ok, entries} = Admission.entries(state.pool)
+
+    if idle?(state, entries) do
+      nil
+    else
+      now = System.monotonic_time(:millisecond)
+
+      deadlines =
+        []
+        |> maybe_add(state.phase == :starting, state.deadline.expires_at)
+        |> maybe_add(is_integer(state.closing_at), state.closing_at)
+        |> add_tickets(state.waiting)
+        |> add_tickets(state.ready_waiting)
+        |> add_tickets(state.retiring)
+
+      deadlines =
+        Enum.reduce(entries, deadlines, fn {status, lease}, acc ->
+          acc =
+            if status == :reserved and lease.epoch == state.epoch do
+              [lease.expires_at | acc]
+            else
+              acc
+            end
+
+          ret_at = lease.expires_at + state.retention_ms
+          if ret_at > now, do: [ret_at | acc], else: [now + 25 | acc]
+        end)
+
+      deadlines =
+        Enum.reduce(state.waiters.active, deadlines, fn {_key, %{ticket: ticket}}, acc ->
+          [ticket.expires_at | acc]
+        end)
+
+      case deadlines do
+        [] -> 25
+        list -> min(max(Enum.min(list) - now, 0), 25)
+      end
+    end
+  end
+
+  defp idle?(state, entries) do
+    state.phase == :ready and
+      is_nil(state.closing_at) and
+      is_nil(state.qualification) and
+      state.waiting == [] and
+      state.ready_waiting == [] and
+      state.retiring == [] and
+      map_size(state.waiters.active) == 0 and
+      entries == []
+  end
+
+  defp maybe_add(list, true, value) when is_integer(value), do: [value | list]
+  defp maybe_add(list, _cond, _value), do: list
+
+  defp add_tickets(list, tickets),
+    do: Enum.reduce(tickets, list, fn ticket, acc -> [ticket.expires_at | acc] end)
 
   defp failure(kind), do: {:error, %Error{kind: kind, phase: :connect, certainty: :unknown}}
 end
