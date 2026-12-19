@@ -177,6 +177,49 @@ identity from that client before exposing the bytes.
   cancel, or retention failure.
 - Bare-atom tool errors include an actionable `hint` alongside `error`.
 
+## Tool catalogue
+
+| Tool | Purpose | Required permission |
+| --- | --- | --- |
+| `list_servers` | List approved server IDs, workspaces, and permissions | default |
+| `list_sessions` | Page sessions with names and exact references | default |
+| `list_panes` | Page panes for a `session_ref` | default |
+| `query_entities` | Run a bounded projected `LibTmux.Query` | default |
+| `capture_pane` | Read up to 8 KiB of a pane screen (`utf8` or `base64`) | default |
+| `buffer_list` | List up to 128 paste buffers and byte sizes | default |
+| `buffer_get` | Read up to 8 KiB from a named or top paste buffer | default |
+| `buffer_set` | Load 1..8,192 UTF-8 bytes into a paste buffer | `allow_workspace_apply` |
+| `next_page` | Fetch the next page for a returned `next_cursor` | default |
+| `pane_stream_open` | Open a 60-second screen-sampling stream | `allow_pane_streams` |
+| `pane_stream_read` | Read screen changes after `after_sequence` | `allow_pane_streams` |
+| `pane_stream_close` | Discard a retained pane stream | `allow_pane_streams` |
+| `observation_open` | Attach a read-only topology `LibTmux.Observation` | `allow_pane_streams` |
+| `observation_read` | Read up to 32 events after `after_cursor` | `allow_pane_streams` |
+| `observation_close` | Stop and release a retained observation | `allow_pane_streams` |
+| `workspace_plan` | Plan a host-approved workspace manifest | default |
+| `workspace_apply` | Apply a returned `plan_id` once | `allow_workspace_apply` |
+| `operation_result` | Inspect an admitted operation's state and journal | default |
+
+Example `query_entities` request (fields use `snake_case`; `filter` uses the
+`LibTmux.Filter` wire format with `camelCase` keys):
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "query_entities",
+    "arguments": {
+      "server_id": "sample",
+      "entity": "pane",
+      "fields": ["id", "active", "current_command"],
+      "filter": {"version": 1, "entity": "pane", "where": {"active": true}}
+    }
+  }
+}
+```
+
 ## Checks
 
 Set the same two source paths, then run the package tests with an

@@ -785,9 +785,6 @@ defmodule LibTmux.Query do
   defp row_key(:window_link, row), do: {row.session_id, row.index, row.window_id}
   defp row_key(_entity, row), do: row.id
 
-  defp response_limit(state),
-    do: min(state.options.max_bytes - state.bytes, state.options.max_response_bytes)
-
   defp read(state, command, arguments),
     do: read_command(state, Command.new(command, arguments))
 
@@ -795,7 +792,7 @@ defmodule LibTmux.Query do
     if state.commands >= state.options.max_commands,
       do: stop(state, :resource_limit, %{reason: :commands})
 
-    limit = response_limit(state)
+    limit = Common.response_limit(state)
     if limit <= 0, do: stop(state, :resource_limit, %{reason: :bytes})
     state = %{state | commands: state.commands + 1}
 
