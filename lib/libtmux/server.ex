@@ -2,15 +2,17 @@ defmodule LibTmux.Server do
   @moduledoc """
   Describes a local tmux server for capturing state and running commands.
 
-  `new/1` takes an absolute `:executable` path. Use
-  `System.find_executable/1` to resolve a name such as `"tmux"` through PATH
-  before construction. The optional `:cwd` and `:env` default to the caller's
-  working directory and environment. Construction validates the path forms
-  without checking that the executable or socket exists. A Server is an
-  immutable value; constructing one with `new/1` neither connects to tmux nor
-  starts it. Commands use `-N`, so a missing daemon is never started
-  implicitly. `start/1` and `with_owned/2` start a private server and return
-  a Server that `stop/2` can retire.
+  `new/1` defaults `:executable` to `System.find_executable("tmux")` when
+  omitted or `nil`. The optional `:cwd` defaults to the caller's working
+  directory. `:env_policy` defaults to `:inherit` for `new/1` so ambient
+  `TMUX` and `LIBTMUX_SOCKET*` variables stay visible unless `:env` is
+  supplied; `start/1` and `with_owned/2` default to `:minimal` so owned
+  servers do not copy host secrets into tmux state. Construction validates
+  the path forms without checking that the executable or socket exists. A
+  Server is an immutable value; constructing one with `new/1` neither
+  connects to tmux nor starts it. Commands use `-N`, so a missing daemon is
+  never started implicitly. `start/1` and `with_owned/2` start a private
+  server and return a Server that `stop/2` can retire.
 
   ## Choosing the server
 
@@ -247,6 +249,9 @@ defmodule LibTmux.Server do
           native_helper: Path.t() | nil,
           control_backport_sha256: String.t() | nil
         }
+  @typedoc "Owned-server environment inheritance policy: `:minimal` keeps safe locale/path/runtime vars; `:inherit` copies the full host environment."
+  @type env_policy :: :minimal | :inherit
+
   @typedoc """
   Descriptor inputs.
 
@@ -264,23 +269,25 @@ defmodule LibTmux.Server do
            | :socket_name
            | :cwd
            | :native_helper
-           | :control_backport_sha256, String.t()}
+           | :control_backport_sha256, String.t() | nil}
           | {:env, %{optional(binary()) => binary()}}
+          | {:env_policy, env_policy()}
 
   @doc """
   Constructs a descriptor for an existing server without connecting or creating it.
 
-  Pass a socket path in `:socket` or a name in `:socket_name`. With neither
-  option, the descriptor reads `LIBTMUX_SOCKET_PATH`, then `LIBTMUX_SOCKET`,
-  from `:env`. If both are unset, tmux follows `TMUX` in that environment
-  or uses its default socket. See "Choosing the server" in the module
-  documentation. Raises `ArgumentError` for conflicting or invalid input,
-  naming a variable but never its value.
+  Defaults `:executable` to `System.find_executable("tmux")` when omitted or
+  `nil`. Pass a socket path in `:socket` or a name in `:socket_name`. With
+  neither option, the descriptor reads `LIBTMUX_SOCKET_PATH`, then
+  `LIBTMUX_SOCKET`, from `:env`. If both are unset, tmux follows `TMUX` in
+  that environment or uses its default socket. See "Choosing the server" in
+  the module documentation. Raises `ArgumentError` for conflicting or invalid
+  input, naming a variable but never its value.
 
   See the [worked example](first-task.html).
   """
   @spec new([option()]) :: t()
-  def new(options) do
+  def new(options \\ []) do
     options =
       Keyword.validate!(options, [
         :executable,
@@ -288,11 +295,33 @@ defmodule LibTmux.Server do
         :socket_name,
         :native_helper,
         :control_backport_sha256,
-        cwd: File.cwd!(),
-        env: System.get_env()
+        :env,
+        env_policy: :inherit,
+        cwd: File.cwd!()
       ])
 
-    executable = Keyword.fetch!(options, :executable)
+    executable =
+      case options[:executable] do
+        nil ->
+          System.find_executable("tmux") ||
+            raise ArgumentError, "tmux executable not found on PATH; pass :executable explicitly"
+
+        value ->
+          value
+      end
+
+    env_policy = options[:env_policy]
+
+    unless Options.env_policy?(env_policy),
+      do: raise(ArgumentError, ":env_policy must be :minimal or :inherit")
+
+    env =
+      case {env_policy, options[:env]} do
+        {:inherit, nil} -> System.get_env()
+        {:inherit, given} -> given
+        {:minimal, nil} -> Options.minimal_env()
+        {:minimal, given} -> Map.merge(Options.minimal_env(), given)
+      end
 
     unless path?(executable) and path?(options[:cwd]),
       do: raise(ArgumentError, @invalid_paths)
@@ -310,7 +339,7 @@ defmodule LibTmux.Server do
 
     {socket, socket_name} =
       case Keyword.take(options, [:socket, :socket_name]) do
-        [] -> from_environment(options[:env])
+        [] -> from_environment(env)
         [{:socket, socket}] -> {path!(socket, @invalid_paths), nil}
         [{:socket_name, name}] -> {nil, name!(name, ":socket_name must be #{@invalid_name}")}
         [_, _] -> raise ArgumentError, "pass at most one of :socket and :socket_name"
@@ -321,7 +350,7 @@ defmodule LibTmux.Server do
       socket: socket,
       socket_name: socket_name,
       cwd: options[:cwd],
-      env: options[:env],
+      env: env,
       native_helper: helper,
       control_backport_sha256: digest
     }
@@ -378,11 +407,18 @@ defmodule LibTmux.Server do
           | {:root, String.t()}
           | {:config_file, String.t()}
           | {:env, %{optional(binary()) => binary()}}
+          | {:env_policy, env_policy()}
           | {:native_helper, Path.t() | {:embedded, binary()}}
           | {:timeout, 1..600_000}
 
   @doc """
   Starts a private tmux server and returns a Server for it.
+
+  Defaults `:executable` to `System.find_executable("tmux")` when omitted or
+  `nil`. Defaults `:env_policy` to `:minimal`, keeping only safe path, locale,
+  terminal, user, and runtime-directory variables from the host before
+  applying `:env`; pass `env_policy: :inherit` to copy the full host
+  environment.
 
   The server runs in the foreground under libtmux's native helper, in a
   directory of its own below `:root`: the directory has mode 700, holds the
@@ -408,13 +444,13 @@ defmodule LibTmux.Server do
   ```elixir
   alias LibTmux.Server
 
-  {:ok, server} = Server.start(executable: System.find_executable("tmux"))
+  {:ok, server} = Server.start()
   {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
   :ok = Server.stop(server)
   ```
   """
   @spec start([start_option()]) :: {:ok, t()} | {:error, Error.t()}
-  def start(options), do: LibTmux.Server.Daemon.start(options, self())
+  def start(options \\ []), do: LibTmux.Server.Daemon.start(options, self())
 
   @doc """
   Stops a server that `start/1` created and removes its directory.
@@ -441,6 +477,10 @@ defmodule LibTmux.Server do
     LibTmux.Server.Daemon.stop(server, timeout)
   end
 
+  @doc "Starts a private server with default options, calls `fun`, and stops it afterwards."
+  @spec with_owned((t() -> result)) :: result when result: term()
+  def with_owned(fun) when is_function(fun, 1), do: with_owned([], fun)
+
   @doc """
   Starts a private server, calls `fun` with it and stops it afterwards.
 
@@ -455,7 +495,7 @@ defmodule LibTmux.Server do
   ```elixir
   alias LibTmux.Server
 
-  Server.with_owned([executable: System.find_executable("tmux")], fn server ->
+  Server.with_owned(fn server ->
     command = {:argv, ["/bin/cat"]}
     {:ok, _} = Server.new_session(server, "demo", command: command)
     Server.snapshot!(server)

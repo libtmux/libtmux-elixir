@@ -41,6 +41,21 @@ defmodule LibTmux.Options do
       Enum.all?(value, fn {key, entry} -> is_binary(key) and is_binary(entry) end)
   end
 
+  @minimal_env_keys MapSet.new(
+                      ~w(PATH HOME TERM LANG USER LOGNAME SHELL TMPDIR XDG_RUNTIME_DIR TZ COLORTERM TERMINFO TERMINFO_DIRS)
+                    )
+  @dropped_env_keys ~w(TMUX TMUX_PANE LIBTMUX_SOCKET LIBTMUX_SOCKET_PATH)
+
+  def env_policy?(value), do: value in [:minimal, :inherit]
+
+  def minimal_env(env \\ System.get_env()) when is_map(env) do
+    env
+    |> Map.drop(@dropped_env_keys)
+    |> Map.filter(fn {key, _value} ->
+      MapSet.member?(@minimal_env_keys, key) or String.starts_with?(key, "LC_")
+    end)
+  end
+
   def invalid(path, reason) do
     {:error,
      %Error{

@@ -63,18 +63,43 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
   end
 
   test "the daemon gets a private TMUX_TMPDIR, the overlay and no tmux context", c do
+    secret_key = "LIBTMUX_TEST_SECRET_TOKEN"
+    original_secret = System.get_env(secret_key)
     env = %{"TMUX" => "/nowhere,1,0", "TMUX_PANE" => "%9", "LIBTMUX_LIFECYCLE" => "marked"}
-    assert {:ok, server} = Server.start(executable: c.tmux, root: c.root, env: env)
 
     try do
-      global = output!(server, "show-environment", ["-g"])
-      directory = Path.dirname(server.socket)
-      assert global =~ "TMUX_TMPDIR=#{directory}\n"
-      assert global =~ "LIBTMUX_LIFECYCLE=marked\n"
-      refute global =~ ~r/^TMUX=/m
-      refute global =~ ~r/^TMUX_PANE=/m
+      System.put_env(secret_key, "top-secret-value")
+
+      assert {:ok, server} = Server.start(executable: c.tmux, root: c.root, env: env)
+
+      try do
+        global = output!(server, "show-environment", ["-g"])
+        directory = Path.dirname(server.socket)
+        assert global =~ "TMUX_TMPDIR=#{directory}\n"
+        assert global =~ "LIBTMUX_LIFECYCLE=marked\n"
+        refute global =~ ~r/^TMUX=/m
+        refute global =~ ~r/^TMUX_PANE=/m
+        refute global =~ "#{secret_key}="
+        refute Map.has_key?(server.env, secret_key)
+      after
+        assert :ok = Server.stop(server)
+      end
+
+      assert {:ok, inherited} =
+               Server.start(executable: c.tmux, root: c.root, env_policy: :inherit, env: env)
+
+      try do
+        global = output!(inherited, "show-environment", ["-g"])
+        assert global =~ "#{secret_key}=top-secret-value\n"
+        refute global =~ ~r/^TMUX=/m
+        refute global =~ ~r/^TMUX_PANE=/m
+      after
+        assert :ok = Server.stop(inherited)
+      end
     after
-      assert :ok = Server.stop(server)
+      if original_secret,
+        do: System.put_env(secret_key, original_secret),
+        else: System.delete_env(secret_key)
     end
   end
 
