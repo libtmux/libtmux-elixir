@@ -4,11 +4,19 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.5 (2026-12-18)
+
 ### Added
 
 - Report `pane_exit_reporting` on one-shot `Server.capabilities/2` results so
   callers can detect tmux `< 3.6` daemons linked with `libutempter` (plus
   static and unreadable executables) without signalling borrowed daemons. (#220)
+
+### Fixed
+
+- Wait for pane exit directly instead of relying on `pane-died` hooks in
+  integration tests affected by `libutempter`-linked tmux builds, and preserve
+  `OneShot.run/3` errors in `OwnedTmux`. (#219)
 
 ### Documentation
 
