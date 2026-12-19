@@ -1,4 +1,4 @@
-alias LibTmux.{Command, Pane, Ref, Selection, Server, Snapshot}
+alias LibTmux.{Pane, Selection, Server, Snapshot}
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 
@@ -16,14 +16,13 @@ Server.with_owned([executable: tmux], fn server ->
   argv = ["/bin/sh", "-c", program, "notes", tmux, server.socket, receipt]
   Server.new_session!(server, "notes", command: {:argv, argv})
 
-  {:ok, _} = Server.run(server, Command.new("wait-for", ["ready"]))
+  :ok = Server.wait_for!(server, "ready")
   pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
-  {:ok, ref} = Ref.from_observation(pane)
 
-  :ok = Pane.send_text!(server, ref, "first note")
-  :ok = Pane.send_keys!(server, ref, ["Enter"])
+  :ok = Pane.send_text!(server, pane, "first note")
+  :ok = Pane.send_keys!(server, pane, ["Enter"])
 
-  {:ok, _} = Server.run(server, Command.new("wait-for", ["saved"]))
+  :ok = Server.wait_for!(server, "saved")
   "first note\n" = File.read!(receipt)
   IO.puts(JSON.encode!(%{received: "first note"}))
 end)

@@ -204,6 +204,77 @@ defmodule LibTmux do
   def wait_for_text!(connection, target, text, options \\ []),
     do: Pane.wait_for_text!(connection, target, text, options)
 
+  @doc "Delegates to `LibTmux.Window.select/3`."
+  @spec select_window(Server.t(), Window.target(), [Action.option()]) ::
+          {:ok, Action.result(:ok)} | {:error, Action.error()}
+  def select_window(server, target, options \\ []), do: Window.select(server, target, options)
+
+  @doc "Delegates to `LibTmux.Window.select!/3`."
+  @spec select_window!(Server.t(), Window.target(), [Action.option()]) :: :ok
+  def select_window!(server, target, options \\ []), do: Window.select!(server, target, options)
+
+  @doc "Delegates to `LibTmux.Window.select_layout/4`."
+  @spec select_layout(Server.t(), Window.target(), Window.layout(), [Action.option()]) ::
+          {:ok, Action.result(:ok)} | {:error, Action.error()}
+  def select_layout(server, target, layout, options \\ []),
+    do: Window.select_layout(server, target, layout, options)
+
+  @doc "Delegates to `LibTmux.Window.select_layout!/4`."
+  @spec select_layout!(Server.t(), Window.target(), Window.layout(), [Action.option()]) :: :ok
+  def select_layout!(server, target, layout, options \\ []),
+    do: Window.select_layout!(server, target, layout, options)
+
+  @doc "Delegates to `LibTmux.Window.move/5`."
+  @spec move_window(
+          Server.t(),
+          Window.target() | WindowLink.target(),
+          Session.target(),
+          0..2_147_483_647,
+          [Window.move_option()]
+        ) :: {:ok, Action.result(:ok)} | {:error, Action.error()}
+  def move_window(server, source, destination, index, options \\ []),
+    do: Window.move(server, source, destination, index, options)
+
+  @doc "Delegates to `LibTmux.Window.move!/5`."
+  @spec move_window!(
+          Server.t(),
+          Window.target() | WindowLink.target(),
+          Session.target(),
+          0..2_147_483_647,
+          [Window.move_option()]
+        ) :: :ok
+  def move_window!(server, source, destination, index, options \\ []),
+    do: Window.move!(server, source, destination, index, options)
+
+  @doc "Delegates to `LibTmux.Pane.select/3`."
+  @spec select_pane(Server.t(), Pane.target(), [Action.option()]) ::
+          {:ok, Action.result(:ok)} | {:error, Action.error()}
+  def select_pane(server, target, options \\ []), do: Pane.select(server, target, options)
+
+  @doc "Delegates to `LibTmux.Pane.select!/3`."
+  @spec select_pane!(Server.t(), Pane.target(), [Action.option()]) :: :ok
+  def select_pane!(server, target, options \\ []), do: Pane.select!(server, target, options)
+
+  @doc "Delegates to `LibTmux.Pane.swap/4`."
+  @spec swap_pane(Server.t(), Pane.target(), Pane.target(), [Pane.swap_option()]) ::
+          {:ok, Action.result(:ok)} | {:error, Action.error()}
+  def swap_pane(server, source, destination, options \\ []),
+    do: Pane.swap(server, source, destination, options)
+
+  @doc "Delegates to `LibTmux.Pane.swap!/4`."
+  @spec swap_pane!(Server.t(), Pane.target(), Pane.target(), [Pane.swap_option()]) :: :ok
+  def swap_pane!(server, source, destination, options \\ []),
+    do: Pane.swap!(server, source, destination, options)
+
+  @doc "Delegates to `LibTmux.Server.wait_for/3`."
+  @spec wait_for(Server.t(), String.t(), [Server.wait_for_option()]) ::
+          {:ok, Action.result(:ok)} | {:error, Action.error()}
+  def wait_for(server, channel, options \\ []), do: Server.wait_for(server, channel, options)
+
+  @doc "Delegates to `LibTmux.Server.wait_for!/3`."
+  @spec wait_for!(Server.t(), String.t(), [Server.wait_for_option()]) :: :ok
+  def wait_for!(server, channel, options \\ []), do: Server.wait_for!(server, channel, options)
+
   @doc "Delegates to `LibTmux.Ref.from_observation/1`."
   @spec ref(Schema.observation()) :: {:ok, Ref.t()} | {:error, Error.t()}
   def ref(observation), do: Ref.from_observation(observation)

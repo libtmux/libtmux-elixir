@@ -1,18 +1,15 @@
-alias LibTmux.{Command, Pane, Ref, Selection, Server, Snapshot, Window}
+alias LibTmux.{Pane, Selection, Server, Snapshot, Window}
 
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
-Server.with_owned([executable: tmux], fn server ->
+Server.with_owned(fn server ->
   command = [command: {:argv, ["/bin/cat"]}]
   Server.new_session!(server, "work", command)
-  before = Server.snapshot!(server)
-  pane = before |> Snapshot.panes() |> Selection.one!()
-  {:ok, ref} = Ref.from_observation(pane)
-  Pane.split!(server, ref, Keyword.put(command, :axis, :vertical))
+  pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+  Pane.split!(server, pane, Keyword.put(command, :axis, :vertical))
 
-  layout = "even-horizontal"
-  args = ["-t", pane.window_id, layout]
-  {:ok, _} = Server.run(server, Command.new("select-layout", args))
+  {:ok, window} =
+    Snapshot.fetch(Server.snapshot!(server), :window, pane.window_id)
+
+  :ok = Window.select_layout!(server, window, :even_horizontal)
 
   after_layout = Server.snapshot!(server)
   {:ok, window} = Snapshot.fetch(after_layout, :window, pane.window_id)
@@ -21,5 +18,6 @@ Server.with_owned([executable: tmux], fn server ->
   true = left.width + 1 + right.width == window.width
   true = abs(left.width - right.width) <= 1
 
-  IO.puts(JSON.encode!(%{layout: layout, panes: [left.id, right.id]}))
+  result = %{layout: "even-horizontal", panes: [left.id, right.id]}
+  IO.puts(JSON.encode!(result))
 end)

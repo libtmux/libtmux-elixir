@@ -52,6 +52,14 @@ defmodule LibTmux.Pane do
 
   - Kill: `kill/3`
   - Raise on failure: `kill!/3`
+
+  **Selecting, swapping, respawning and clearing history.** Manage pane focus,
+  position, scrollback and process lifecycle.
+
+  - Select: `select/3`, `select!/3`
+  - Swap: `swap/4`, `swap!/4`
+  - Respawn: `respawn/3`, `respawn!/3`
+  - Clear history: `clear_history/3`, `clear_history!/3`
   """
   @enforce_keys [:id, :server_instance]
   defstruct [
@@ -356,6 +364,60 @@ defmodule LibTmux.Pane do
           binary()
   def wait_for_text!(connection, ref, text, options \\ []),
     do: connection |> wait_for_text(ref, text, options) |> LibTmux.Action.unwrap()
+
+  @typedoc "Options for `swap/4`."
+  @type swap_option :: {:timeout, 1..600_000} | {:detached, boolean()}
+
+  @typedoc "Options for `respawn/3`."
+  @type respawn_option ::
+          LibTmux.Action.option()
+          | {:kill_running, boolean()}
+          | {:cwd, binary()}
+          | {:command, :default | {:shell, binary()} | {:argv, nonempty_list(binary())}}
+
+  @doc "Selects an exact pane through one-shot execution."
+  @spec select(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def select(connection, ref, options \\ []),
+    do: LibTmux.Action.run(:select_pane, connection, ref, nil, options)
+
+  @doc "Returns `:ok` when `select/3` completes; raises otherwise."
+  @spec select!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
+  def select!(connection, ref, options \\ []),
+    do: connection |> select(ref, options) |> LibTmux.Action.unwrap()
+
+  @doc "Swaps two exact physical panes on the same server incarnation."
+  @spec swap(LibTmux.Server.t(), target(), target(), [swap_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def swap(connection, source, destination, options \\ []),
+    do: LibTmux.Action.run(:swap_pane, connection, source, destination, options)
+
+  @doc "Returns `:ok` when `swap/4` completes; raises otherwise."
+  @spec swap!(LibTmux.Server.t(), target(), target(), [swap_option()]) :: :ok
+  def swap!(connection, source, destination, options \\ []),
+    do: connection |> swap(source, destination, options) |> LibTmux.Action.unwrap()
+
+  @doc "Restarts the command in an exact pane through one-shot execution."
+  @spec respawn(LibTmux.Server.t(), target(), [respawn_option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def respawn(server, ref, options \\ []),
+    do: LibTmux.Action.run(:respawn_pane, server, ref, nil, options)
+
+  @doc "Returns `:ok` when `respawn/3` completes; raises otherwise."
+  @spec respawn!(LibTmux.Server.t(), target(), [respawn_option()]) :: :ok
+  def respawn!(server, ref, options \\ []),
+    do: server |> respawn(ref, options) |> LibTmux.Action.unwrap()
+
+  @doc "Clears scrollback history for an exact pane."
+  @spec clear_history(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
+          {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
+  def clear_history(server, ref, options \\ []),
+    do: LibTmux.Action.run(:clear_history, server, ref, nil, options)
+
+  @doc "Returns `:ok` when `clear_history/3` completes; raises otherwise."
+  @spec clear_history!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
+  def clear_history!(server, ref, options \\ []),
+    do: server |> clear_history(ref, options) |> LibTmux.Action.unwrap()
 
   @doc """
   Kills an exact pane through one-shot execution.

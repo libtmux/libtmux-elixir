@@ -55,7 +55,7 @@ end)
 <!-- example: examples/send_keys.exs -->
 
 ```elixir
-alias LibTmux.{Command, Pane, Ref, Selection, Server, Snapshot}
+alias LibTmux.{Pane, Selection, Server, Snapshot}
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 
@@ -73,14 +73,13 @@ Server.with_owned([executable: tmux], fn server ->
   argv = ["/bin/sh", "-c", program, "notes", tmux, server.socket, receipt]
   Server.new_session!(server, "notes", command: {:argv, argv})
 
-  {:ok, _} = Server.run(server, Command.new("wait-for", ["ready"]))
+  :ok = Server.wait_for!(server, "ready")
   pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
-  {:ok, ref} = Ref.from_observation(pane)
 
-  :ok = Pane.send_text!(server, ref, "first note")
-  :ok = Pane.send_keys!(server, ref, ["Enter"])
+  :ok = Pane.send_text!(server, pane, "first note")
+  :ok = Pane.send_keys!(server, pane, ["Enter"])
 
-  {:ok, _} = Server.run(server, Command.new("wait-for", ["saved"]))
+  :ok = Server.wait_for!(server, "saved")
   "first note\n" = File.read!(receipt)
   IO.puts(JSON.encode!(%{received: "first note"}))
 end)
@@ -152,22 +151,21 @@ snapshot. Multiple changes can happen between the signal and the snapshot.
 <!-- example: examples/watch_window.exs -->
 
 ```elixir
-alias LibTmux.{Command, Ref, Selection, Server, Snapshot, Window}
+alias LibTmux.{Hook, Selection, Server, Snapshot, Window}
 
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
-Server.with_owned([executable: tmux], fn server ->
+Server.with_owned(fn server ->
   Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
-  snapshot = Server.snapshot!(server)
-  window = snapshot |> Snapshot.windows() |> Selection.one!()
-  {:ok, ref} = Ref.from_observation(window)
-  :ok = Window.rename!(server, ref, "draft")
+
+  window =
+    server |> Server.snapshot!() |> Snapshot.windows() |> Selection.one!()
+
+  :ok = Window.rename!(server, window, "draft")
 
   # tmux remembers the signal even if the rename happens before the wait.
-  hook = ["-w", "-t", window.id, "window-renamed", "wait-for -S renamed"]
-  {:ok, _} = Server.run(server, Command.new("set-hook", hook))
-  writer = Task.async(fn -> Window.rename!(server, ref, "ready") end)
-  {:ok, _} = Server.run(server, Command.new("wait-for", ["renamed"]))
+  signal = Server.wait_for_command("renamed", :signal)
+  Hook.set!(server, window, "window-renamed", signal)
+  writer = Task.async(fn -> Window.rename!(server, window, "ready") end)
+  :ok = Server.wait_for!(server, "renamed")
   :ok = Task.await(writer)
 
   {:ok, %Window{name: "ready"} = changed} =
@@ -187,21 +185,20 @@ The old index disappears and the window keeps its ID.
 <!-- example: examples/move_window.exs -->
 
 ```elixir
-alias LibTmux.{Command, Selection, Server, Snapshot}
+alias LibTmux.{Selection, Server, Snapshot, Window}
 
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
+Server.with_owned(fn server ->
+  %{ref: session} =
+    Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
 
-Server.with_owned([executable: tmux], fn server ->
-  Server.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
-  before = Server.snapshot!(server)
-  link = before |> Snapshot.window_links() |> Selection.one!()
-  source = "#{link.session_id}:#{link.index}"
-  destination = "#{link.session_id}:7"
-  args = ["-s", source, "-t", destination]
-  {:ok, _} = Server.run(server, Command.new("move-window", args))
+  link =
+    server |> Server.snapshot!() |> Snapshot.window_links() |> Selection.one!()
 
-  after_move = Server.snapshot!(server)
-  moved = after_move |> Snapshot.window_links() |> Selection.one!()
+  :ok = Window.move!(server, link, session, 7)
+
+  moved =
+    server |> Server.snapshot!() |> Snapshot.window_links() |> Selection.one!()
+
   true = moved.id == {link.session_id, 7, link.window_id}
   true = moved.index != link.index
 
@@ -219,21 +216,18 @@ pane's height and width, including the column between the panes.
 <!-- example: examples/set_layout.exs -->
 
 ```elixir
-alias LibTmux.{Command, Pane, Ref, Selection, Server, Snapshot, Window}
+alias LibTmux.{Pane, Selection, Server, Snapshot, Window}
 
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
-Server.with_owned([executable: tmux], fn server ->
+Server.with_owned(fn server ->
   command = [command: {:argv, ["/bin/cat"]}]
   Server.new_session!(server, "work", command)
-  before = Server.snapshot!(server)
-  pane = before |> Snapshot.panes() |> Selection.one!()
-  {:ok, ref} = Ref.from_observation(pane)
-  Pane.split!(server, ref, Keyword.put(command, :axis, :vertical))
+  pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+  Pane.split!(server, pane, Keyword.put(command, :axis, :vertical))
 
-  layout = "even-horizontal"
-  args = ["-t", pane.window_id, layout]
-  {:ok, _} = Server.run(server, Command.new("select-layout", args))
+  {:ok, window} =
+    Snapshot.fetch(Server.snapshot!(server), :window, pane.window_id)
+
+  :ok = Window.select_layout!(server, window, :even_horizontal)
 
   after_layout = Server.snapshot!(server)
   {:ok, window} = Snapshot.fetch(after_layout, :window, pane.window_id)
@@ -242,7 +236,8 @@ Server.with_owned([executable: tmux], fn server ->
   true = left.width + 1 + right.width == window.width
   true = abs(left.width - right.width) <= 1
 
-  IO.puts(JSON.encode!(%{layout: layout, panes: [left.id, right.id]}))
+  result = %{layout: "even-horizontal", panes: [left.id, right.id]}
+  IO.puts(JSON.encode!(result))
 end)
 ```
 

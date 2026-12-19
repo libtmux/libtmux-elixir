@@ -1,11 +1,22 @@
-alias LibTmux.{Command, Pane, Ref, Selection, Server, Session, Snapshot, Window}
+alias LibTmux.{
+  Pane,
+  Ref,
+  Selection,
+  Server,
+  Session,
+  Snapshot,
+  Window,
+  WindowLink
+}
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 
 Server.with_owned([executable: tmux], fn server ->
   cat = [command: {:argv, ["/bin/cat"]}]
-  %{id: source_id} = Server.new_session!(server, "source", cat)
-  %{id: destination_id} = Server.new_session!(server, "destination", cat)
+  %{id: source_id, ref: _} = Server.new_session!(server, "source", cat)
+
+  %{id: destination_id, ref: destination_ref} =
+    Server.new_session!(server, "destination", cat)
 
   setup = Server.snapshot!(server)
   source = setup |> Snapshot.sessions() |> Selection.one!(id: source_id)
@@ -16,14 +27,20 @@ Server.with_owned([executable: tmux], fn server ->
   Pane.split!(server, pane_ref, cat)
 
   for index <- [7, 8] do
-    target = "#{destination_id}:#{index}"
-    link = Command.new("link-window", ["-s", window_id, "-t", target])
-    {:ok, _} = Server.run(server, link)
+    Window.link!(server, window, destination_ref, index)
   end
 
   before = Server.snapshot!(server)
-  unlink = Command.new("unlink-window", ["-t", "#{destination_id}:7"])
-  {:ok, _} = Server.run(server, unlink)
+
+  link7 =
+    before
+    |> Snapshot.window_links()
+    |> Selection.one!(
+      session_id: destination_id,
+      index: 7
+    )
+
+  WindowLink.unlink!(server, link7)
   later = Server.snapshot!(server)
 
   # docs:begin memberships

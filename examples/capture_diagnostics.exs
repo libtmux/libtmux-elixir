@@ -1,13 +1,13 @@
-alias LibTmux.{Command, Error, Server}
+alias LibTmux.{Command, Error, Pane, Selection, Server, Snapshot}
 
 tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
 
 Server.with_owned([executable: tmux], fn server ->
   {:ok, _} = Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
+  pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
 
   for _ <- 1..3 do
-    split = Command.new("split-window", ["-d", "/bin/cat"])
-    {:ok, _} = Server.run(server, split)
+    Pane.split!(server, pane, command: {:argv, ["/bin/cat"]})
   end
 
   title = String.duplicate("demo", 250)
