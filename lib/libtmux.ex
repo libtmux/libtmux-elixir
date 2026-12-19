@@ -11,9 +11,9 @@ defmodule LibTmux do
 
   ```elixir
   LibTmux.with_owned(fn server ->
-    %{ref: session} = LibTmux.new_session!(server, "work", command: {:argv, ["/bin/cat"]})
-    snapshot = LibTmux.snapshot!(server)
-    pane = snapshot |> LibTmux.panes() |> LibTmux.one!()
+    cmd = {:argv, ["/bin/cat"]}
+    LibTmux.new_session!(server, "work", command: cmd)
+    pane = server |> LibTmux.snapshot!() |> LibTmux.panes() |> LibTmux.one!()
     :ok = LibTmux.send_text!(server, pane, "hello")
     LibTmux.capture!(server, pane)
   end)
@@ -24,6 +24,7 @@ defmodule LibTmux do
     Action,
     Capabilities,
     Capture,
+    Client,
     Control,
     Error,
     Filter,
@@ -35,8 +36,7 @@ defmodule LibTmux do
     Session,
     Snapshot,
     Window,
-    WindowLink,
-    Client
+    WindowLink
   }
 
   @doc "Delegates to `LibTmux.Server.new/1`."

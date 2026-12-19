@@ -107,15 +107,14 @@ defmodule LibTmux.Server do
   - Other relationships: `LibTmux.Snapshot.related/4`
 
   **Changing things.** Create detached sessions and windows on an existing server
-  using one-shot execution. Each returns the created ID with `ref: nil`; capture
-  a fresh observation to obtain a reference. Split a pane to create a pane and
-  get its ID in the completed result. A qualified Control connection also
-  supplies a bound reference; one-shot split returns `ref: nil`. Rename a session
-  or a window. Send literal bytes or named keys such as `"Enter"` to a pane.
-  Split, rename and input take a Server or Control connection followed by a
-  reference. Domain bang variants return completed values or raise; nonbang
-  variants return `{:ok, result}` for completed commands and `{:error, error}`
-  otherwise. See the [action guide](one-shot-actions.html) and
+  using one-shot execution. Each returns the created ID and a verified bound
+  `LibTmux.Ref` (or `nil` when post-create incarnation confirmation fails).
+  Split a pane to create a pane and get its ID and verified bound reference on
+  either transport. Rename a session or a window. Send literal bytes or named
+  keys such as `"Enter"` to a pane. Split, rename and input accept a `Ref` or
+  observation struct. Domain bang variants return completed values or raise;
+  nonbang variants return `{:ok, result}` for completed commands and
+  `{:error, error}` otherwise. See the [action guide](one-shot-actions.html) and
   [recovery guide](recovery.html).
 
   - Create: `new_session/3`, `LibTmux.Session.new_window/4`
@@ -317,10 +316,20 @@ defmodule LibTmux.Server do
 
     env =
       case {env_policy, options[:env]} do
-        {:inherit, nil} -> System.get_env()
-        {:inherit, given} -> given
-        {:minimal, nil} -> Options.minimal_env()
-        {:minimal, given} -> Map.merge(Options.minimal_env(), given)
+        {:inherit, nil} ->
+          System.get_env()
+
+        {:inherit, given} ->
+          given
+
+        {:minimal, nil} ->
+          Options.minimal_env()
+
+        {:minimal, given} ->
+          unless Options.env_map?(given),
+            do: raise(ArgumentError, ":env must be a map of binary names to binary values")
+
+          Map.merge(Options.minimal_env(), given)
       end
 
     unless path?(executable) and path?(options[:cwd]),
@@ -394,16 +403,18 @@ defmodule LibTmux.Server do
   @typedoc """
   Inputs for `start/1`.
 
-  `:executable` is required. `:root` is the directory that holds the private
-  directory and defaults to `System.tmp_dir!/0`. `:config_file` defaults to
-  `"/dev/null"`. `:env` overlays the daemon's environment; `TMUX` and
-  `TMUX_PANE` never reach it. `:timeout` bounds startup, in milliseconds.
-  `:native_helper` accepts an absolute helper path or `{:embedded, bytes}`
-  from the same libtmux build. Embedded bytes are staged in the private
-  server directory and retained until server retirement is proved.
+  `:executable` defaults to `System.find_executable("tmux")` when omitted or
+  `nil`. `:root` is the directory that holds the private directory and defaults
+  to `System.tmp_dir!/0`. `:config_file` defaults to `"/dev/null"`.
+  `:env_policy` defaults to `:minimal`; `:env` overlays the daemon's
+  environment. `TMUX`, `TMUX_PANE`, `LIBTMUX_SOCKET`, and `LIBTMUX_SOCKET_PATH`
+  never reach it. `:timeout` bounds startup, in milliseconds. `:native_helper`
+  accepts an absolute helper path or `{:embedded, bytes}` from the same libtmux
+  build. Embedded bytes are staged in the private server directory and retained
+  until server retirement is proved.
   """
   @type start_option ::
-          {:executable, String.t()}
+          {:executable, String.t() | nil}
           | {:root, String.t()}
           | {:config_file, String.t()}
           | {:env, %{optional(binary()) => binary()}}

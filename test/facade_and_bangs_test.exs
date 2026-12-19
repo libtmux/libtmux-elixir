@@ -67,7 +67,25 @@ defmodule LibTmux.FacadeAndBangsTest do
       assert is_binary(LibTmux.capture!(server, split_ref))
 
       Option.set!(server, session, "@note", "ok")
+      assert {:value, "ok"} = Option.get!(server, session, "@note")
       assert {:value, "ok"} = Option.get!(server, session_ref, "@note")
+
+      # Inherited read with observation struct must hit :global_session, not return :unset.
+      Option.set!(server, :global_session, "@global_note", "from-global")
+
+      assert {:value, "from-global"} =
+               Option.get!(server, session, "@global_note", mode: :inherited)
+
+      # Local after-show-options hook on observation struct must be checked at session scope.
+      Hook.set!(
+        server,
+        session,
+        "after-show-options",
+        Command.new("display-message", ["-p", "HOOKED"])
+      )
+
+      assert {:error, %Error{kind: :unqualified_hook}} = Option.get(server, session, "@note")
+      Hook.set!(server, session, "after-show-options", Command.new("wait-for", ["-S", "noop"]))
 
       Hook.set!(
         server,
@@ -76,8 +94,16 @@ defmodule LibTmux.FacadeAndBangsTest do
         Command.new("display-message", ["-p", "ok"])
       )
 
-      assert %{stdout: stdout} = Hook.show!(server, session_ref, "after-rename-window")
+      assert %{stdout: stdout} = Hook.show!(server, session, "after-rename-window")
       assert stdout =~ "after-rename-window"
+
+      # Dead target passed as an observation struct must still run has-session verification.
+      LibTmux.Session.kill!(server, session)
+
+      assert {:error, %Error{kind: :command_error}} = Option.set(server, session, "@note", "dead")
+
+      assert {:error, %Error{kind: :command_error}} =
+               Hook.show(server, session, "after-rename-window")
     end)
   end
 end

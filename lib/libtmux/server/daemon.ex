@@ -551,16 +551,16 @@ defmodule LibTmux.Server.Daemon do
     )
   end
 
-  # The daemon and its panes never see the tmux session this program may run in.
+  # The daemon and its panes never see ambient tmux or socket selectors.
   defp base_env(%{env_policy: :minimal, env: overlay}) do
     System.get_env()
     |> Options.minimal_env()
     |> Map.merge(overlay)
-    |> Map.drop(["TMUX", "TMUX_PANE"])
+    |> Options.drop_ambient_env()
   end
 
   defp base_env(%{env: overlay}),
-    do: Map.drop(Map.merge(System.get_env(), overlay), ["TMUX", "TMUX_PANE"])
+    do: System.get_env() |> Map.merge(overlay) |> Options.drop_ambient_env()
 
   defp kill_server(state, timeout) do
     # The command may fail because the server just exited; the helper's terminal

@@ -42,18 +42,18 @@ defmodule LibTmux.Options do
   end
 
   @minimal_env_keys MapSet.new(
-                      ~w(PATH HOME TERM LANG USER LOGNAME SHELL TMPDIR XDG_RUNTIME_DIR TZ COLORTERM TERMINFO TERMINFO_DIRS)
+                      ~w(PATH HOME TERM LANG USER LOGNAME SHELL TMPDIR XDG_RUNTIME_DIR TZ COLORTERM TERMINFO TERMINFO_DIRS LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE)
                     )
   @dropped_env_keys ~w(TMUX TMUX_PANE LIBTMUX_SOCKET LIBTMUX_SOCKET_PATH)
 
   def env_policy?(value), do: value in [:minimal, :inherit]
 
+  def drop_ambient_env(env) when is_map(env), do: Map.drop(env, @dropped_env_keys)
+
   def minimal_env(env \\ System.get_env()) when is_map(env) do
     env
-    |> Map.drop(@dropped_env_keys)
-    |> Map.filter(fn {key, _value} ->
-      MapSet.member?(@minimal_env_keys, key) or String.starts_with?(key, "LC_")
-    end)
+    |> drop_ambient_env()
+    |> Map.filter(fn {key, _value} -> MapSet.member?(@minimal_env_keys, key) end)
   end
 
   def invalid(path, reason) do

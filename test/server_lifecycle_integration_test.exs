@@ -65,10 +65,21 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
   test "the daemon gets a private TMUX_TMPDIR, the overlay and no tmux context", c do
     secret_key = "LIBTMUX_TEST_SECRET_TOKEN"
     original_secret = System.get_env(secret_key)
-    env = %{"TMUX" => "/nowhere,1,0", "TMUX_PANE" => "%9", "LIBTMUX_LIFECYCLE" => "marked"}
+    original_socket = System.get_env("LIBTMUX_SOCKET")
+    original_socket_path = System.get_env("LIBTMUX_SOCKET_PATH")
+
+    env = %{
+      "TMUX" => "/nowhere,1,0",
+      "TMUX_PANE" => "%9",
+      "LIBTMUX_SOCKET" => "overlay-sock",
+      "LIBTMUX_SOCKET_PATH" => "/nowhere/overlay.sock",
+      "LIBTMUX_LIFECYCLE" => "marked"
+    }
 
     try do
       System.put_env(secret_key, "top-secret-value")
+      System.put_env("LIBTMUX_SOCKET", "ambient-sock")
+      System.put_env("LIBTMUX_SOCKET_PATH", "/nowhere/ambient.sock")
 
       assert {:ok, server} = Server.start(executable: c.tmux, root: c.root, env: env)
 
@@ -79,6 +90,8 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
         assert global =~ "LIBTMUX_LIFECYCLE=marked\n"
         refute global =~ ~r/^TMUX=/m
         refute global =~ ~r/^TMUX_PANE=/m
+        refute global =~ ~r/^LIBTMUX_SOCKET=/m
+        refute global =~ ~r/^LIBTMUX_SOCKET_PATH=/m
         refute global =~ "#{secret_key}="
         refute Map.has_key?(server.env, secret_key)
       after
@@ -93,6 +106,8 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
         assert global =~ "#{secret_key}=top-secret-value\n"
         refute global =~ ~r/^TMUX=/m
         refute global =~ ~r/^TMUX_PANE=/m
+        refute global =~ ~r/^LIBTMUX_SOCKET=/m
+        refute global =~ ~r/^LIBTMUX_SOCKET_PATH=/m
       after
         assert :ok = Server.stop(inherited)
       end
@@ -100,6 +115,14 @@ defmodule LibTmux.ServerLifecycleIntegrationTest do
       if original_secret,
         do: System.put_env(secret_key, original_secret),
         else: System.delete_env(secret_key)
+
+      if original_socket,
+        do: System.put_env("LIBTMUX_SOCKET", original_socket),
+        else: System.delete_env("LIBTMUX_SOCKET")
+
+      if original_socket_path,
+        do: System.put_env("LIBTMUX_SOCKET_PATH", original_socket_path),
+        else: System.delete_env("LIBTMUX_SOCKET_PATH")
     end
   end
 

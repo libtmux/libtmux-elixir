@@ -103,7 +103,10 @@ defmodule LibTmux.Selection do
   def member_id?(selection, id), do: Enum.any?(selection.items, &(&1.id == id))
 
   @doc """
-  Returns exactly one match, or a structured cardinality error; stops at the second match.
+  Returns exactly one match; stops at the second match.
+
+  Invalid criteria, unloaded fields/relations, no match, and multiple matches
+  all return `{:error, %LibTmux.Error{}}`.
 
   ## Examples
 
@@ -127,7 +130,7 @@ defmodule LibTmux.Selection do
   def one(selection, criteria \\ []), do: cardinality(selection, criteria, false)
 
   @doc """
-  Returns exactly one match or raises its cardinality error.
+  Returns exactly one match, raising on invalid criteria, coverage gaps, or cardinality errors.
 
   See the [worked example](api-examples.html#local-graph-and-filtering).
   """

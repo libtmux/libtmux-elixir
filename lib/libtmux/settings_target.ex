@@ -10,7 +10,7 @@ defmodule LibTmux.SettingsTarget do
 
       with {:ok, scope, flags, ref} <- target(target),
            {:ok, state} <- probe(server, ref, deadline) do
-        {:ok, Map.merge(state, %{scope: scope, flags: flags, target: target})}
+        {:ok, Map.merge(state, %{scope: scope, flags: flags, target: ref || target})}
       end
     else
       _ -> error(:invalid_argument, [:timeout])
