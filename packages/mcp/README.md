@@ -103,12 +103,13 @@ and read a pane from an installed release.
   STDIO connection for 60 seconds after issuance. Observe the target
   again after expiry, a server or connection restart, or a change to
   the server's executable or socket.
-- Up to 16 cursor, plan, operation and stream entries are retained in the
-  connection. Each entry is limited to 64 KiB of encoded term data.
+- Up to 16 cursor, plan, operation, stream, and observation entries are retained
+  in the connection. Each entry is limited to 64 KiB of encoded term data.
   Tokens expire after 60 seconds, measured from the last page issued,
-  plan creation, operation completion or stream opening. A restart
-  clears them. An operation whose journal exceeds the retention or
-  response limit keeps its outcome and reports `journal_error`.
+  plan creation, operation completion, stream opening, or observation opening.
+  A restart clears them. Idle observations stop promptly via an expiry timer.
+  An operation whose journal exceeds the retention or response limit keeps its
+  outcome and reports `journal_error`.
 - Read operations have a five-second core budget. Workspace planning
   and application each have a ten-second core budget. After 12 seconds,
   the adapter requests forced worker termination and reports it with
@@ -154,6 +155,28 @@ identity from that client before exposing the bytes.
   replaced source, failed capture or worker deadline ends the stream with
   `stream_lost` and a cause. An expired, closed or pre-restart token returns
   `stream_unavailable`. Start again from a fresh pane reference.
+
+## Query, buffers, and control-mode observations
+
+- `query_entities` runs a bounded `LibTmux.Query` over `session`, `window`,
+  `window_link`, `pane`, or `client` (up to 128 rows within the 64 KiB frame
+  limit). `fields` and output keys use `snake_case`; `filter` uses camelCase
+  `LibTmux.Filter` wire JSON. Oversized or non-UTF-8 string values return
+  `null` and appear in `omitted_fields`.
+- `buffer_list` returns up to 128 paste buffers (`name`, `size`, `truncated`).
+  `buffer_get` reads up to 8,192 bytes from a named or top buffer and returns
+  `data`, `encoding` (`utf8` or `base64`), and `size`. `buffer_set` writes
+  1..8,192 UTF-8 bytes and requires `allow_workspace_apply`. Buffer names
+  reject control bytes (`\0`, `\t`, `\n`, `\r`).
+- `observation_open` attaches a bounded read-only control-mode
+  `LibTmux.Observation` (`output_panes: :none`, topology notifications only)
+  to a verified `session_ref` and requires `allow_pane_streams`.
+  `observation_read` runs in a worker and returns up to 32 events after
+  `after_cursor` (plus `gap` and `status`), enforcing the 64 KiB frame limit.
+  `observation_close` stops and releases the observation. Retained
+  observations are actively expired after 60 seconds and stopped on disconnect,
+  cancel, or retention failure.
+- Bare-atom tool errors include an actionable `hint` alongside `error`.
 
 ## Checks
 

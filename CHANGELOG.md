@@ -4,6 +4,21 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Add `LibTmux.Observation` for bounded live control-mode notifications and
+  pane output streaming with explicit register-before-action cursors, octal
+  decoding, explicit gap reports, coalesced subscriber wakeups, and epoch
+  boundaries across reconnects. (#242)
+- Add `LibTmux.Tracker`, an optional supervised owner of a retained
+  `LibTmux.Snapshot` with zero-I/O ETS reads, epoch-fenced refresh tasks,
+  optional observation invalidation, and capability-gated fallback polling
+  when `pane_exit_reporting` is not `:qualified`. (#243)
+- Upgrade `packages/mcp` with full tool annotations, actionable error hints,
+  projected `LibTmux.Query` backing for `list_sessions` and `list_panes`, and
+  bounded tools for `query_entities`, `buffer_{list,get,set}`, and
+  `observation_{open,read,close}`. (#244)
+
 ## libtmux 0.1.8 (2026-12-18)
 
 ### Added

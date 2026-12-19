@@ -16,7 +16,7 @@ defmodule LibTmuxMcp.MixProject do
         links: %{"Source" => "https://github.com/libtmux/libtmux-elixir"}
       ],
       deps: [
-        dependency(:libtmux, "~> 0.1.4", "LIBTMUX_MCP_CORE_PATH", override: true),
+        dependency(:libtmux, "~> 0.2.0", "LIBTMUX_MCP_CORE_PATH", override: true),
         dependency(:libtmux_workspace, "~> 0.1.0-dev", "LIBTMUX_MCP_WORKSPACE_PATH", [])
       ]
     ]

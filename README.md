@@ -365,7 +365,7 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## Support and status
 
-- **Alpha.** Releases are numbered `0.1.N`. Any release may change or remove
+- **Alpha.** Releases are numbered `0.2.N`. Any release may change or remove
   exported functions; the [changelog](CHANGELOG.md) marks each break. Pin an
   exact version to avoid one.
 - **Linux.** The helper that owns tmux processes needs Linux.
@@ -374,10 +374,10 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## What it leaves out
 
-- **A query planner.** `LibTmux.Query` handles projected one-shot reads;
-  `Batch` and `Plan` are planned.
-- **Change notifications.** `LibTmux.Observation` streams bounded control-mode
-  events and pane output; `LibTmux.Tracker` owns a retained `Snapshot`.
+- **Batch and dependency planners.** `LibTmux.Query` handles projected
+  one-shot reads, `LibTmux.Observation` streams bounded control-mode events
+  and pane output, and `LibTmux.Tracker` owns a retained `Snapshot`; `Batch`
+  and `Plan` remain planned.
 
 ## AI policy
 

@@ -18,7 +18,29 @@ defmodule LibTmuxMcp.StdioTest do
       assert %{"result" => %{"tools" => tools}} =
                request(client, "tools/list", %{"_meta" => %{}})
 
-      assert length(tools) == 11
+      assert length(tools) == 18
+
+      for t <- tools do
+        assert %{
+                 "readOnlyHint" => ro,
+                 "destructiveHint" => dest,
+                 "idempotentHint" => idem,
+                 "openWorldHint" => open
+               } = t["annotations"]
+
+        assert is_boolean(ro) and is_boolean(dest) and is_boolean(idem) and open == false
+      end
+
+      ann = Map.new(tools, fn t -> {t["name"], t["annotations"]} end)
+
+      for non_idem <- ~w(next_page pane_stream_open observation_open workspace_plan) do
+        assert ann[non_idem]["idempotentHint"] == false, "#{non_idem} must not be idempotent"
+      end
+
+      for pure_read <-
+            ~w(list_servers list_sessions list_panes query_entities capture_pane buffer_list buffer_get) do
+        assert ann[pure_read]["idempotentHint"] == true, "#{pure_read} must be idempotent"
+      end
 
       descriptions = Map.new(tools, fn tool -> {tool["name"], tool["description"]} end)
 
@@ -157,7 +179,8 @@ defmodule LibTmuxMcp.StdioTest do
         "error" => "workspace_changed",
         "phase" => "validation",
         "certainty" => "no_write",
-        "journal_error" => "result_limit"
+        "journal_error" => "result_limit",
+        "hint" => "Inspect phase and certainty before retrying."
       }
 
       # A valid ID can take six JSON bytes per decoded byte.
@@ -646,6 +669,160 @@ defmodule LibTmuxMcp.StdioTest do
 
       result ->
         result
+    end
+  end
+
+  test "query_entities, buffer tools, and observation tools enforce permissions and bounds", %{
+    tmp_dir: tmp
+  } do
+    service(tmp, fn server, client, path, config ->
+      # Projected query over panes with explicit fields and 1 command.
+      assert %{
+               "entity" => "pane",
+               "commands" => 1,
+               "items" => [%{"id" => "%0", "width" => "unloaded"}]
+             } =
+               tool(client, "query_entities", %{
+                 "server_id" => "sample",
+                 "entity" => "pane",
+                 "fields" => ["id", "active"]
+               })
+
+      # Portable Filter wire JSON works; unknown field fails with hint.
+      assert %{"entity" => "pane", "items" => [%{"id" => "%0"}]} =
+               tool(client, "query_entities", %{
+                 "server_id" => "sample",
+                 "entity" => "pane",
+                 "fields" => ["id", "active"],
+                 "filter" => %{"version" => 1, "entity" => "pane", "where" => %{"active" => true}}
+               })
+
+      assert %{"error" => "invalid_tool_or_arguments", "hint" => hint} =
+               tool(client, "query_entities", %{
+                 "server_id" => "sample",
+                 "entity" => "pane",
+                 "fields" => ["not_a_field"]
+               })
+
+      assert is_binary(hint) and hint != ""
+
+      # buffer_set denied until allow_workspace_apply is enabled.
+      assert %{"error" => "mutation_not_allowed", "hint" => _} =
+               tool(client, "buffer_set", %{
+                 "server_id" => "sample",
+                 "name" => "mcp-buf",
+                 "data" => "hello-buffer"
+               })
+
+      # observation_open denied until allow_pane_streams is enabled.
+      assert %{"items" => [%{"ref" => session}]} = sessions(client)
+
+      assert %{"error" => "stream_not_allowed", "hint" => _} =
+               tool(client, "observation_open", %{
+                 "server_id" => "sample",
+                 "session_ref" => session
+               })
+
+      updated =
+        config
+        |> put_in(["servers", "sample", "allow_workspace_apply"], true)
+        |> put_in(["servers", "sample", "allow_pane_streams"], true)
+
+      publish_config(path, updated)
+
+      # Invalid buffer name (tab/newline) and empty payload are rejected.
+      assert %{"error" => "invalid_tool_or_arguments"} =
+               tool(client, "buffer_set", %{
+                 "server_id" => "sample",
+                 "name" => "bad\tname",
+                 "data" => "x"
+               })
+
+      assert %{"error" => "invalid_tool_or_arguments"} =
+               tool(client, "buffer_set", %{
+                 "server_id" => "sample",
+                 "name" => "empty-buf",
+                 "data" => ""
+               })
+
+      assert %{"state" => "stored", "name" => "mcp-buf", "size" => 12} =
+               tool(client, "buffer_set", %{
+                 "server_id" => "sample",
+                 "name" => "mcp-buf",
+                 "data" => "hello-buffer"
+               })
+
+      assert %{"buffers" => [%{"name" => "mcp-buf", "size" => 12}], "truncated" => false} =
+               tool(client, "buffer_list", %{"server_id" => "sample"})
+
+      assert %{"encoding" => "utf8", "data" => "hello-buffer", "size" => 12} =
+               tool(client, "buffer_get", %{"server_id" => "sample", "name" => "mcp-buf"})
+
+      assert %{"error" => "command_error", "hint" => _} =
+               tool(client, "buffer_get", %{"server_id" => "sample", "name" => "missing-buf"})
+
+      # Observation opens, observes real topology events, and closes cleanly.
+      assert %{"observation_id" => obs_id, "epoch" => 1, "cursor" => cursor} =
+               tool(client, "observation_open", %{
+                 "server_id" => "sample",
+                 "session_ref" => session
+               })
+
+      {:ok, sref} =
+        server
+        |> LibTmux.Server.snapshot!()
+        |> LibTmux.Snapshot.fetch_ref(:session, session["id"])
+
+      LibTmux.Session.new_window!(server, sref, "mcp-obs-w", command: {:argv, ["/bin/cat"]})
+
+      events =
+        wait_obs_events(client, obs_id, cursor, System.monotonic_time(:millisecond) + 3_000)
+
+      assert events != []
+
+      assert %{"state" => "closed"} =
+               tool(client, "observation_close", %{
+                 "server_id" => "sample",
+                 "observation_id" => obs_id
+               })
+
+      assert %{"error" => "observation_unavailable", "hint" => _} =
+               tool(client, "observation_read", %{
+                 "server_id" => "sample",
+                 "observation_id" => obs_id,
+                 "after_cursor" => 0
+               })
+
+      # Cancelled observation_open cleans up without crashing the session.
+      send_call(client, "cancel-obs-1", "observation_open", %{
+        "server_id" => "sample",
+        "session_ref" => session
+      })
+
+      notify(client, "notifications/cancelled", %{"requestId" => "cancel-obs-1"})
+      assert %{"servers" => _} = tool(client, "list_servers", %{})
+    end)
+  end
+
+  defp wait_obs_events(client, obs_id, cursor, deadline) do
+    case tool(client, "observation_read", %{
+           "server_id" => "sample",
+           "observation_id" => obs_id,
+           "after_cursor" => cursor,
+           "limit" => 8
+         }) do
+      %{"events" => [_ | _] = events} ->
+        events
+
+      %{"cursor" => next_cursor} ->
+        if System.monotonic_time(:millisecond) >= deadline do
+          []
+        else
+          receive do
+          after
+            25 -> wait_obs_events(client, obs_id, next_cursor, deadline)
+          end
+        end
     end
   end
 end
