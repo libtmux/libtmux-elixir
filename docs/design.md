@@ -1,10 +1,10 @@
 # Design and remaining work
 
 The core implements immutable observations, indexed filters, bounded capture,
-one-shot execution, persistent control and explicit domain actions. This page
-preserves constraints for that implementation and for the remaining Query,
-Tracker and planner work; it is not a claim that those planned components
-exist.
+projected queries, bounded live control-mode observation, an optional
+supervised snapshot tracker, one-shot execution, persistent control and
+explicit domain actions. This page preserves constraints for that
+implementation and for the remaining batch and dependency planner work.
 The [implementation contracts](implementation.md) map those responsibilities
 to package boundaries and qualification gates.
 For a runnable introduction, [capture and filter an existing server](first-task.md).
@@ -64,9 +64,9 @@ observation of the result are separate events.
 
 ## Retained state and output
 
-The planned optional Tracker reuses Snapshot rather than defining another graph.
-Retained reads perform no tmux command and report loading, ready, stale, or
-disconnected status. Refresh is explicit and bounded. Updates carry their
+The optional `LibTmux.Tracker` reuses `Snapshot` rather than defining another
+graph. Retained reads perform no tmux command and report loading, ready, stale,
+or disconnected status. Refresh is explicit and bounded. Updates carry their
 connection epoch so late results cannot modify a replacement connection.
 
 [Notifications][notifications] cover only some changes;

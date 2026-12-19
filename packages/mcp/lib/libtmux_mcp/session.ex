@@ -69,6 +69,9 @@ defmodule LibTmuxMcp.Session do
       {:worker_timeout, token} ->
         loop(expire_job(state, token))
 
+      {:expire_retained, _token} ->
+        loop(expire(state))
+
       {:DOWN, monitor, :process, _pid, reason} when monitor == state.reader_ref ->
         result = if reason == :normal, do: :ok, else: {:error, reason}
         loop(close(state, result))
@@ -87,7 +90,7 @@ defmodule LibTmuxMcp.Session do
             loop(finished(state, token, result))
 
           nil ->
-            loop(state)
+            loop(drop_dead_observation(state, monitor))
         end
     end
   end
@@ -226,6 +229,48 @@ defmodule LibTmuxMcp.Session do
 
       _ ->
         tool_reply(state, id, {:error, :cursor_unavailable})
+    end
+  end
+
+  defp admit(state, id, {:observation_open, work}) do
+    cond do
+      map_size(state.jobs) >= @max_work ->
+        tool_reply(state, id, {:error, :busy})
+
+      map_size(state.retained) >= @max_retained ->
+        tool_reply(state, id, {:error, :retention_limit})
+
+      true ->
+        owner = self()
+        start_job(state, id, nil, fn -> work.(owner) end)
+    end
+  end
+
+  defp admit(state, id, {:observation_read, server, binding, token, after_cursor, limit}) do
+    case Map.get(state.retained, token) do
+      %{kind: :observation, server_id: ^server, binding: ^binding} = obs ->
+        if map_size(state.jobs) >= @max_work do
+          tool_reply(state, id, {:error, :busy})
+        else
+          start_job(state, id, {:observation_read, token}, fn ->
+            Tools.read_observation(obs, token, after_cursor, limit)
+          end)
+        end
+
+      _ ->
+        tool_reply(state, id, {:error, :observation_unavailable})
+    end
+  end
+
+  defp admit(state, id, {:observation_close, server, binding, token}) do
+    case Map.get(state.retained, token) do
+      %{kind: :observation, server_id: ^server, binding: ^binding} = obs ->
+        stop_observation(obs)
+        state = %{state | retained: Map.delete(state.retained, token)}
+        tool_reply(state, id, {:ok, %{state: :closed}})
+
+      _ ->
+        tool_reply(state, id, {:error, :observation_unavailable})
     end
   end
 
@@ -393,7 +438,10 @@ defmodule LibTmuxMcp.Session do
     end
   end
 
-  defp complete(%{closing: closing} = state, _job, _result) when not is_nil(closing), do: state
+  defp complete(%{closing: closing} = state, _job, result) when not is_nil(closing) do
+    cleanup_unretained(result)
+    state
+  end
 
   defp complete(state, %{purpose: {:stream_read, token, after_sequence}} = job, result) do
     {state, reply} =
@@ -415,8 +463,34 @@ defmodule LibTmuxMcp.Session do
     if job.cancelled, do: state, else: tool_reply(state, job.request_id, reply)
   end
 
-  defp complete(state, %{cancelled: true}, _), do: state
-  defp complete(state, %{request_id: nil}, _), do: state
+  defp complete(state, %{cancelled: true}, result) do
+    cleanup_unretained(result)
+    state
+  end
+
+  defp complete(state, %{request_id: nil}, result) do
+    cleanup_unretained(result)
+    state
+  end
+
+  defp complete(state, %{purpose: {:observation_read, token}, request_id: id}, result) do
+    case result do
+      {:observation_read, ^token, cursor, reply} ->
+        state =
+          case Map.get(state.retained, token) do
+            %{kind: :observation} = obs ->
+              put_retained(state, token, %{obs | cursor: cursor})
+
+            _ ->
+              state
+          end
+
+        tool_reply(state, id, {:ok, reply})
+
+      other ->
+        tool_reply(state, id, other)
+    end
+  end
 
   defp complete(state, %{request_id: id}, {:retain_page, page}),
     do: show_page(state, id, Map.put(page, :kind, :page))
@@ -428,6 +502,29 @@ defmodule LibTmuxMcp.Session do
       plan_id: token,
       actions: description
     })
+  end
+
+  defp complete(state, %{request_id: id}, {:retain_observation, obs}) do
+    token = token()
+    entry = Map.put(obs, :kind, :observation)
+
+    case retain_entry(state.retained, token, entry) do
+      {:ok, retained} ->
+        monitor = Process.monitor(obs.pid)
+        timer = Process.send_after(self(), {:expire_retained, token}, @retention_ms)
+        tracked = retained |> Map.fetch!(token) |> Map.merge(%{monitor: monitor, timer: timer})
+        response = %{observation_id: token, epoch: obs.epoch, cursor: obs.cursor}
+
+        tool_reply(
+          put_retained(%{state | retained: retained}, token, tracked),
+          id,
+          {:ok, response}
+        )
+
+      {:error, _} = error ->
+        stop_observation(entry)
+        tool_reply(state, id, error)
+    end
   end
 
   defp complete(state, %{request_id: id}, {:retain_stream, stream}) do
@@ -515,8 +612,15 @@ defmodule LibTmuxMcp.Session do
 
     retained =
       Map.reject(state.retained, fn
-        {_key, %{kind: :operation, result: nil}} -> false
-        {_key, entry} -> entry.expires <= cutoff
+        {_key, %{kind: :operation, result: nil}} ->
+          false
+
+        {_key, %{kind: :observation, expires: expires} = entry} when expires <= cutoff ->
+          stop_observation(entry)
+          true
+
+        {_key, entry} ->
+          entry.expires <= cutoff
       end)
 
     %{state | retained: retained}
@@ -568,9 +672,54 @@ defmodule LibTmuxMcp.Session do
       Process.demonitor(authorization.monitor, [:flush])
     end
 
-    retained = Map.reject(state.retained, fn {_, entry} -> entry.kind == :stream end)
+    retained =
+      Map.reject(state.retained, fn
+        {_, %{kind: :stream}} ->
+          true
+
+        {_, %{kind: :observation} = entry} ->
+          stop_observation(entry)
+          true
+
+        _ ->
+          false
+      end)
+
     %{state | closing: result, authorization: nil, retained: retained, replies: :queue.new()}
   end
 
   defp close(state, _result), do: state
+
+  defp drop_dead_observation(state, monitor) do
+    case Enum.find(state.retained, fn {_key, entry} ->
+           match?(%{kind: :observation, monitor: ^monitor}, entry)
+         end) do
+      {key, entry} ->
+        if is_reference(entry[:timer]), do: Process.cancel_timer(entry.timer)
+        %{state | retained: Map.delete(state.retained, key)}
+
+      nil ->
+        state
+    end
+  end
+
+  defp cleanup_unretained({:retain_observation, obs}), do: stop_observation(obs)
+  defp cleanup_unretained(_other), do: :ok
+
+  defp stop_observation(entry) when is_map(entry) do
+    if is_reference(entry[:timer]), do: Process.cancel_timer(entry.timer)
+    if is_reference(entry[:monitor]), do: Process.demonitor(entry.monitor, [:flush])
+
+    if is_pid(entry[:pid]) do
+      try do
+        LibTmux.Observation.stop(entry.pid)
+      catch
+        :exit, _ -> :ok
+      end
+    end
+
+    :ok
+  end
+
+  defp stop_observation(_), do: :ok
 end
