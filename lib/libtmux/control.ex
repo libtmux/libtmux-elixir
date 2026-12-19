@@ -1,30 +1,54 @@
 defmodule LibTmux.Control do
   @moduledoc """
-  A qualified control connection for scoped and managed execution.
+  Persistent control connection for running multiple tmux commands on one client.
 
-  Start with `with_connection/2` to own startup and cleanup around a callback.
-  Use `execute/3` to obtain a command outcome after wire retirement and record
-  reclamation. Canonical `:failed`, `:skipped` and `:unknown` outcomes remain
-  values, including from bang functions; acknowledgement does not prove
-  external program completion. See the [managed control guide](managed-control.html).
+  Start with `with_connection/2` (or `with_connection!/2` to unwrap the
+  callback value) to own startup and cleanup around a callback. See the
+  [managed control guide](managed-control.html) and [cheatsheet](cheatsheet.html).
 
-  A successful scope returns `{:ok, callback_value}` after proven cleanup.
-  `LibTmux.Control.ScopeFailure` preserves the callback outcome when cleanup
-  fails. `LibTmux.Control.ExecutionError` carries the operation handle and
-  recovery context for errors after admission.
+  ## Examples
 
-  Starting a connection explicitly attaches to an existing session. The host
-  must qualify effective hooks, aliases and stream writers for its lifetime;
-  `lane: :host_qualified` declares that work without performing it. Each handle
-  stays pinned to one epoch. Pinning does not authenticate unqualified output
-  or defend against arbitrary writes to internal tables. Local selections
-  never attach, and commands never replay, refresh or change transport.
+  ```elixir
+  alias LibTmux.{Control, Pane, Server}
 
-  For independently retained results, use `submit/3` and `LibTmux.Operation`.
-  Awaiting a retained result does not reclaim its record. See the
-  [advanced execution guide](advanced-execution.html) for explicit ownership.
-  `request_close/1` closes write authority for the entire epoch through reserved
-  capacity; it neither proves retirement nor rolls back effects.
+  Server.with_owned(fn server ->
+    %{id: sid} = Server.new_session!(server, "demo", command: {:argv, ["/bin/cat"]})
+    {:ok, snap} = Server.snapshot(server)
+    [pane] = Enum.to_list(LibTmux.Snapshot.panes(snap))
+
+    Control.with_connection!(
+      [server: server, session: {:existing, sid}, lane: :host_qualified],
+      fn control ->
+        %{ref: created} = Pane.split!(control, pane, command: {:argv, ["/bin/cat"]})
+        :ok = Pane.send_text!(control, created, "hello")
+        created.id
+      end
+    )
+  end)
+  ```
+
+  ## Guarantees and limits
+
+  - Use `execute/3` to obtain a command outcome after wire retirement and
+    record reclamation. Canonical `:failed`, `:skipped` and `:unknown` outcomes
+    remain values, including from bang functions; acknowledgement does not prove
+    external program completion.
+  - A successful scope returns `{:ok, callback_value}` after proven cleanup.
+    `LibTmux.Control.ScopeFailure` preserves the callback outcome when cleanup
+    fails. `LibTmux.Control.ExecutionError` carries the operation handle and
+    recovery context for errors after admission.
+  - Starting a connection explicitly attaches to an existing session. The host
+    must qualify effective hooks, aliases and stream writers for its lifetime;
+    `lane: :host_qualified` declares that work without performing it. Each
+    handle stays pinned to one epoch. Pinning does not authenticate unqualified
+    output or defend against arbitrary writes to internal tables. Local
+    selections never attach, and commands never replay, refresh or change
+    transport.
+  - For independently retained results, use `submit/3` and `LibTmux.Operation`.
+    Awaiting a retained result does not reclaim its record. See the
+    [advanced execution guide](advanced-execution.html) for explicit ownership.
+    `request_close/1` closes write authority for the entire epoch through
+    reserved capacity; it neither proves retirement nor rolls back effects.
   """
 
   alias LibTmux.{Deadline, Error, Operation}

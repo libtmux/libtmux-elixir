@@ -57,8 +57,7 @@ and `LIBTMUX_MCP_WORKSPACE_PATH` to the local source directories for
 the two dependencies. The core checkout must provide `Server.probe_command/1`
 and the `verify: :same_client` option for `Pane.capture/3`. The workspace
 checkout must provide `LibTmuxWorkspace.load_file/1` and
-`LibTmuxWorkspace.public_journal/1`. Released core 0.1.3 predates verified
-capture and the identity probe. Building the Linux reader and core requires
+`LibTmuxWorkspace.public_journal/1`. Building the Linux reader and core requires
 a C11 compiler.
 
 ```console

@@ -150,3 +150,22 @@ format in a tagged tmux release without connecting to a daemon. See the
 [release lookup example](api-examples.md#choose-a-native-release).
 The [MCP package guide](../packages/mcp/README.md) exposes its own tools for observing
 panes and applying authorized workspaces.
+
+## Distro pane-exit limits and safe logging
+
+- **Distro `libutempter` pane-exit stalls (`tmux < 3.6`).** Some distribution
+  packages (for example Ubuntu's tmux 3.4) link `libutempter`. While its helper
+  runs, the server's `SIGCHLD` handler can be temporarily cleared and a dying
+  pane's exit signal dropped, leaving the pane dead with no exit status until
+  another `SIGCHLD` arrives. Inspect `caps.pane_exit_reporting.state` from
+  `Server.capabilities/2` (`%{state: :qualified | :unverified, ...}`);
+  `LibTmux.Tracker` automatically enables bounded fallback polling when it is
+  not `:qualified`. The library never sends `SIGCHLD` to borrowed daemons.
+- **Secret-safe owned servers (`env_policy: :minimal`).** `Server.start/1` and
+  `Server.with_owned/2` default to `env_policy: :minimal` so host API keys and
+  tokens are not copied into tmux's server environment. Pass
+  `env_policy: :inherit` only when you intentionally need ambient variables.
+- **Debug logs (`tmux -vv`).** tmux's `-vv` server and client logs record the
+  process environment verbatim. Never attach or share raw `tmux -vv` logs
+  without removing environment lines first, and rotate any credentials that
+  were captured in a shared log.

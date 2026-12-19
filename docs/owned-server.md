@@ -119,4 +119,6 @@ $ MIX_ENV=test mix run scripts/check_package.exs --examples
 ```
 
 The [ownership guide](ownership.md) covers library-owned clients and native
-helpers apart from server-owned jobs.
+helpers apart from server-owned jobs. Owned servers default to
+`env_policy: :minimal` to keep host secrets out of tmux state; see
+[distro pane-exit limits and safe logging](capabilities.md#distro-pane-exit-limits-and-safe-logging).

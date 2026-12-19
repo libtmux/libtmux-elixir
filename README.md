@@ -93,7 +93,7 @@ data in both cases.
 For a published release, add the Hex package to your Mix dependencies.
 
 ```elixir
-{:libtmux, "~> 0.1"}
+{:libtmux, "~> 0.2"}
 ```
 
 For an API listed under [Unreleased](CHANGELOG.md#unreleased), use a checkout
@@ -115,7 +115,7 @@ $ mix deps.get
 - Elixir 1.20.x (minimum 1.20.4), built for OTP 29
 - Erlang/OTP 29.x (minimum 29.1.2)
 - tmux 3.3 or newer
-- Linux with kernel headers and a C11 compiler to build the I/O helper
+- Linux with kernel headers and a C11 compiler to build and run the I/O helper (the C helper also compiles on macOS and BSD, while the Elixir runtime remains Linux-gated in `0.2.x`)
 
 On tmux versions before 3.7, attaching a managed control client to an existing
 server requires a [verified backport](docs/managed-control.md#borrowed-servers).
@@ -351,6 +351,7 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## Guides
 
+- [Cheatsheet](docs/cheatsheet.md): fast task-to-call lookup and return conventions.
 - [Worked API examples](docs/api-examples.md) show the public calls for each task.
 - [Filtering](docs/filtering.md): predicates, relations and finding one match.
 - [One-shot actions](docs/one-shot-actions.md): rename, split, input and
@@ -368,9 +369,13 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 - **Alpha.** Releases are numbered `0.2.N`. Any release may change or remove
   exported functions; the [changelog](CHANGELOG.md) marks each break. Pin an
   exact version to avoid one.
-- **Linux.** The helper that owns tmux processes needs Linux.
+- **Linux.** The Elixir runtime (`Transport.OneShot`, `ProcessIdentity`,
+  `Program`) requires Linux. `c_src/owned_io.c` also compiles a portable
+  process-group backend on macOS and BSD; see [native helper notes](c_src/README.md).
 - **tmux.** One-shot operations support 3.3 or newer. Managed control on a
   borrowed daemon requires 3.7 or a [verified backport](docs/managed-control.md#borrowed-servers).
+  Linux distro builds before 3.6 linked with `libutempter` can stall retained
+  pane exits; see [distro pane-exit limits and safe logging](docs/capabilities.md#distro-pane-exit-limits-and-safe-logging).
 
 ## What it leaves out
 
