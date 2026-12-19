@@ -98,6 +98,79 @@ defmodule LibTmux.CheckPublicContractsTest do
              path |> File.read!() |> JSON.decode!()
   end
 
+  test "detects transport @spec disagreement with Action dispatch lists", %{root: root} do
+    File.write!(Path.join(root, "lib/fixture.ex"), """
+    defmodule LibTmux.Action do
+      @moduledoc false
+      @type connection :: LibTmux.Server.t() | LibTmux.Control.t()
+      def control_admitted_actions, do: []
+      def one_shot_only_actions, do: [:capture]
+    end
+
+    defmodule LibTmux.Server do
+      @moduledoc "Server."
+      @typedoc "Server."
+      @type t :: map()
+    end
+
+    defmodule LibTmux.Control do
+      @moduledoc "Control."
+      @typedoc "Control."
+      @type t :: map()
+    end
+
+    defmodule LibTmux.Pane do
+      @moduledoc "Pane."
+      @doc "Captures."
+      @spec capture(LibTmux.Action.connection(), term(), term()) :: :ok
+      def capture(_conn, _ref, _opts), do: :ok
+    end
+    """)
+
+    assert {message, 1} = check(root)
+    assert message =~ "public transport specs disagree with Action dispatch"
+
+    assert message =~
+             "LibTmux.Pane.capture/3: @spec arg1 is connection, but Action :capture requires server_only"
+  end
+
+  test "detects dispatch overlap and local t() misclassification", %{root: root} do
+    File.write!(Path.join(root, "lib/fixture.ex"), """
+    defmodule LibTmux.Action do
+      @moduledoc false
+      @type connection :: LibTmux.Server.t() | LibTmux.Control.t()
+      def control_admitted_actions, do: [:capture, :mystery]
+      def one_shot_only_actions, do: [:capture]
+    end
+
+    defmodule LibTmux.Server do
+      @moduledoc "Server."
+      @typedoc "Server."
+      @type t :: map()
+    end
+
+    defmodule LibTmux.Control do
+      @moduledoc "Control."
+      @typedoc "Control."
+      @type t :: map()
+    end
+
+    defmodule LibTmux.Pane do
+      @moduledoc "Pane."
+      @typedoc "Pane."
+      @type t :: map()
+      @doc "Captures."
+      @spec capture(t(), term(), term()) :: :ok
+      def capture(_pane, _ref, _opts), do: :ok
+    end
+    """)
+
+    assert {message, 1} = check(root)
+    assert message =~ "Action :capture appears in both control_admitted and one_shot_only"
+    assert message =~ "Action :mystery missing from TransportSpecCheck @dispatch"
+    assert message =~ "LibTmux.Pane.capture/3: @spec arg1 is other"
+  end
+
   defp check(root, arguments \\ []),
     do:
       ScriptTest.run(

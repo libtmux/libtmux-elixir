@@ -77,12 +77,13 @@ defmodule LibTmux do
   def capabilities!(server, options \\ []), do: Server.capabilities!(server, options)
 
   @doc "Delegates to `LibTmux.Server.new_session/3`."
-  @spec new_session(Server.t(), binary(), [Action.creation_option()]) ::
+  @spec new_session(Action.connection(), binary(), [Action.creation_option()]) ::
           {:ok, Action.result(Action.creation_value())} | {:error, Action.error()}
   def new_session(server, name, options \\ []), do: Server.new_session(server, name, options)
 
   @doc "Delegates to `LibTmux.Server.new_session!/3`."
-  @spec new_session!(Server.t(), binary(), [Action.creation_option()]) :: Action.creation_value()
+  @spec new_session!(Action.connection(), binary(), [Action.creation_option()]) ::
+          Action.creation_value()
   def new_session!(server, name, options \\ []), do: Server.new_session!(server, name, options)
 
   @doc "Delegates to `LibTmux.Control.with_connection/2`."
@@ -141,13 +142,13 @@ defmodule LibTmux do
   def one_or_nil!(selection, criteria \\ []), do: Selection.one_or_nil!(selection, criteria)
 
   @doc "Delegates to `LibTmux.Session.new_window/4`."
-  @spec new_window(Server.t(), Session.target(), binary(), [Action.creation_option()]) ::
+  @spec new_window(Action.connection(), Session.target(), binary(), [Action.creation_option()]) ::
           {:ok, Action.result(Action.creation_value())} | {:error, Action.error()}
   def new_window(server, target, name, options \\ []),
     do: Session.new_window(server, target, name, options)
 
   @doc "Delegates to `LibTmux.Session.new_window!/4`."
-  @spec new_window!(Server.t(), Session.target(), binary(), [Action.creation_option()]) ::
+  @spec new_window!(Action.connection(), Session.target(), binary(), [Action.creation_option()]) ::
           Action.creation_value()
   def new_window!(server, target, name, options \\ []),
     do: Session.new_window!(server, target, name, options)
@@ -184,49 +185,50 @@ defmodule LibTmux do
     do: Pane.send_keys!(connection, target, keys, options)
 
   @doc "Delegates to `LibTmux.Pane.capture/3`."
-  @spec capture(Action.connection(), Pane.target(), [Pane.capture_option()]) ::
+  @spec capture(Server.t(), Pane.target(), [Pane.capture_option()]) ::
           {:ok, Action.result(binary())} | {:error, Error.t() | Action.CompletionError.t()}
   def capture(connection, target, options \\ []), do: Pane.capture(connection, target, options)
 
   @doc "Delegates to `LibTmux.Pane.capture!/3`."
-  @spec capture!(Action.connection(), Pane.target(), [Pane.capture_option()]) :: binary()
+  @spec capture!(Server.t(), Pane.target(), [Pane.capture_option()]) :: binary()
   def capture!(connection, target, options \\ []), do: Pane.capture!(connection, target, options)
 
   @doc "Delegates to `LibTmux.Pane.wait_for_text/4`."
-  @spec wait_for_text(Action.connection(), Pane.target(), binary(), [Pane.text_wait_option()]) ::
+  @spec wait_for_text(Server.t(), Pane.target(), binary(), [Pane.text_wait_option()]) ::
           {:ok, Action.result(binary())} | {:error, Error.t() | Action.CompletionError.t()}
   def wait_for_text(connection, target, text, options \\ []),
     do: Pane.wait_for_text(connection, target, text, options)
 
   @doc "Delegates to `LibTmux.Pane.wait_for_text!/4`."
-  @spec wait_for_text!(Action.connection(), Pane.target(), binary(), [Pane.text_wait_option()]) ::
+  @spec wait_for_text!(Server.t(), Pane.target(), binary(), [Pane.text_wait_option()]) ::
           binary()
   def wait_for_text!(connection, target, text, options \\ []),
     do: Pane.wait_for_text!(connection, target, text, options)
 
   @doc "Delegates to `LibTmux.Window.select/3`."
-  @spec select_window(Server.t(), Window.target(), [Action.option()]) ::
+  @spec select_window(Action.connection(), Window.target(), [Action.option()]) ::
           {:ok, Action.result(:ok)} | {:error, Action.error()}
   def select_window(server, target, options \\ []), do: Window.select(server, target, options)
 
   @doc "Delegates to `LibTmux.Window.select!/3`."
-  @spec select_window!(Server.t(), Window.target(), [Action.option()]) :: :ok
+  @spec select_window!(Action.connection(), Window.target(), [Action.option()]) :: :ok
   def select_window!(server, target, options \\ []), do: Window.select!(server, target, options)
 
   @doc "Delegates to `LibTmux.Window.select_layout/4`."
-  @spec select_layout(Server.t(), Window.target(), Window.layout(), [Action.option()]) ::
+  @spec select_layout(Action.connection(), Window.target(), Window.layout(), [Action.option()]) ::
           {:ok, Action.result(:ok)} | {:error, Action.error()}
   def select_layout(server, target, layout, options \\ []),
     do: Window.select_layout(server, target, layout, options)
 
   @doc "Delegates to `LibTmux.Window.select_layout!/4`."
-  @spec select_layout!(Server.t(), Window.target(), Window.layout(), [Action.option()]) :: :ok
+  @spec select_layout!(Action.connection(), Window.target(), Window.layout(), [Action.option()]) ::
+          :ok
   def select_layout!(server, target, layout, options \\ []),
     do: Window.select_layout!(server, target, layout, options)
 
   @doc "Delegates to `LibTmux.Window.move/5`."
   @spec move_window(
-          Server.t(),
+          Action.connection(),
           Window.target() | WindowLink.target(),
           Session.target(),
           0..2_147_483_647,
@@ -237,7 +239,7 @@ defmodule LibTmux do
 
   @doc "Delegates to `LibTmux.Window.move!/5`."
   @spec move_window!(
-          Server.t(),
+          Action.connection(),
           Window.target() | WindowLink.target(),
           Session.target(),
           0..2_147_483_647,
@@ -247,22 +249,22 @@ defmodule LibTmux do
     do: Window.move!(server, source, destination, index, options)
 
   @doc "Delegates to `LibTmux.Pane.select/3`."
-  @spec select_pane(Server.t(), Pane.target(), [Action.option()]) ::
+  @spec select_pane(Action.connection(), Pane.target(), [Action.option()]) ::
           {:ok, Action.result(:ok)} | {:error, Action.error()}
   def select_pane(server, target, options \\ []), do: Pane.select(server, target, options)
 
   @doc "Delegates to `LibTmux.Pane.select!/3`."
-  @spec select_pane!(Server.t(), Pane.target(), [Action.option()]) :: :ok
+  @spec select_pane!(Action.connection(), Pane.target(), [Action.option()]) :: :ok
   def select_pane!(server, target, options \\ []), do: Pane.select!(server, target, options)
 
   @doc "Delegates to `LibTmux.Pane.swap/4`."
-  @spec swap_pane(Server.t(), Pane.target(), Pane.target(), [Pane.swap_option()]) ::
+  @spec swap_pane(Action.connection(), Pane.target(), Pane.target(), [Pane.swap_option()]) ::
           {:ok, Action.result(:ok)} | {:error, Action.error()}
   def swap_pane(server, source, destination, options \\ []),
     do: Pane.swap(server, source, destination, options)
 
   @doc "Delegates to `LibTmux.Pane.swap!/4`."
-  @spec swap_pane!(Server.t(), Pane.target(), Pane.target(), [Pane.swap_option()]) :: :ok
+  @spec swap_pane!(Action.connection(), Pane.target(), Pane.target(), [Pane.swap_option()]) :: :ok
   def swap_pane!(server, source, destination, options \\ []),
     do: Pane.swap!(server, source, destination, options)
 

@@ -565,17 +565,17 @@ defmodule LibTmux.Server do
   def kill!(server, options \\ []), do: server |> kill(options) |> LibTmux.Action.unwrap()
 
   @doc """
-  Creates a named detached session on an existing server through one-shot execution.
+  Creates a named detached session on an existing server through one-shot
+  execution or a qualified Control connection.
 
   Returns `{:ok, result}` on completion, with `%{id: session_id, ref: ref}`
   as its value, where `ref` is a verified bound `LibTmux.Ref` (otherwise `nil`
-  if post-create incarnation confirmation fails). Owned servers confirm via
-  their daemon owner without an extra tmux command; borrowed servers run
-  one bounded identity probe. There is no observed target to validate; this
-  command acts on the server answering at the descriptor's endpoint. It never
-  starts a missing server. A missing endpoint or duplicate session name
-  returns an error with execution evidence. Control connections are
-  unsupported.
+  if post-create incarnation confirmation fails). One-shot owned servers confirm
+  via their daemon owner without an extra tmux command; borrowed servers run
+  one bounded identity probe; qualified Control binds to the connection's
+  verified instance. There is no observed target to validate; this command
+  acts on the answering server. It never starts a missing server. A missing
+  endpoint or duplicate session name returns an error with execution evidence.
 
   Names contain 1..1024 UTF-8 bytes without control characters. Format syntax
   stays literal; tmux's version-dependent name normalization still applies.
@@ -593,14 +593,14 @@ defmodule LibTmux.Server do
   Server.new_session(server, "extra-work", command: {:argv, ["/bin/cat"]})
   ```
   """
-  @spec new_session(t(), binary(), [LibTmux.Action.creation_option()]) ::
+  @spec new_session(LibTmux.Action.connection(), binary(), [LibTmux.Action.creation_option()]) ::
           {:ok, LibTmux.Action.result(LibTmux.Action.creation_value())}
           | {:error, LibTmux.Action.error()}
   def new_session(server, name, options \\ []),
     do: LibTmux.Action.run(:new_session, server, nil, name, options)
 
   @doc "Returns the created session value when `new_session/3` completes; raises the original error otherwise."
-  @spec new_session!(t(), binary(), [LibTmux.Action.creation_option()]) ::
+  @spec new_session!(LibTmux.Action.connection(), binary(), [LibTmux.Action.creation_option()]) ::
           LibTmux.Action.creation_value()
   def new_session!(server, name, options \\ []),
     do: server |> new_session(name, options) |> LibTmux.Action.unwrap()

@@ -122,7 +122,8 @@ end)
 
 | Operation | `Server` one-shot | Qualified `Control` |
 | --- | --- | --- |
-| Split, rename, resize, literal text, named keys | Supported, with an incarnation check/use race | Managed execution bound to the connection |
+| Split, rename, resize, select, layout, move, swap pane, literal text, named keys | Supported, with an incarnation check/use race | Managed execution bound to the connection |
+| `new_session`, `new_window` | Supported, binding `value.ref` on verified incarnation | Supported, binding `value.ref` to the connection instance |
 | Created pane reference | Bound `value.ref` on a completed split (`nil` if incarnation check fails) | Bound `value.ref` on a completed split |
 | Screen capture | Bounded bytes | Returns `unsupported_transport`; no fallback |
 | Encoded field read | `Command` + `Format` + `Server.run` | `Request.field` + `Control.execute` |

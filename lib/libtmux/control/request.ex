@@ -3,8 +3,11 @@ defmodule LibTmux.Control.Request do
   Data for the qualified control lane's supported commands.
 
   Field reads encode one named variable losslessly. Server user options accept
-  literal binary values. Domain actions use the same lane for split, rename,
-  resize and literal/named input. Constructing a request performs no I/O; use
+  literal binary values. Domain actions use the same lane for create
+  (`new_session`, `new_window`), split, rename, resize, select
+  (`select_window`, `select_pane`), layout (`select_layout`), move
+  (`move_window` for physical windows), swap (`swap_pane`), and literal/named
+  input. Constructing a request performs no I/O; use
   `LibTmux.Control.execute/3` or retain a handle with `LibTmux.Control.submit/3`.
   The host must qualify hooks, aliases and mode-dependent input bindings along
   with other stream writers. Arbitrary commands, formats and raw control lines
@@ -113,8 +116,16 @@ defmodule LibTmux.Control.Request do
           {:ok, :ok | :error, [binary()]} | {:error, Error.t()}
   def normalize_reply(_request, :error, lines), do: {:ok, :error, lines}
 
-  def normalize_reply(%{kind: :action, value: {:split, _, _}}, :ok, [id]) do
-    case Ref.new(:pane, id, "reply") do
+  def normalize_reply(%{kind: :action, value: {kind, _, _}}, :ok, [id])
+      when kind in [:split, :new_session, :new_window] do
+    entity =
+      case kind do
+        :split -> :pane
+        :new_session -> :session
+        :new_window -> :window
+      end
+
+    case Ref.new(entity, id, "reply") do
       {:ok, _ref} -> {:ok, :ok, [id]}
       _ -> invalid_reply()
     end
@@ -127,7 +138,12 @@ defmodule LibTmux.Control.Request do
              :resize_pane,
              :resize_window,
              :send_text,
-             :send_keys
+             :send_keys,
+             :select_window,
+             :select_layout,
+             :move_window,
+             :select_pane,
+             :swap_pane
            ],
       do: {:ok, :ok, []}
 
