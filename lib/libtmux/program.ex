@@ -10,7 +10,7 @@ defmodule LibTmux.Program do
   The caller that starts a Program owns its handle and its private channel.
   """
 
-  alias LibTmux.{Action, Capabilities, Deadline, Error, ProcessIdentity, Ref, Server}
+  alias LibTmux.{Action, Capabilities, Deadline, Error, Options, ProcessIdentity, Ref, Server}
   alias LibTmux.Program.{Lifetime, Owner, Pane}
   alias LibTmux.Server.Daemon
 
@@ -27,6 +27,7 @@ defmodule LibTmux.Program do
   @credential_bytes 12
 
   @enforce_keys [:server, :pane, :owner, :pid, :launcher, :generation, :lease, :daemon_witness]
+  @derive {Inspect, only: []}
   defstruct @enforce_keys
 
   defmodule Startup do
@@ -40,6 +41,7 @@ defmodule LibTmux.Program do
       :lease,
       :daemon_witness
     ]
+    @derive {Inspect, only: []}
     defstruct @enforce_keys
   end
 
@@ -293,11 +295,9 @@ defmodule LibTmux.Program do
   end
 
   defp validate_options(options, defaults) do
-    with true <- Keyword.keyword?(options),
-         true <- length(options) == map_size(Map.new(options)),
-         {:ok, options} <- Keyword.validate(options, defaults),
-         true <- options[:timeout] in 1..600_000,
-         true <- Keyword.get(options, :cleanup_timeout, @cleanup_ms) in 1..600_000 do
+    with {:ok, options} <- Options.unique_validate(options, defaults),
+         {:ok, _} <- Options.timeout(options[:timeout]),
+         {:ok, _} <- Options.timeout(Keyword.get(options, :cleanup_timeout, @cleanup_ms)) do
       {:ok, options}
     else
       _ -> error(:invalid_program_options, :validation, :no_write)
