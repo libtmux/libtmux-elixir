@@ -1,33 +1,47 @@
 defmodule LibTmux.Action do
   @moduledoc """
-  Shared results for explicit pane, window and session actions.
+  Shared helpers and result contracts for pane, window and session actions.
 
-  Pass a `LibTmux.Server` for one-shot execution or a `LibTmux.Control` for
-  managed execution in its qualified connection. No action changes transport,
-  replays a mutation or refreshes an observation. Targeted one-shot actions
-  check the server incarnation with an unaliased native `list-commands` read.
-  The check leaves a check/use race. Hooks on the requested action still run.
+  Pass a `LibTmux.Server` for one-shot commands or a `LibTmux.Control` for a
+  persistent connection. Ordinary actions return `{:ok, result}` / `:ok` for
+  completed commands and raise `LibTmux.Action.CompletionError` or
+  `LibTmux.Error` from bang (`!`) functions.
 
-  Ordinary actions return `{:ok, result}` only for completed commands.
-  Failed, skipped and unknown outcomes return
-  `{:error, %LibTmux.Action.CompletionError{result: original_result}}`.
-  `value` holds the completed command's value; `details` retains the
-  transport's original bounded evidence. Domain bang functions return the
-  completed value or raise `LibTmux.Action.CompletionError` with the original
-  unsuccessful result. Acknowledgement does not prove that a program
-  processed input or finished running.
+  ## Examples
 
-  API errors use `LibTmux.Error`; admitted control errors preserve the recovery
-  handle in `LibTmux.Control.ExecutionError`. Domain bang functions raise
-  these errors unchanged. Lower-level `LibTmux.Control` and `LibTmux.Operation`
-  bang functions retain canonical outcomes as values.
+  ```elixir
+  alias LibTmux.{Pane, Server, Snapshot, Window}
 
-  Action errors with kind `:invalid_command` include a validation `path` such
-  as `[:options, :size]` and a bounded `details.reason` describing accepted
-  inputs. The reason appears in the exception message; rejected values are
-  not retained in diagnostic details. Targeted one-shot actions validate both
-  native process specifications before the identity read. Session creation
-  has no observed target; it validates its command and runs without an identity
+  Server.with_owned(fn server ->
+    Server.new_session!(server, "demo", command: {:argv, ["/bin/cat"]})
+    [window] = server |> Server.snapshot!() |> Snapshot.windows() |> Enum.to_list()
+    :ok = Window.rename!(server, window, "editor")
+    [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
+    :ok = Pane.send_text!(server, pane, "hello")
+  end)
+  ```
+
+  ## Guarantees and limits
+
+  - No action changes transport, replays a mutation or refreshes an
+    observation. Targeted one-shot actions check the server incarnation with
+    an unaliased native `list-commands` read; the check leaves a check/use
+    race and applicable hooks still run.
+  - Failed, skipped and unknown outcomes return
+    `{:error, %LibTmux.Action.CompletionError{result: original_result}}`.
+    `value` holds the completed command's value; `details` retains bounded
+    evidence. Acknowledgement does not prove that a program processed input or
+    finished running.
+  - API errors use `LibTmux.Error`; admitted control errors preserve the
+    recovery handle in `LibTmux.Control.ExecutionError`. Lower-level
+    `LibTmux.Control` and `LibTmux.Operation` bang functions retain canonical
+    outcomes as values.
+  - Action errors with kind `:invalid_command` include a validation `path` such
+    as `[:options, :size]` and a bounded `details.reason` describing accepted
+    inputs; rejected values are not retained. Targeted one-shot actions
+    validate both native process specifications before the identity read.
+    Session creation has no observed target; it validates its command and runs
+    without an identity
   read. Native byte/count refusals use paths such as `[:process, :argv]` or
   `[:process, :frame]`.
   Preparation does not check filesystem existence or guarantee execution.

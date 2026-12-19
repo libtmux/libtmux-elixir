@@ -2,9 +2,10 @@
 
 This is the Elixir libtmux implementation. Read [mix.exs](mix.exs), the
 current tree and [implementation contracts](docs/implementation.md) before
-editing. The core implements immutable indexed capture/filtering, bounded Linux one-shot
-execution, retained and managed control operations, scoped connections and a
-small domain action surface. Query/Tracker and planners remain planned.
+editing. The core implements immutable indexed capture/filtering, projected queries,
+bounded live observation, an optional snapshot tracker, bounded Linux one-shot
+execution, retained and managed control operations, scoped connections and
+domain actions. `Batch` and `Plan` planners remain planned.
 
 ## Which policy applies
 
