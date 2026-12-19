@@ -66,4 +66,67 @@ defmodule LibTmux.OwnedTmuxTest do
       assert :ok = OwnedTmux.await_exit(watcher)
     end)
   end
+
+  test "a timed-out fixture command raises in the caller without crashing cleanup" do
+    fixture = start_supervised!({OwnedTmux, []})
+    watcher = fixture |> OwnedTmux.info() |> OwnedTmux.watch_exit()
+
+    error =
+      assert_raise LibTmux.Error, fn ->
+        OwnedTmux.command(fixture, ["wait-for", "never-signaled"], timeout: 100)
+      end
+
+    assert error.kind == :timeout
+    assert Process.alive?(fixture)
+    assert {:ok, %{server_exited: true, pane_exited: true}} = OwnedTmux.close(fixture)
+    assert :ok = OwnedTmux.await_exit(watcher)
+  end
+
+  test "an invalid fixture command option raises in the caller without crashing cleanup" do
+    fixture = start_supervised!({OwnedTmux, []})
+    watcher = fixture |> OwnedTmux.info() |> OwnedTmux.watch_exit()
+
+    assert_raise ArgumentError, fn ->
+      OwnedTmux.command(fixture, ["list-sessions"], timeout: 0)
+    end
+
+    assert Process.alive?(fixture)
+    assert {:ok, %{server_exited: true, pane_exited: true}} = OwnedTmux.close(fixture)
+    assert :ok = OwnedTmux.await_exit(watcher)
+  end
+
+  test "closing an already-exited fixture returns {:error, :not_running}" do
+    fixture =
+      start_supervised!(%{
+        id: :exited_fixture,
+        start: {OwnedTmux, :start_link, [[]]},
+        restart: :temporary
+      })
+
+    watcher = fixture |> OwnedTmux.info() |> OwnedTmux.watch_exit()
+
+    capture_log(fn ->
+      Process.exit(fixture, :kill)
+      assert :ok = OwnedTmux.await_exit(watcher)
+    end)
+
+    assert {:error, :not_running} = OwnedTmux.close(fixture)
+  end
+
+  test "await_pane_exit accepts exit status or signal and errors on dead server or timeout" do
+    self_identity = Processes.identity!(String.to_integer(System.pid()))
+
+    assert :ok = Processes.await_pane_exit(self_identity, fn _ -> "1|23|\n" end, 100)
+    assert :ok = Processes.await_pane_exit(self_identity, fn _ -> "1||15\n" end, 100)
+
+    assert_raise RuntimeError, ~r/did not record the pane's exit/, fn ->
+      Processes.await_pane_exit(self_identity, fn _ -> "0||\n" end, 25)
+    end
+
+    dead = {String.to_integer(System.pid()), "stale-instance"}
+
+    assert_raise RuntimeError, ~r/exited before recording the pane's exit/, fn ->
+      Processes.await_pane_exit(dead, fn _ -> "1||\n" end, 100)
+    end
+  end
 end

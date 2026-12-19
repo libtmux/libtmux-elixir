@@ -20,6 +20,31 @@ defmodule LibTmux.Test.Processes do
     await(identities, deadline, 1)
   end
 
+  @pane_exit ~S"#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}"
+
+  @doc "The tmux format that `await_pane_exit/3` reads for a pane."
+  def pane_exit_format, do: @pane_exit
+
+  @doc """
+  Waits until tmux records the exit status or signal of a retained pane.
+
+  `server` is a `{pid, instance}` identity from `identity!/1` or a live PID.
+  `read` is a 1-arity function taking the remaining wait budget in milliseconds
+  and returning the pane's `pane_exit_format/0` text. Raises when the wait
+  expires or the server process exits before recording the pane's exit.
+  """
+  def await_pane_exit(server, read, milliseconds \\ 5000)
+
+  def await_pane_exit({_pid, _instance} = server, read, milliseconds)
+      when is_function(read, 1) and is_integer(milliseconds) and milliseconds > 0 do
+    now = System.monotonic_time(:millisecond)
+    await_pane_exit(server, read, now + milliseconds, 1, nil, nil)
+  end
+
+  def await_pane_exit(server_pid, read, milliseconds) when is_integer(server_pid) do
+    await_pane_exit(identity!(server_pid), read, milliseconds)
+  end
+
   @doc "Waits until the process is stopped by a signal, or returns `{:running, state}`."
   def await_stopped(pid, milliseconds \\ 750) do
     deadline = System.monotonic_time(:millisecond) + milliseconds
@@ -152,6 +177,79 @@ defmodule LibTmux.Test.Processes do
 
   defp sha256(pid),
     do: :sha256 |> :crypto.hash(File.read!("/proc/#{pid}/exe")) |> Base.encode16(case: :lower)
+
+  # tmux builds before 3.6 linked with libutempter can drop a closing pane's
+  # SIGCHLD while the utempter helper runs (fixed upstream in fa5f3cef). tmux
+  # then retains the pane with no status or signal and skips pane-died. Checking
+  # alive?/1 narrows (without eliminating) the PID-reuse window before signalling
+  # our private owned server; nudges wait for a 20 ms grace period and repeat
+  # at most every 50 ms.
+  @nudge_grace_ms 20
+  @nudge_interval_ms 50
+
+  defp await_pane_exit(
+         {server_pid, _instance} = server,
+         read,
+         deadline,
+         delay,
+         dead_since,
+         last_nudge
+       ) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      raise "tmux did not record the pane's exit before deadline"
+    end
+
+    case read.(remaining) |> String.trim_trailing("\n") |> String.split("|") do
+      ["1", status, signal] when status != "" or signal != "" ->
+        :ok
+
+      state ->
+        now = System.monotonic_time(:millisecond)
+
+        if now >= deadline,
+          do: raise("tmux did not record the pane's exit: #{inspect(state)}")
+
+        {dead_since, last_nudge} =
+          if match?(["1" | _], state) do
+            since = dead_since || now
+
+            if now - since >= @nudge_grace_ms and
+                 (is_nil(last_nudge) or now - last_nudge >= @nudge_interval_ms) do
+              nudge_sigchld(server, server_pid)
+              {since, now}
+            else
+              {since, last_nudge}
+            end
+          else
+            {nil, last_nudge}
+          end
+
+        receive do
+        after
+          min(delay, max(deadline - now, 0)) ->
+            await_pane_exit(server, read, deadline, min(delay * 2, 16), dead_since, last_nudge)
+        end
+    end
+  end
+
+  defp nudge_sigchld(server, server_pid) do
+    unless alive?(server),
+      do: raise("tmux server #{server_pid} exited before recording the pane's exit")
+
+    case System.cmd("kill", ["-CHLD", Integer.to_string(server_pid)], stderr_to_stdout: true) do
+      {_output, 0} ->
+        :ok
+
+      {output, status} ->
+        if alive?(server) do
+          raise "failed to send SIGCHLD to tmux server #{server_pid} (#{status}): #{output}"
+        else
+          raise "tmux server #{server_pid} exited before recording the pane's exit"
+        end
+    end
+  end
 
   defp await(identities, deadline, delay) do
     case Enum.filter(identities, &alive?/1) do

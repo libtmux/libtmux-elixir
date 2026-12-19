@@ -15,13 +15,34 @@ defmodule LibTmux.Test.OwnedTmux do
 
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
   def info(fixture), do: GenServer.call(fixture, :info)
-  def command(fixture, argv), do: GenServer.call(fixture, {:command, argv}, @call_ms)
+
+  def command(fixture, argv, options \\ []) do
+    call_timeout =
+      case Keyword.keyword?(options) and Keyword.get(options, :timeout) do
+        timeout when is_integer(timeout) and timeout in 1..600_000 ->
+          max(@call_ms, timeout + 1_000)
+
+        _ ->
+          @call_ms
+      end
+
+    case GenServer.call(fixture, {:command, argv, options}, call_timeout) do
+      {:ok, reply} -> reply
+      {:error, error} -> raise error
+    end
+  end
+
   def attach(fixture), do: GenServer.call(fixture, :attach, @call_ms)
 
   def send_control(fixture, pid, input),
     do: GenServer.call(fixture, {:send_control, pid, input}, @call_ms)
 
-  def close(fixture), do: GenServer.call(fixture, :close, @call_ms)
+  def close(fixture) do
+    GenServer.call(fixture, :close, @call_ms)
+  catch
+    :exit, {reason, _call} when reason in [:noproc, :normal] -> {:error, :not_running}
+  end
+
   def alive?(fixture), do: GenServer.call(fixture, :alive)
 
   # ExUnit reads skip tags before setup. A supplied backport receipt always
@@ -86,6 +107,20 @@ defmodule LibTmux.Test.OwnedTmux do
     end
   end
 
+  @doc "Waits until tmux records the exit status or signal of a retained pane."
+  def await_pane_exit(fixture, pane_id, milliseconds \\ 5000) do
+    format = Processes.pane_exit_format()
+
+    read = fn remaining ->
+      {text, 0} =
+        command(fixture, ["display-message", "-p", "-t", pane_id, format], timeout: remaining)
+
+      text
+    end
+
+    Processes.await_pane_exit(info(fixture).server_identity, read, milliseconds)
+  end
+
   @impl true
   def init(options) do
     executable = Keyword.get_lazy(options, :executable, &TmuxPath.executable/0)
@@ -110,6 +145,8 @@ defmodule LibTmux.Test.OwnedTmux do
     server_pid = pid |> String.trim() |> String.to_integer()
     pane_pid = pane |> String.trim() |> String.to_integer()
     {:os_pid, helper_pid} = Port.info(:sys.get_state(server.daemon).port, :os_pid)
+    server_identity = Processes.identity!(server_pid)
+    pane_identity = Processes.identity!(pane_pid)
 
     {:ok,
      %{
@@ -119,10 +156,11 @@ defmodule LibTmux.Test.OwnedTmux do
          server: server,
          socket: server.socket,
          server_pid: server_pid,
+         server_identity: server_identity,
          pane_pid: pane_pid,
          helper_pid: helper_pid
        },
-       identities: [Processes.identity!(server_pid), Processes.identity!(pane_pid)],
+       identities: [server_identity, pane_identity],
        clients: [],
        closed: nil
      }}
@@ -131,11 +169,29 @@ defmodule LibTmux.Test.OwnedTmux do
   @impl true
   def handle_call(:info, _from, state), do: {:reply, state.info, state}
 
-  def handle_call({:command, argv}, _from, %{closed: nil} = state) do
-    {:ok, result} =
-      OneShot.run(state.executable, ["-N", "-S", state.server.socket | argv], env: clean_env())
+  def handle_call({:command, argv, options}, _from, %{closed: nil} = state) do
+    reply =
+      try do
+        opts =
+          if Keyword.keyword?(options) do
+            env = options |> Keyword.get(:env, clean_env()) |> TmuxPath.clean_env()
 
-    {:reply, {result.stdout <> result.stderr, result.exit_status}, state}
+            options
+            |> Keyword.put(:env, env)
+            |> Keyword.put(:keep_tmux_context, false)
+          else
+            options
+          end
+
+        case OneShot.run(state.executable, ["-N", "-S", state.server.socket | argv], opts) do
+          {:ok, result} -> {:ok, {result.stdout <> result.stderr, result.exit_status}}
+          {:error, error} -> {:error, error}
+        end
+      rescue
+        error in ArgumentError -> {:error, error}
+      end
+
+    {:reply, reply, state}
   end
 
   def handle_call(:attach, _from, %{closed: nil} = state) do
