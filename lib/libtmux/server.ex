@@ -210,7 +210,7 @@ defmodule LibTmux.Server do
   the [owned-server recipe](owned-server.html).
   """
 
-  alias LibTmux.{Capture, Command, Error, Format}
+  alias LibTmux.{Capture, Command, Error, Format, Options}
   alias LibTmux.Server.Probe
   alias LibTmux.Transport.{Native, OneShot}
 
@@ -349,10 +349,7 @@ defmodule LibTmux.Server do
 
   defp variable(_env, _name), do: nil
 
-  defp path?(value),
-    do:
-      is_binary(value) and Path.type(value) == :absolute and
-        :binary.match(value, <<0>>) == :nomatch
+  defp path?(value), do: Options.path?(value)
 
   defp path!(value, message),
     do: if(path?(value), do: value, else: raise(ArgumentError, message))

@@ -7,7 +7,7 @@ defmodule LibTmux.Server.Daemon do
 
   use GenServer
 
-  alias LibTmux.{Command, Deadline, Error, ProcessIdentity, Server}
+  alias LibTmux.{Command, Deadline, Error, Options, ProcessIdentity, Server}
   alias LibTmux.Transport.Native
   alias LibTmux.Transport.Native.Driver
   alias LibTmux.Transport.Native.Protocol
@@ -110,7 +110,11 @@ defmodule LibTmux.Server.Daemon do
       when is_pid(owner) and is_binary(socket) do
     GenServer.call(owner, {:control_identity, socket}, timeout)
   catch
-    :exit, _ -> not_owned()
+    :exit, {:timeout, _} ->
+      {:error, %Error{kind: :timeout, phase: :validation, certainty: :no_write}}
+
+    :exit, _ ->
+      not_owned()
   end
 
   def control_identity(%Server{}, _timeout), do: not_owned()
@@ -119,16 +123,15 @@ defmodule LibTmux.Server.Daemon do
 
   # Validation
 
-  defp keyword(options) do
-    if Keyword.keyword?(options),
-      do: :ok,
-      else: invalid([:options], "expected a keyword list")
-  end
+  defp keyword(options), do: Options.keyword(options)
 
   defp known(options) do
-    case Keyword.keys(options) -- @start_keys do
-      [] -> :ok
-      [key | _] -> invalid([:options, key], "unknown option for starting a server")
+    case Options.known(options, @start_keys) do
+      :ok ->
+        :ok
+
+      {:error, %Error{path: [_, key]}} ->
+        invalid([:options, key], "unknown option for starting a server")
     end
   end
 
@@ -179,19 +182,12 @@ defmodule LibTmux.Server.Daemon do
   defp env(options) do
     overlay = Keyword.get(options, :env, %{})
 
-    if is_map(overlay) and
-         Enum.all?(overlay, fn {key, value} -> is_binary(key) and is_binary(value) end),
-       do: {:ok, overlay},
-       else: invalid([:options, :env], "expected a map of binary names to binary values")
+    if Options.env_map?(overlay),
+      do: {:ok, overlay},
+      else: invalid([:options, :env], "expected a map of binary names to binary values")
   end
 
-  defp timeout(options) do
-    value = Keyword.get(options, :timeout, 5000)
-
-    if is_integer(value) and value in 1..600_000,
-      do: {:ok, value},
-      else: invalid([:options, :timeout], "expected an integer timeout in 1..600000ms")
-  end
+  defp timeout(options), do: options |> Keyword.get(:timeout, 5000) |> Options.timeout()
 
   defp native_helper(options) do
     case Native.helper_spec(options[:native_helper]) do
@@ -200,21 +196,9 @@ defmodule LibTmux.Server.Daemon do
     end
   end
 
-  defp path?(value),
-    do:
-      is_binary(value) and Path.type(value) == :absolute and
-        :binary.match(value, <<0>>) == :nomatch
+  defp path?(value), do: Options.path?(value)
 
-  defp invalid(path, reason),
-    do:
-      {:error,
-       %Error{
-         kind: :invalid_command,
-         phase: :validation,
-         certainty: :no_write,
-         path: path,
-         details: %{reason: reason}
-       }}
+  defp invalid(path, reason), do: Options.invalid(path, reason)
 
   # GenServer
 

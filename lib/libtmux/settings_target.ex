@@ -1,24 +1,27 @@
 defmodule LibTmux.SettingsTarget do
   @moduledoc false
 
-  alias LibTmux.{Command, Control, Deadline, Error, ProcessIdentity, Ref, Server}
+  alias LibTmux.{Command, Control, Deadline, Error, Options, ProcessIdentity, Ref, Server}
   alias LibTmux.Server.Probe
 
-  def open(%Server{} = server, target, timeout) when timeout in 1..600_000 do
-    deadline = Deadline.new(timeout)
+  def open(%Server{} = server, target, timeout) do
+    with {:ok, timeout} <- Options.timeout(timeout) do
+      deadline = Deadline.new(timeout)
 
-    with {:ok, scope, flags, ref} <- target(target),
-         {:ok, state} <- probe(server, ref, deadline) do
-      {:ok, Map.merge(state, %{scope: scope, flags: flags, target: target})}
+      with {:ok, scope, flags, ref} <- target(target),
+           {:ok, state} <- probe(server, ref, deadline) do
+        {:ok, Map.merge(state, %{scope: scope, flags: flags, target: target})}
+      end
+    else
+      _ -> error(:invalid_argument, [:timeout])
     end
   end
 
-  def open(%Server{}, _target, _timeout), do: error(:invalid_argument, [:timeout])
   def open(%Control{}, _target, _timeout), do: error(:unsupported_transport, [:server])
   def open(_server, _target, _timeout), do: error(:invalid_argument, [:server])
 
   def options(given, defaults) do
-    with true <- Keyword.keyword?(given),
+    with :ok <- Options.keyword(given),
          {:ok, options} <- Keyword.validate(given, defaults) do
       {:ok, options}
     else

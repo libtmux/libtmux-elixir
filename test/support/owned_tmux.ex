@@ -75,6 +75,7 @@ defmodule LibTmux.Test.OwnedTmux do
        ),
        do: "tmux #{version} requires a verified backport for borrowed control"
 
+  defp skip_reason({:error, %Error{kind: :timeout} = error}), do: raise(error)
   defp skip_reason({:error, %Error{details: %{cleanup: :unknown}} = error}), do: raise(error)
   defp skip_reason(_), do: false
 
