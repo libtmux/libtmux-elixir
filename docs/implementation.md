@@ -2,8 +2,9 @@
 
 This page records the selected implementation boundaries. The implemented core
 includes capture/filtering, bounded one-shot execution, persistent retained
-and managed control, scoped connections and create/split/rename/input/capture actions.
-Query, Batch/Group/Plan and Observation/Tracker remain planned. The
+and managed control, scoped connections, projected queries (`LibTmux.Query`),
+and create/split/rename/input/capture actions. Batch/Group/Plan and
+Observation/Tracker remain planned. The
 [owned program concept](owned-program-concept.md) runs applications on an
 exclusive Linux tmux 3.8 daemon. See [design](design.md) for the observation
 and execution model.

@@ -4,6 +4,16 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Add `LibTmux.Query` for explicit immutable projected reads (`new`, `sessions`,
+  `windows`, `window_links`, `panes`, `clients`, `select`, `include`, `where`,
+  `budget`, `snapshot`, `fetch`, `fetch_with_diagnostics`, and bang variants),
+  cutting single-entity populated reads from 13 commands to 1 command while
+  keeping escaped-v1 decoding, bounded overflow fallbacks, and partial-coverage
+  checks. Add `LibTmux.query/1`, `LibTmux.fetch/3`, and `LibTmux.fetch!/3`
+  delegates. (#240)
+
 ## libtmux 0.1.7 (2026-12-18)
 
 ### Added
