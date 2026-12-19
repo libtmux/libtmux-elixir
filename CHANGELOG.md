@@ -4,6 +4,8 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.1.8 (2026-12-18)
+
 ### Added
 
 - Add `LibTmux.Query` for explicit immutable projected reads (`new`, `sessions`,
