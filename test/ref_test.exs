@@ -45,6 +45,34 @@ defmodule LibTmux.RefTest do
     end
   end
 
+  test "new! and from_observation! return validated references or raise LibTmux.Error" do
+    assert %Ref{entity: :pane, id: "%7", server_instance: "instance-a"} =
+             Ref.new!(:pane, "%7", "instance-a")
+
+    assert_raise LibTmux.Error, fn -> Ref.new!(:pane, "bad", "instance-a") end
+
+    pane = %Pane{id: "%7", server_instance: "instance-a"}
+
+    assert %Ref{entity: :pane, id: "%7", server_instance: "instance-a"} =
+             Ref.from_observation!(pane)
+
+    assert_raise LibTmux.Error, fn ->
+      Ref.from_observation!(%Pane{id: "bad", server_instance: "instance-a"})
+    end
+  end
+
+  test "actions reject wrong-entity observation structs before I/O" do
+    server = Server.new(executable: "/not-a-tmux", socket: "/not-a-socket")
+    pane_obs = %Pane{id: "%7", server_instance: "instance-a"}
+    window_obs = %Window{id: "@2", server_instance: "instance-a"}
+
+    assert {:error, %{kind: :invalid_target, phase: :validation, certainty: :no_write}} =
+             Session.rename(server, pane_obs, "nope")
+
+    assert {:error, %{kind: :invalid_target, phase: :validation, certainty: :no_write}} =
+             Pane.send_text(server, window_obs, "nope")
+  end
+
   test "exact pane IDs reject positional and malformed targets" do
     assert {:ok, ref} = Ref.new(:pane, "%7", "instance-a")
     assert ref.id == "%7"

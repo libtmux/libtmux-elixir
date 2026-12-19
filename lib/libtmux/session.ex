@@ -127,14 +127,18 @@ defmodule LibTmux.Session do
   def active_window(snapshot, session),
     do: LibTmux.Snapshot.related_observation(snapshot, :session, session, :active_window)
 
+  @typedoc "A session reference or captured session observation."
+  @type target :: LibTmux.Ref.t() | t()
+
   @doc """
   Creates a named detached window in an exact session through one-shot execution.
 
-  Returns `{:ok, result}` on completion, with `%{id: window_id, ref: nil}`
-  as its value. Capture a fresh observation for a bound reference. The session
-  reference is checked against the answering server before dispatch, with
-  the usual one-shot check/use race. Missing servers are not started.
-  Control connections are unsupported. tmux permits duplicate window names.
+  Returns `{:ok, result}` on completion, with `%{id: window_id, ref: ref}`
+  as its value, where `ref` is a verified bound `LibTmux.Ref` when daemon
+  incarnation matches the target (otherwise `nil`). Accepts a session
+  `LibTmux.Ref` or captured `LibTmux.Session`. Missing servers are not
+  started. Control connections are unsupported. tmux permits duplicate
+  window names.
 
   Names, `timeout`, `cwd` and explicit `command` forms follow
   `LibTmux.Server.new_session/3`. The new window uses tmux's next available
@@ -149,7 +153,7 @@ defmodule LibTmux.Session do
   Session.new_window(server, session_ref, "logs", command: command)
   ```
   """
-  @spec new_window(LibTmux.Server.t(), LibTmux.Ref.t(), binary(), [
+  @spec new_window(LibTmux.Server.t(), target(), binary(), [
           LibTmux.Action.creation_option()
         ]) ::
           {:ok, LibTmux.Action.result(LibTmux.Action.creation_value())}
@@ -158,7 +162,7 @@ defmodule LibTmux.Session do
     do: LibTmux.Action.run(:new_window, server, ref, name, options)
 
   @doc "Returns the created window value when `new_window/4` completes; raises the original error otherwise."
-  @spec new_window!(LibTmux.Server.t(), LibTmux.Ref.t(), binary(), [
+  @spec new_window!(LibTmux.Server.t(), target(), binary(), [
           LibTmux.Action.creation_option()
         ]) ::
           LibTmux.Action.creation_value()
@@ -183,7 +187,7 @@ defmodule LibTmux.Session do
   Session.rename(server, session_ref, "work")
   ```
   """
-  @spec rename(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
+  @spec rename(LibTmux.Action.connection(), target(), binary(), [
           LibTmux.Control.call_option()
         ]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -191,7 +195,7 @@ defmodule LibTmux.Session do
     do: LibTmux.Action.run(:rename_session, connection, ref, name, options)
 
   @doc "Returns `:ok` when `rename/4` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec rename!(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
+  @spec rename!(LibTmux.Action.connection(), target(), binary(), [
           LibTmux.Control.call_option()
         ]) :: :ok
   def rename!(connection, ref, name, options \\ []),
@@ -216,13 +220,13 @@ defmodule LibTmux.Session do
   Session.kill(server, session_ref)
   ```
   """
-  @spec kill(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) ::
+  @spec kill(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def kill(connection, ref, options \\ []),
     do: LibTmux.Action.run(:kill_session, connection, ref, nil, options)
 
   @doc "Returns `:ok` when `kill/3` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec kill!(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) :: :ok
+  @spec kill!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
   def kill!(connection, ref, options \\ []),
     do: connection |> kill(ref, options) |> LibTmux.Action.unwrap()
 end

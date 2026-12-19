@@ -33,6 +33,15 @@ defmodule LibTmux.Ref do
     end
   end
 
+  @doc "Returns a validated reference or raises `LibTmux.Error`."
+  @spec new!(entity(), id(), String.t()) :: t()
+  def new!(entity, id, instance) do
+    case new(entity, id, instance) do
+      {:ok, ref} -> ref
+      {:error, error} -> raise error
+    end
+  end
+
   @doc """
   Builds a reference from an observation's own identity and server instance.
 
@@ -68,6 +77,20 @@ defmodule LibTmux.Ref do
 
   def from_observation(_observation),
     do: {:error, %Error{kind: :invalid_target, certainty: :no_write, path: [:target]}}
+
+  @doc "Returns a validated reference from an observation or raises `LibTmux.Error`."
+  @spec from_observation!(Schema.observation()) :: t()
+  def from_observation!(observation) do
+    case from_observation(observation) do
+      {:ok, ref} -> ref
+      {:error, error} -> raise error
+    end
+  end
+
+  @doc false
+  @spec coerce(t() | Schema.observation()) :: {:ok, t()} | {:error, Error.t()}
+  def coerce(%__MODULE__{} = ref), do: new(ref.entity, ref.id, ref.server_instance)
+  def coerce(observation), do: from_observation(observation)
 
   @doc """
   Rejects malformed references and known server-instance mismatches.

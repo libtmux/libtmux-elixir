@@ -555,12 +555,15 @@ defmodule LibTmux.Server do
   @doc """
   Creates a named detached session on an existing server through one-shot execution.
 
-  Returns `{:ok, result}` on completion, with `%{id: session_id, ref: nil}`
-  as its value. Capture a fresh observation for a bound reference. There is
-  no observed target to validate; this command acts on the server answering
-  at the descriptor's endpoint. It never starts a missing server. A missing
-  endpoint or duplicate session name returns an error with execution evidence.
-  Control connections are unsupported.
+  Returns `{:ok, result}` on completion, with `%{id: session_id, ref: ref}`
+  as its value, where `ref` is a verified bound `LibTmux.Ref` (otherwise `nil`
+  if post-create incarnation confirmation fails). Owned servers confirm via
+  their daemon owner without an extra tmux command; borrowed servers run
+  one bounded identity probe. There is no observed target to validate; this
+  command acts on the server answering at the descriptor's endpoint. It never
+  starts a missing server. A missing endpoint or duplicate session name
+  returns an error with execution evidence. Control connections are
+  unsupported.
 
   Names contain 1..1024 UTF-8 bytes without control characters. Format syntax
   stays literal; tmux's version-dependent name normalization still applies.

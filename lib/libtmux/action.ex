@@ -55,8 +55,8 @@ defmodule LibTmux.Action do
 
   @typedoc "Explicitly selected one-shot descriptor or pinned qualified connection."
   @type connection :: Server.t() | Control.t()
-  @typedoc "A 1..600000ms execution budget, default 5000ms; optional exact session context for physical targets."
-  @type option :: {:timeout, 1..600_000} | {:session, Ref.t()}
+  @typedoc "A 1..600000ms execution budget, default 5000ms; optional exact session ref or observation for physical targets."
+  @type option :: {:timeout, 1..600_000} | {:session, Ref.t() | LibTmux.Session.t()}
   @typedoc "One deadline for an exact window membership action."
   @type membership_option :: {:timeout, 1..600_000}
   @typedoc "Absolute cell dimensions for a pane or window resize. Supply a width, a height or both."
@@ -66,8 +66,8 @@ defmodule LibTmux.Action do
           {:timeout, 1..600_000}
           | {:cwd, binary()}
           | {:command, :default | {:shell, binary()} | {:argv, nonempty_list(binary())}}
-  @typedoc "A created native ID without a bound reference; capture a new observation before another targeted action."
-  @type creation_value :: %{id: String.t(), ref: nil}
+  @typedoc "A created native ID and its verified bound reference, or `nil` when incarnation could not be confirmed."
+  @type creation_value :: %{id: String.t(), ref: Ref.t() | nil}
   @typedoc """
   A completed action's value and original transport evidence.
 
@@ -140,12 +140,18 @@ defmodule LibTmux.Action do
            command(:new_session, nil, name, options, nil, :one_shot, Server.native_helper(server)),
          {:ok, _payload} <- Server.prepare_command(server, command) do
       execute(server, :new_session, command, deadline)
-      |> created_value(:new_session, nil)
+      |> bind_created_session(server, deadline)
       |> require_completion()
     end
   end
 
-  def run(kind, connection, %Ref{} = target, value, options) do
+  def run(kind, connection, target, value, options) do
+    with {:ok, ref} <- Ref.coerce(target) do
+      run_ref(kind, connection, ref, value, options)
+    end
+  end
+
+  defp run_ref(kind, connection, %Ref{} = target, value, options) do
     entered_at = System.monotonic_time(:millisecond)
 
     {lane, helper} =
@@ -155,6 +161,8 @@ defmodule LibTmux.Action do
       end
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
+         {:ok, value} <- coerce_value(kind, value),
+         {:ok, options} <- coerce_session_option(options),
          {:ok, command} <-
            command(kind, target, value, options, target.server_instance, lane, helper) do
       case connection do
@@ -174,15 +182,44 @@ defmodule LibTmux.Action do
     end
   end
 
-  def run(_kind, _connection, _target, _value, _options), do: failure(:invalid_target)
+  defp coerce_value(:link_window, {destination, index}) do
+    with {:ok, ref} <- Ref.coerce(destination), do: {:ok, {ref, index}}
+  end
+
+  defp coerce_value(_kind, value), do: {:ok, value}
+
+  defp coerce_session_option(options) do
+    case Keyword.fetch(options, :session) do
+      {:ok, nil} ->
+        {:ok, options}
+
+      {:ok, session} ->
+        case Ref.coerce(session) do
+          {:ok, ref} -> {:ok, Keyword.put(options, :session, ref)}
+          error -> error
+        end
+
+      :error ->
+        {:ok, options}
+    end
+  end
 
   @doc false
   def wait_for_text(%Control{}, _target, _text, _options), do: failure(:unsupported_transport)
 
-  def wait_for_text(%Server{} = server, %Ref{} = target, text, options) do
+  def wait_for_text(%Server{} = server, target, text, options) do
+    with {:ok, ref} <- Ref.coerce(target) do
+      wait_for_text_ref(server, ref, text, options)
+    end
+  end
+
+  def wait_for_text(_connection, _target, _text, _options), do: failure(:invalid_target)
+
+  defp wait_for_text_ref(%Server{} = server, %Ref{} = target, text, options) do
     entered_at = System.monotonic_time(:millisecond)
 
     with {:ok, deadline, options} <- prepare_options(options, entered_at),
+         {:ok, options} <- coerce_session_option(options),
          {:ok, match, interval, capture_options} <- text_wait_options(text, options),
          {:ok, command} <-
            command(:capture, target, nil, capture_options, target.server_instance, :one_shot),
@@ -202,8 +239,6 @@ defmodule LibTmux.Action do
       wait_for_screen(wait, nil, 0)
     end
   end
-
-  def wait_for_text(_connection, _target, _text, _options), do: failure(:invalid_target)
 
   defp text_wait_options(text, options) do
     {match, options} = Keyword.pop(options, :match, :substring)
@@ -317,7 +352,7 @@ defmodule LibTmux.Action do
     with :ok <- target(kind, target, instance),
          :ok <- session(options[:session], instance),
          :ok <- lane(kind, value, lane) do
-      command = build(kind, target, value, options)
+      command = build(kind, target, value, options, lane)
       if lane == :one_shot, do: validate_argv!(command)
       {:ok, command}
     end
@@ -443,6 +478,42 @@ defmodule LibTmux.Action do
   defp target_string(%Ref{entity: :window, id: id}, %Ref{id: session}), do: session <> ":" <> id
   defp target_string(%Ref{id: id}, nil), do: id
 
+  defp build(kind, target, value, options, _lane) when kind != :split,
+    do: build(kind, target, value, options)
+
+  defp build(:split, target, evidence, options, lane) do
+    axis =
+      case options[:axis] do
+        :horizontal -> "-h"
+        :vertical -> "-v"
+        _ -> invalid!([:options, :axis], "expected :horizontal or :vertical")
+      end
+
+    size =
+      case options[:size] do
+        nil -> []
+        {:percent, n} when is_integer(n) and n in 1..99 -> ["-l", "#{n}%"]
+        {:cells, n} when is_integer(n) and n in 1..32_767 -> ["-l", Integer.to_string(n)]
+        _ -> invalid!([:options, :size], "expected nil, {:cells, 1..32767} or {:percent, 1..99}")
+      end
+
+    argv = pane_command!(options[:command], options[:native_helper])
+
+    format =
+      cond do
+        evidence == :with_process -> ~S"#{pane_id}:#{pane_pid}"
+        lane == :control -> ~S"#{pane_id}"
+        true -> ~S"#{pane_id}" <> "\t" <> ~S"#{pid}" <> "\t" <> ~S"#{start_time}"
+      end
+
+    args =
+      ["-t", target_string(target, options[:session]), "-P", "-F", format, axis] ++
+        flag(options[:detached], "-d", :detached) ++
+        flag(options[:before], "-b", :before) ++ size ++ cwd_args(options[:cwd]) ++ ["--" | argv]
+
+    new_command!("split-window", args)
+  end
+
   defp build(kind, target, name, options) when kind in [:rename_session, :rename_window] do
     command = if kind == :rename_session, do: "rename-session", else: "rename-window"
 
@@ -479,39 +550,14 @@ defmodule LibTmux.Action do
         :new_window -> {"new-window", ["-t", target.id <> ":", "-n", name], "window_id"}
       end
 
+    format = "\#{" <> field <> "}\t\#{pid}\t\#{start_time}"
+
     new_command!(
       command,
-      ["-d", "-P", "-F", "\#{" <> field <> "}" | args] ++
+      ["-d", "-P", "-F", format | args] ++
         cwd_args(options[:cwd]) ++
         ["--" | pane_command!(options[:command], options[:native_helper])]
     )
-  end
-
-  defp build(:split, target, evidence, options) do
-    axis =
-      case options[:axis] do
-        :horizontal -> "-h"
-        :vertical -> "-v"
-        _ -> invalid!([:options, :axis], "expected :horizontal or :vertical")
-      end
-
-    size =
-      case options[:size] do
-        nil -> []
-        {:percent, n} when is_integer(n) and n in 1..99 -> ["-l", "#{n}%"]
-        {:cells, n} when is_integer(n) and n in 1..32_767 -> ["-l", Integer.to_string(n)]
-        _ -> invalid!([:options, :size], "expected nil, {:cells, 1..32767} or {:percent, 1..99}")
-      end
-
-    argv = pane_command!(options[:command], options[:native_helper])
-    format = if evidence == :with_process, do: ~S"#{pane_id}:#{pane_pid}", else: ~S"#{pane_id}"
-
-    args =
-      ["-t", target_string(target, options[:session]), "-P", "-F", format, axis] ++
-        flag(options[:detached], "-d", :detached) ++
-        flag(options[:before], "-b", :before) ++ size ++ cwd_args(options[:cwd]) ++ ["--" | argv]
-
-    new_command!("split-window", args)
   end
 
   defp build(:send_text, target, bytes, options) do
@@ -952,15 +998,14 @@ defmodule LibTmux.Action do
     do: {:error, %Error{kind: :grouped_session, phase: :command, certainty: :no_write}}
 
   defp decode(kind, bytes) when kind in [:split, :new_session, :new_window] do
-    case :binary.split(bytes, "\n") do
-      [id, ""] ->
-        case Ref.new(created_entity(kind), id, "reply") do
-          {:ok, _ref} -> {:ok, id}
-          _ -> invalid_reply()
-        end
-
-      _ ->
-        invalid_reply()
+    with [line, ""] <- :binary.split(bytes, "\n"),
+         [id, pid_text, started_text] <- :binary.split(line, "\t", [:global]),
+         {:ok, _ref} <- Ref.new(created_entity(kind), id, "reply"),
+         {:ok, pid} <- Codec.decode_field(pid_text <> "\n", :integer, min: 1, max: 2_147_483_647),
+         {:ok, started} <- Codec.decode_field(started_text <> "\n", :integer, min: 1) do
+      {:ok, {id, pid, started}}
+    else
+      _ -> invalid_reply()
     end
   end
 
@@ -971,12 +1016,72 @@ defmodule LibTmux.Action do
   defp action_value(_kind, %{outcome: :completed}), do: :ok
   defp action_value(_kind, _result), do: nil
 
+  defp bind_created_session(
+         {:ok, %{outcome: :completed, value: {id, pid, _started}} = result},
+         %Server{daemon: owner} = server,
+         deadline
+       )
+       when is_pid(owner) do
+    ref =
+      with {:ok, %{pid: ^pid, instance: instance}} <-
+             LibTmux.Server.Daemon.control_identity(server, Deadline.remaining(deadline)),
+           {:ok, ^instance} <- ProcessIdentity.read(pid),
+           {:ok, ref} <- Ref.new(:session, id, instance) do
+        ref
+      else
+        _ -> nil
+      end
+
+    {:ok, %{result | value: %{id: id, ref: ref}}}
+  end
+
+  defp bind_created_session(
+         {:ok, %{outcome: :completed, value: {id, pid, started}} = result},
+         %Server{} = server,
+         deadline
+       ) do
+    ref =
+      with {:ok, %{stdout: row}} <-
+             Server.run(server, Server.probe_command(:daemon_identity),
+               deadline: deadline,
+               max_stdout_bytes: @header_bytes
+             ),
+           {:ok, {^pid, ^started}} <- Probe.decode_daemon_identity(row, {pid, started}),
+           {:ok, instance} <- ProcessIdentity.read(pid),
+           {:ok, ref} <- Ref.new(:session, id, instance) do
+        ref
+      else
+        _ -> nil
+      end
+
+    {:ok, %{result | value: %{id: id, ref: ref}}}
+  end
+
+  defp bind_created_session(result, _server, _deadline), do: result
+
   defp created_value(
          {:ok, %{outcome: :completed, transport: :control, value: id} = result},
          :split,
          %Ref{server_instance: instance}
        ) do
     {:ok, ref} = Ref.new(:pane, id, instance)
+    {:ok, %{result | value: %{id: id, ref: ref}}}
+  end
+
+  defp created_value(
+         {:ok, %{outcome: :completed, value: {id, pid, _started}} = result},
+         kind,
+         %Ref{server_instance: instance}
+       )
+       when kind in [:split, :new_window] do
+    ref =
+      with {:ok, ^instance} <- ProcessIdentity.read(pid),
+           {:ok, ref} <- Ref.new(created_entity(kind), id, instance) do
+        ref
+      else
+        _ -> nil
+      end
+
     {:ok, %{result | value: %{id: id, ref: ref}}}
   end
 

@@ -16,8 +16,15 @@ defmodule LibTmux.Option do
 
   @read_hook "after-show-options"
 
-  @typedoc "The server, a global option set or an exact observed reference."
-  @type target :: :server | :global_session | :global_window | Ref.t()
+  @typedoc "The server, a global option set, an exact reference, or a session/window/pane observation."
+  @type target ::
+          :server
+          | :global_session
+          | :global_window
+          | Ref.t()
+          | LibTmux.Session.t()
+          | LibTmux.Window.t()
+          | LibTmux.Pane.t()
   @typedoc "An exact option name, or one array entry at the given index."
   @type key :: String.t() | {String.t(), 0..2_147_483_647}
   @typedoc "One budget for identity, metadata selection and the native command."

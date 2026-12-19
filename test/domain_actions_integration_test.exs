@@ -9,8 +9,10 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     Pane,
     ProcessIdentity,
     Ref,
+    Selection,
     Server,
     Session,
+    Snapshot,
     Window,
     WindowLink
   }
@@ -102,13 +104,21 @@ defmodule LibTmux.DomainActionsIntegrationTest do
     name = ~S"work #{pid}"
 
     try do
-      assert {:ok, %{outcome: :completed, value: %{id: session_id, ref: nil}}} =
+      assert {:ok,
+              %{
+                outcome: :completed,
+                value: %{
+                  id: session_id,
+                  ref: %Ref{entity: :session, id: session_id} = session_ref
+                }
+              }} =
                Server.new_session(server, name, cwd: cwd, command: {:argv, ["/bin/cat"]})
 
       snapshot = Server.snapshot!(server)
       assert snapshot.sessions[session_id].name == name
       assert snapshot.sessions[session_id].attached_count == 0
       assert {:ok, session} = Ref.from_observation(snapshot.sessions[session_id])
+      assert session_ref == session
       assert field(fixture, session_id, "pane_start_path") == cwd
       assert field(fixture, session_id, "pane_start_command") =~ "--exec-one /bin/cat"
       original_window = Session.active_window(snapshot, snapshot.sessions[session_id]).id
@@ -119,16 +129,17 @@ defmodule LibTmux.DomainActionsIntegrationTest do
 
       window_name = ~S"logs #{pid}"
 
-      assert %{id: window_id, ref: nil} =
-               Session.new_window!(server, session, window_name,
+      assert %{id: window_id, ref: %Ref{entity: :window, id: window_id} = window_ref} =
+               Session.new_window!(server, snapshot.sessions[session_id], window_name,
                  cwd: cwd,
                  command: {:shell, "exec /bin/cat"}
                )
 
+      assert window_ref.server_instance == session.server_instance
       assert field(fixture, window_id, "pane_start_path") == cwd
       assert field(fixture, window_id, "pane_start_command") =~ "exec /bin/cat"
 
-      assert %{id: second_id, ref: nil} =
+      assert %{id: second_id, ref: %Ref{entity: :window, id: second_id}} =
                Session.new_window!(server, session, window_name, command: {:argv, ["/bin/cat"]})
 
       assert second_id != window_id
@@ -138,6 +149,26 @@ defmodule LibTmux.DomainActionsIntegrationTest do
       assert fresh.windows[second_id].name == window_name
       assert Session.active_window(fresh, fresh.sessions[session_id]).id == original_window
       refute Map.has_key?(snapshot.windows, window_id)
+
+      # Verify hostile after-split-window hook stdout breaks decoding instead of forging a Ref.
+      pane_obs = fresh |> Snapshot.panes() |> Selection.one!(window_id: window_id)
+
+      {:ok, %{value: %{id: split_id, ref: %Ref{entity: :pane, id: split_id} = split_ref}}} =
+        Pane.split(server, pane_obs, command: {:argv, ["/bin/cat"]})
+
+      assert split_ref.server_instance == session.server_instance
+
+      OwnedTmux.command(fixture, [
+        "set-hook",
+        "-g",
+        "after-split-window",
+        ~S"display-message -p FORGED"
+      ])
+
+      assert {:error, %LibTmux.Error{kind: :invalid_reply, phase: :parse}} =
+               Pane.split(server, pane_obs, command: {:argv, ["/bin/cat"]})
+
+      OwnedTmux.command(fixture, ["set-hook", "-gu", "after-split-window"])
 
       missing = %{server | socket: info.socket <> "-missing"}
 
@@ -361,11 +392,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
           refute Map.has_key?(before.panes, created)
           assert before.server_instance == instance
 
-          if lane == :control do
-            assert created_ref == ref(:pane, created, instance)
-          else
-            assert created_ref == nil
-          end
+          assert created_ref == ref(:pane, created, instance)
 
           assert field(fixture, "$1:.#{created}", "window_id") == "@0"
           assert field(fixture, created, "pane_width") == "25"
