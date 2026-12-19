@@ -30,10 +30,10 @@ defmodule LibTmux.APIExamplesIntegrationTest do
 
     assert [pane.id] == run_example(Server, executable: server.executable, socket: socket)
 
-    assert {:ok, %{value: %{id: session_id, ref: nil}}} =
+    assert {:ok, %{value: %{id: session_id, ref: %Ref{entity: :session, id: session_id}}}} =
              run_example(Server, :new_session, 3, bindings)
 
-    assert {:ok, %{value: %{id: window_id, ref: nil}}} =
+    assert {:ok, %{value: %{id: window_id, ref: %Ref{entity: :window, id: window_id}}}} =
              run_example(Session, :new_window, 4, bindings)
 
     fresh = Server.snapshot!(server)

@@ -46,8 +46,6 @@ $ mix run examples/one_shot_actions.exs
 ```elixir
 alias LibTmux.{Pane, Ref, Selection, Server, Session, Snapshot, Window}
 
-tmux = System.find_executable("tmux") || raise "tmux is not on PATH"
-
 receipt_program = ~S"""
 stty -echo
 printf 'READY\n'
@@ -56,8 +54,8 @@ printf 'SAVED 1\n'
 exec /bin/cat
 """
 
-Server.with_owned([executable: tmux], fn server ->
-  {:ok, %{value: %{id: session_id}}} =
+Server.with_owned(fn server ->
+  {:ok, %{value: %{id: session_id, ref: %Ref{} = session_ref}}} =
     Server.new_session(server, "demo", command: {:argv, ["/bin/cat"]})
 
   {:ok, snapshot} = Server.snapshot(server)
@@ -69,25 +67,19 @@ Server.with_owned([executable: tmux], fn server ->
     |> Snapshot.panes()
     |> Selection.one!(window_id: window.id, active: true)
 
-  {:ok, session_ref} = Ref.from_observation(session)
-  {:ok, window_ref} = Ref.from_observation(window)
-  {:ok, pane_ref} = Ref.from_observation(pane)
+  Session.rename!(server, session, "work")
+  Window.rename!(server, window, "editor", session: session_ref)
+  :ok = Window.resize!(server, window, width: 80, height: 28)
 
-  Session.rename!(server, session_ref, "work")
-  Window.rename!(server, window_ref, "editor", session: session_ref)
-  :ok = Window.resize!(server, window_ref, width: 80, height: 28)
-
-  %{id: created_id, ref: nil} =
-    Pane.split!(server, pane_ref,
+  %{id: created_id, ref: %Ref{} = created_ref} =
+    Pane.split!(server, pane,
       axis: :horizontal,
       size: {:percent, 30},
-      session: session_ref,
+      session: session,
       command: {:argv, ["/bin/sh", "-c", receipt_program]}
     )
 
-  :ok = Pane.resize!(server, pane_ref, width: 40, session: session_ref)
-  {:ok, fresh} = Server.snapshot(server)
-  {:ok, created_ref} = Snapshot.fetch_ref(fresh, :pane, created_id)
+  :ok = Pane.resize!(server, pane, width: 40, session: session)
   Pane.wait_for_text!(server, created_ref, "READY", match: :line)
   :ok = Pane.send_text!(server, created_ref, "hello")
   :ok = Pane.send_keys!(server, created_ref, ["Enter"])
@@ -99,6 +91,7 @@ Server.with_owned([executable: tmux], fn server ->
       max_bytes: 4096
     )
 
+  {:ok, fresh} = Server.snapshot(server)
   {:ok, %{name: "work"}} = Snapshot.fetch(fresh, :session, session.id)
   {:ok, resized} = Snapshot.fetch(fresh, :window, window.id)
   %{name: "editor", height: 28} = resized
@@ -135,7 +128,7 @@ end)
 | --- | --- |
 | Create | `Server.new_session/3` or `Session.new_window/4`; named, detached creation on an existing server. Duplicate session names fail; duplicate window names are allowed. |
 | Rename | `Session.rename/4` or `Window.rename/4`; 1..1024 UTF-8 bytes without Unicode control characters. tmux's name normalization remains version-dependent. |
-| Split | `Pane.split/3`; vertical, half size and detached by default. Horizontal places panes side by side. Percent sizes use `-l N%`. `value` contains the pane `id` and `ref: nil`. |
+| Split | `Pane.split/3`; vertical, half size and detached by default. Horizontal places panes side by side. Percent sizes use `-l N%`. `value` contains the pane `id` and a verified bound `ref` (or `nil` when incarnation could not be confirmed). |
 | Resize | `Pane.resize/3` or `Window.resize/3`; request a width, height or both in cells. Read the resulting geometry from a fresh snapshot. |
 | Literal input | `Pane.send_text/4`; 0..995 bytes, including NUL and invalid UTF-8. It never parses key names. More than 995 fails before any I/O. |
 | Named input | `Pane.send_keys/4`; 1..128 supported names. Unsupported spellings fail before dispatch. See the API for modifiers. |

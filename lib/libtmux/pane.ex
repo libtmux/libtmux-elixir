@@ -92,7 +92,10 @@ defmodule LibTmux.Pane do
           exit_status: LibTmux.Schema.observed(non_neg_integer() | nil)
         }
 
-  @typedoc "A created pane ID; `ref` is bound for qualified control and `nil` for one-shot."
+  @typedoc "A pane reference or captured pane observation."
+  @type target :: LibTmux.Ref.t() | t()
+
+  @typedoc "A created pane ID and its verified bound reference, or `nil` when incarnation could not be confirmed."
   @type split_value :: %{id: String.t(), ref: LibTmux.Ref.t() | nil}
 
   @typedoc "Split geometry and process arguments."
@@ -125,12 +128,13 @@ defmodule LibTmux.Pane do
   @doc """
   Splits an exact pane and returns its ID and optional bound reference as `value`.
 
-  A completed value contains `id` and `ref`. Qualified control binds the reference.
-  Use it for another action without recapturing. It identifies the pane in
-  that server incarnation, contains no fresh fields and does not reserve its
-  lifetime. Closing the connection does not invalidate the reference while
-  the pane and server remain. One-shot execution does not establish this
-  binding and returns `ref: nil`. Unsuccessful outcomes return
+  A completed value contains `id` and `ref`. Both qualified control and
+  one-shot execution bind `ref` when daemon incarnation is confirmed; if
+  post-create confirmation fails, `ref` is `nil`. Use it for another action
+  without recapturing. It identifies the pane in that server incarnation,
+  contains no fresh fields and does not reserve its lifetime. Closing the
+  connection does not invalidate the reference while the pane and server
+  remain. Unsuccessful outcomes return
   `{:error, %LibTmux.Action.CompletionError{}}` with the original result.
 
   Defaults: vertical split, half size, detached, after the target, and tmux's
@@ -164,13 +168,13 @@ defmodule LibTmux.Pane do
   Pane.send_text(control, created, "hello")
   ```
   """
-  @spec split(LibTmux.Action.connection(), LibTmux.Ref.t(), [split_option()]) ::
+  @spec split(LibTmux.Action.connection(), target(), [split_option()]) ::
           {:ok, LibTmux.Action.result(split_value())} | {:error, LibTmux.Action.error()}
   def split(connection, ref, options \\ []),
     do: LibTmux.Action.run(:split, connection, ref, nil, options)
 
   @doc "Returns the created pane value when `split/3` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec split!(LibTmux.Action.connection(), LibTmux.Ref.t(), [split_option()]) ::
+  @spec split!(LibTmux.Action.connection(), target(), [split_option()]) ::
           split_value()
   def split!(connection, ref, options \\ []),
     do: connection |> split(ref, options) |> LibTmux.Action.unwrap()
@@ -186,13 +190,13 @@ defmodule LibTmux.Pane do
 
   See the [worked example](one-shot-actions.html).
   """
-  @spec resize(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+  @spec resize(LibTmux.Action.connection(), target(), [LibTmux.Action.resize_option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def resize(connection, ref, options),
     do: LibTmux.Action.run(:resize_pane, connection, ref, nil, options)
 
   @doc "Returns `:ok` for a completed pane resize or raises the action error."
-  @spec resize!(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+  @spec resize!(LibTmux.Action.connection(), target(), [LibTmux.Action.resize_option()]) ::
           :ok
   def resize!(connection, ref, options),
     do: connection |> resize(ref, options) |> LibTmux.Action.unwrap()
@@ -215,7 +219,7 @@ defmodule LibTmux.Pane do
   Pane.send_text(control, pane_ref, "printf 'hello'")
   ```
   """
-  @spec send_text(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
+  @spec send_text(LibTmux.Action.connection(), target(), binary(), [
           LibTmux.Action.option()
         ]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -223,7 +227,7 @@ defmodule LibTmux.Pane do
     do: LibTmux.Action.run(:send_text, connection, ref, bytes, options)
 
   @doc "Returns `:ok` when `send_text/4` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec send_text!(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
+  @spec send_text!(LibTmux.Action.connection(), target(), binary(), [
           LibTmux.Action.option()
         ]) :: :ok
   def send_text!(connection, ref, bytes, options \\ []),
@@ -248,7 +252,7 @@ defmodule LibTmux.Pane do
   Pane.send_keys(control, pane_ref, ["Enter", "C-c"])
   ```
   """
-  @spec send_keys(LibTmux.Action.connection(), LibTmux.Ref.t(), [String.t()], [
+  @spec send_keys(LibTmux.Action.connection(), target(), [String.t()], [
           LibTmux.Action.option()
         ]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -256,7 +260,7 @@ defmodule LibTmux.Pane do
     do: LibTmux.Action.run(:send_keys, connection, ref, keys, options)
 
   @doc "Returns `:ok` when `send_keys/4` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec send_keys!(LibTmux.Action.connection(), LibTmux.Ref.t(), [String.t()], [
+  @spec send_keys!(LibTmux.Action.connection(), target(), [String.t()], [
           LibTmux.Action.option()
         ]) :: :ok
   def send_keys!(connection, ref, keys, options \\ []),
@@ -302,14 +306,14 @@ defmodule LibTmux.Pane do
   Pane.capture(server, pane_ref, start_line: -100, max_bytes: 131_072)
   ```
   """
-  @spec capture(LibTmux.Action.connection(), LibTmux.Ref.t(), [capture_option()]) ::
+  @spec capture(LibTmux.Action.connection(), target(), [capture_option()]) ::
           {:ok, LibTmux.Action.result(binary())}
           | {:error, LibTmux.Error.t() | LibTmux.Action.CompletionError.t()}
   def capture(connection, ref, options \\ []),
     do: LibTmux.Action.run(:capture, connection, ref, nil, options)
 
   @doc "Returns screen bytes when `capture/3` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec capture!(LibTmux.Action.connection(), LibTmux.Ref.t(), [capture_option()]) ::
+  @spec capture!(LibTmux.Action.connection(), target(), [capture_option()]) ::
           binary()
   def capture!(connection, ref, options \\ []),
     do: connection |> capture(ref, options) |> LibTmux.Action.unwrap()
@@ -339,14 +343,14 @@ defmodule LibTmux.Pane do
 
   See the [worked receipt example](one-shot-actions.html).
   """
-  @spec wait_for_text(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [text_wait_option()]) ::
+  @spec wait_for_text(LibTmux.Action.connection(), target(), binary(), [text_wait_option()]) ::
           {:ok, LibTmux.Action.result(binary())}
           | {:error, LibTmux.Error.t() | LibTmux.Action.CompletionError.t()}
   def wait_for_text(connection, ref, text, options \\ []),
     do: LibTmux.Action.wait_for_text(connection, ref, text, options)
 
   @doc "Returns matching screen bytes or raises the error from `wait_for_text/4`."
-  @spec wait_for_text!(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [
+  @spec wait_for_text!(LibTmux.Action.connection(), target(), binary(), [
           text_wait_option()
         ]) ::
           binary()
@@ -372,13 +376,13 @@ defmodule LibTmux.Pane do
   Pane.kill(server, pane_ref)
   ```
   """
-  @spec kill(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) ::
+  @spec kill(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def kill(connection, ref, options \\ []),
     do: LibTmux.Action.run(:kill_pane, connection, ref, nil, options)
 
   @doc "Returns `:ok` when `kill/3` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec kill!(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) :: :ok
+  @spec kill!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
   def kill!(connection, ref, options \\ []),
     do: connection |> kill(ref, options) |> LibTmux.Action.unwrap()
 end

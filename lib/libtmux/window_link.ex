@@ -25,6 +25,9 @@ defmodule LibTmux.WindowLink do
           active: LibTmux.Schema.observed(boolean())
         }
 
+  @typedoc "A window-link reference or captured window-link observation."
+  @type target :: LibTmux.Ref.t() | t()
+
   @doc """
   Removes one observed session/index/window binding.
 
@@ -41,13 +44,13 @@ defmodule LibTmux.WindowLink do
 
   See the [worked example](one-shot-actions.html#share-a-physical-window).
   """
-  @spec unlink(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.membership_option()]) ::
+  @spec unlink(LibTmux.Action.connection(), target(), [LibTmux.Action.membership_option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def unlink(connection, ref, options \\ []),
     do: LibTmux.Action.run(:unlink_window, connection, ref, nil, options)
 
   @doc "Returns `:ok` for a completed unlink or raises the action error."
-  @spec unlink!(LibTmux.Action.connection(), LibTmux.Ref.t(), [
+  @spec unlink!(LibTmux.Action.connection(), target(), [
           LibTmux.Action.membership_option()
         ]) :: :ok
   def unlink!(connection, ref, options \\ []),

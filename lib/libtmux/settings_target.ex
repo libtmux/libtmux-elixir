@@ -69,14 +69,16 @@ defmodule LibTmux.SettingsTarget do
   defp target(:global_session), do: {:ok, :session, ["-g"], nil}
   defp target(:global_window), do: {:ok, :window, ["-g", "-w"], nil}
 
-  defp target(%Ref{entity: entity, id: id} = ref) when entity in [:session, :window, :pane] do
-    with :ok <- Ref.validate(ref, ref.server_instance) do
-      flags = %{session: [], window: ["-w"], pane: ["-p"]}
-      {:ok, entity, flags[entity] ++ ["-t", id], ref}
+  defp target(given) do
+    case Ref.coerce(given) do
+      {:ok, %Ref{entity: entity, id: id} = ref} when entity in [:session, :window, :pane] ->
+        flags = %{session: [], window: ["-w"], pane: ["-p"]}
+        {:ok, entity, flags[entity] ++ ["-t", id], ref}
+
+      _ ->
+        error(:invalid_target, [:target])
     end
   end
-
-  defp target(_target), do: error(:invalid_target, [:target])
 
   defp probe(server, ref, deadline) do
     with {:ok, release, pid} <- Probe.profile(server, deadline),

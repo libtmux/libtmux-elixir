@@ -100,6 +100,9 @@ defmodule LibTmux.Window do
   def panes(snapshot, window),
     do: LibTmux.Snapshot.related_observation(snapshot, :window, window, :panes)
 
+  @typedoc "A window reference or captured physical window observation."
+  @type target :: LibTmux.Ref.t() | t()
+
   @doc """
   Renames an exact physical window across all its memberships.
 
@@ -121,13 +124,13 @@ defmodule LibTmux.Window do
   Window.rename(control, window_ref, "editor")
   ```
   """
-  @spec rename(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [LibTmux.Action.option()]) ::
+  @spec rename(LibTmux.Action.connection(), target(), binary(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def rename(connection, ref, name, options \\ []),
     do: LibTmux.Action.run(:rename_window, connection, ref, name, options)
 
   @doc "Returns `:ok` when `rename/4` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec rename!(LibTmux.Action.connection(), LibTmux.Ref.t(), binary(), [LibTmux.Action.option()]) ::
+  @spec rename!(LibTmux.Action.connection(), target(), binary(), [LibTmux.Action.option()]) ::
           :ok
   def rename!(connection, ref, name, options \\ []),
     do: connection |> rename(ref, name, options) |> LibTmux.Action.unwrap()
@@ -150,8 +153,8 @@ defmodule LibTmux.Window do
   """
   @spec link(
           LibTmux.Action.connection(),
-          LibTmux.Ref.t(),
-          LibTmux.Ref.t(),
+          target(),
+          LibTmux.Session.target(),
           0..2_147_483_647,
           [LibTmux.Action.membership_option()]
         ) :: {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
@@ -161,8 +164,8 @@ defmodule LibTmux.Window do
   @doc "Returns `:ok` for a completed link or raises the action error."
   @spec link!(
           LibTmux.Action.connection(),
-          LibTmux.Ref.t(),
-          LibTmux.Ref.t(),
+          target(),
+          LibTmux.Session.target(),
           0..2_147_483_647,
           [LibTmux.Action.membership_option()]
         ) :: :ok
@@ -180,13 +183,13 @@ defmodule LibTmux.Window do
 
   See the [worked example](one-shot-actions.html).
   """
-  @spec resize(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+  @spec resize(LibTmux.Action.connection(), target(), [LibTmux.Action.resize_option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def resize(connection, ref, options),
     do: LibTmux.Action.run(:resize_window, connection, ref, nil, options)
 
   @doc "Returns `:ok` for a completed window resize or raises the action error."
-  @spec resize!(LibTmux.Action.connection(), LibTmux.Ref.t(), [LibTmux.Action.resize_option()]) ::
+  @spec resize!(LibTmux.Action.connection(), target(), [LibTmux.Action.resize_option()]) ::
           :ok
   def resize!(connection, ref, options),
     do: connection |> resize(ref, options) |> LibTmux.Action.unwrap()
@@ -210,13 +213,13 @@ defmodule LibTmux.Window do
   Window.kill(server, window_ref)
   ```
   """
-  @spec kill(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) ::
+  @spec kill(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def kill(connection, ref, options \\ []),
     do: LibTmux.Action.run(:kill_window, connection, ref, nil, options)
 
   @doc "Returns `:ok` when `kill/3` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec kill!(LibTmux.Server.t(), LibTmux.Ref.t(), [LibTmux.Action.option()]) :: :ok
+  @spec kill!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
   def kill!(connection, ref, options \\ []),
     do: connection |> kill(ref, options) |> LibTmux.Action.unwrap()
 end
