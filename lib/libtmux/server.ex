@@ -727,6 +727,15 @@ defmodule LibTmux.Server do
   def capabilities(%__MODULE__{} = server, options \\ []),
     do: LibTmux.Capabilities.observe(server, options)
 
+  @doc "Observes native tmux prerequisites or raises `LibTmux.Error`."
+  @spec capabilities!(t(), [LibTmux.Capabilities.option()]) :: LibTmux.Capabilities.t()
+  def capabilities!(%__MODULE__{} = server, options \\ []) do
+    case capabilities(server, options) do
+      {:ok, report} -> report
+      {:error, error} -> raise error
+    end
+  end
+
   @doc """
   Captures a new graph explicitly, with bounded work and read retries.
 

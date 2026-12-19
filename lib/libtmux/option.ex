@@ -51,6 +51,15 @@ defmodule LibTmux.Option do
     end
   end
 
+  @doc "Sets one option value or raises `LibTmux.Error`."
+  @spec set!(Server.t(), target(), key(), binary(), [timeout_option()]) :: OneShot.result()
+  def set!(server, target, key, value, options \\ []) do
+    case set(server, target, key, value, options) do
+      {:ok, result} -> result
+      {:error, error} -> raise error
+    end
+  end
+
   @doc """
   Reads one printed tmux value or returns `:unset`.
 
@@ -81,6 +90,15 @@ defmodule LibTmux.Option do
     else
       :unset -> {:ok, :unset}
       {:error, _} = error -> error
+    end
+  end
+
+  @doc "Reads one printed tmux value (`{:value, bytes}` or `:unset`) or raises `LibTmux.Error`."
+  @spec get!(Server.t(), target(), key(), [get_option()]) :: :unset | {:value, binary()}
+  def get!(server, target, key, options \\ []) do
+    case get(server, target, key, options) do
+      {:ok, value} -> value
+      {:error, error} -> raise error
     end
   end
 

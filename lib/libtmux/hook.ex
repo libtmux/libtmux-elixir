@@ -26,12 +26,32 @@ defmodule LibTmux.Hook do
     end
   end
 
+  @doc "Replaces the named hook's command array or raises `LibTmux.Error`."
+  @spec set!(Server.t(), Option.target(), String.t(), Command.t(), [Option.timeout_option()]) ::
+          OneShot.result()
+  def set!(server, target, name, command, options \\ []) do
+    case set(server, target, name, command, options) do
+      {:ok, result} -> result
+      {:error, error} -> raise error
+    end
+  end
+
   @doc "Shows the hook in tmux's native command-array notation."
   @spec show(Server.t(), Option.target(), String.t(), [Option.timeout_option()]) ::
           {:ok, OneShot.result()} | {:error, Error.t()}
   def show(server, target, name, options \\ []) do
     with {:ok, state} <- prepare(server, target, name, options) do
       SettingsTarget.run(state, "show-hooks", state.flags ++ ["--", name])
+    end
+  end
+
+  @doc "Shows the hook in tmux's native command-array notation or raises `LibTmux.Error`."
+  @spec show!(Server.t(), Option.target(), String.t(), [Option.timeout_option()]) ::
+          OneShot.result()
+  def show!(server, target, name, options \\ []) do
+    case show(server, target, name, options) do
+      {:ok, result} -> result
+      {:error, error} -> raise error
     end
   end
 

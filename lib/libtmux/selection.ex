@@ -137,6 +137,9 @@ defmodule LibTmux.Selection do
   @doc """
   Returns one match or nil; a second match remains an error.
 
+  Invalid criteria, unloaded fields/relations, and multiple matches all return
+  `{:error, %LibTmux.Error{}}`.
+
   ## Examples
 
       iex> alias LibTmux.{Selection, Snapshot}
@@ -158,7 +161,7 @@ defmodule LibTmux.Selection do
   def one_or_nil(selection, criteria \\ []), do: cardinality(selection, criteria, true)
 
   @doc """
-  Returns one match or nil, raising on multiple matches.
+  Returns one match or nil, raising on invalid criteria, coverage gaps, or multiple matches.
 
   See the [worked example](api-examples.html#local-graph-and-filtering).
   """
@@ -188,10 +191,17 @@ defmodule LibTmux.Selection do
   end
 
   defp cardinality(selection, criteria, allow_nil) do
-    predicate = predicate(selection, criteria)
+    with {:ok, filter} <- Filter.new(selection.entity, criteria) do
+      predicate = Filter.to_predicate(filter, snapshot: selection.snapshot)
+      evaluate_cardinality(selection.items, predicate, allow_nil)
+    end
+  rescue
+    error in Error -> {:error, error}
+  end
 
+  defp evaluate_cardinality(items, predicate, allow_nil) do
     matches =
-      Enum.reduce_while(selection.items, [], fn item, matches ->
+      Enum.reduce_while(items, [], fn item, matches ->
         if predicate.(item) do
           case matches do
             [] -> {:cont, [item]}
