@@ -19,7 +19,7 @@ defmodule LibTmux.Server.Daemon do
   @tail_bytes 2048
   @max_probe_ms 32
 
-  @start_keys [:executable, :root, :config_file, :env, :timeout, :native_helper]
+  @start_keys [:executable, :root, :config_file, :env, :env_policy, :timeout, :native_helper]
 
   defstruct [
     :spec,
@@ -46,6 +46,7 @@ defmodule LibTmux.Server.Daemon do
          {:ok, root} <- root(options),
          {:ok, config} <- config_file(options),
          {:ok, env} <- env(options),
+         {:ok, env_policy} <- env_policy(options),
          {:ok, timeout} <- timeout(options),
          {:ok, helper} <- native_helper(options) do
       {:ok,
@@ -54,6 +55,7 @@ defmodule LibTmux.Server.Daemon do
          root: root,
          config_file: config,
          env: env,
+         env_policy: env_policy,
          timeout: timeout,
          native_helper: helper
        }}
@@ -137,13 +139,29 @@ defmodule LibTmux.Server.Daemon do
 
   defp executable(options) do
     case Keyword.fetch(options, :executable) do
+      {:ok, nil} ->
+        default_executable()
+
       {:ok, value} ->
         if path?(value),
           do: {:ok, value},
           else: invalid([:options, :executable], "expected an absolute NUL-free path")
 
       :error ->
-        invalid([:options, :executable], "required: the absolute path of the tmux executable")
+        default_executable()
+    end
+  end
+
+  defp default_executable do
+    case System.find_executable("tmux") do
+      value when is_binary(value) ->
+        {:ok, value}
+
+      nil ->
+        invalid(
+          [:options, :executable],
+          "tmux executable not found on PATH; pass :executable explicitly"
+        )
     end
   end
 
@@ -185,6 +203,14 @@ defmodule LibTmux.Server.Daemon do
     if Options.env_map?(overlay),
       do: {:ok, overlay},
       else: invalid([:options, :env], "expected a map of binary names to binary values")
+  end
+
+  defp env_policy(options) do
+    policy = Keyword.get(options, :env_policy, :minimal)
+
+    if Options.env_policy?(policy),
+      do: {:ok, policy},
+      else: invalid([:options, :env_policy], "expected :minimal or :inherit")
   end
 
   defp timeout(options), do: options |> Keyword.get(:timeout, 5000) |> Options.timeout()
@@ -526,8 +552,15 @@ defmodule LibTmux.Server.Daemon do
   end
 
   # The daemon and its panes never see the tmux session this program may run in.
-  defp base_env(spec),
-    do: Map.drop(Map.merge(System.get_env(), spec.env), ["TMUX", "TMUX_PANE"])
+  defp base_env(%{env_policy: :minimal, env: overlay}) do
+    System.get_env()
+    |> Options.minimal_env()
+    |> Map.merge(overlay)
+    |> Map.drop(["TMUX", "TMUX_PANE"])
+  end
+
+  defp base_env(%{env: overlay}),
+    do: Map.drop(Map.merge(System.get_env(), overlay), ["TMUX", "TMUX_PANE"])
 
   defp kill_server(state, timeout) do
     # The command may fail because the server just exited; the helper's terminal

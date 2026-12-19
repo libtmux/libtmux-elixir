@@ -57,9 +57,12 @@ $ mix run examples/private_server.exs
 - A directory of mode 700 below `:root`, which defaults to
   `System.tmp_dir!/0`. It holds the socket and is `TMUX_TMPDIR` for the server
   and its panes.
-- A server that never inherits `TMUX` or `TMUX_PANE`, reads an empty
-  configuration (`:config_file` changes it) and stays up with no session. `:env`
-  adds variables for the server and its panes.
+- A server that defaults `:executable` to `System.find_executable("tmux")`,
+  defaults `:env_policy` to `:minimal` (keeping safe path, locale, terminal,
+  user, and runtime-directory variables without copying host secrets), never
+  inherits `TMUX` or `TMUX_PANE`, reads an empty configuration (`:config_file`
+  changes it), and stays up with no session. Pass `env_policy: :inherit` to
+  copy the full host environment; `:env` adds or overrides variables on top.
 - A return only once the socket answers, within `:timeout` (5000 ms).
 - A returned `Server` for every other call: `new_session/3`, `snapshot!/2`,
   `Control.with_connection/2` and the domain actions.

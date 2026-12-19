@@ -10,10 +10,60 @@ defmodule LibTmux.ServerLifecycleTest do
     e
   end
 
-  test "start needs an absolute executable" do
-    assert %Error{path: [:options, :executable]} = refused([])
+  test "start needs an absolute executable when provided" do
     assert %Error{path: [:options, :executable]} = refused(executable: "tmux")
     assert %Error{path: [:options, :executable]} = refused(executable: 7)
+  end
+
+  test "start resolves default executable via PATH and refuses missing tmux" do
+    original = System.get_env("PATH")
+
+    try do
+      System.put_env("PATH", "")
+      assert %Error{path: [:options, :executable]} = refused([])
+      assert %Error{path: [:options, :executable]} = refused(executable: nil)
+
+      assert_raise ArgumentError, ~r/tmux executable not found on PATH/, fn ->
+        Server.new()
+      end
+    after
+      if original, do: System.put_env("PATH", original), else: System.delete_env("PATH")
+    end
+  end
+
+  test "start and new validate :env_policy" do
+    assert %Error{path: [:options, :env_policy]} =
+             refused(executable: "/bin/true", env_policy: :all)
+
+    assert_raise ArgumentError, ~r/:env_policy/, fn ->
+      Server.new(executable: "/bin/true", env_policy: :all)
+    end
+  end
+
+  test "new with env_policy: :minimal scrubs host secrets and merges :env" do
+    secret_key = "LIBTMUX_TEST_SECRET_TOKEN"
+    original_secret = System.get_env(secret_key)
+
+    try do
+      System.put_env(secret_key, "top-secret-value")
+      minimal = Server.new(executable: "/bin/true", env_policy: :minimal)
+      refute Map.has_key?(minimal.env, secret_key)
+      refute Map.has_key?(minimal.env, "TMUX")
+      refute Map.has_key?(minimal.env, "TMUX_PANE")
+
+      overlaid =
+        Server.new(executable: "/bin/true", env_policy: :minimal, env: %{"EXTRA" => "kept"})
+
+      refute Map.has_key?(overlaid.env, secret_key)
+      assert overlaid.env["EXTRA"] == "kept"
+
+      inherited = Server.new(executable: "/bin/true", env_policy: :inherit)
+      assert inherited.env[secret_key] == "top-secret-value"
+    after
+      if original_secret,
+        do: System.put_env(secret_key, original_secret),
+        else: System.delete_env(secret_key)
+    end
   end
 
   test "start refuses a root that is not an existing absolute directory" do
@@ -56,7 +106,7 @@ defmodule LibTmux.ServerLifecycleTest do
     parent = self()
 
     assert_raise Error, ~r/invalid_command/, fn ->
-      Server.with_owned([], fn _server -> send(parent, :called) end)
+      Server.with_owned([executable: "tmux"], fn _server -> send(parent, :called) end)
     end
 
     refute_received :called
