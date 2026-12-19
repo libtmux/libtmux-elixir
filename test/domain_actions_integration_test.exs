@@ -208,12 +208,6 @@ defmodule LibTmux.DomainActionsIntegrationTest do
           ],
           do: assert({_, 0} = OwnedTmux.command(fixture, ["set-option", "-t", "$0", name, value]))
 
-      assert {_, 0} =
-               OwnedTmux.command(
-                 fixture,
-                 ["set-hook", "-w", "-t", "@0", "pane-died", "wait-for -S argv-died"]
-               )
-
       {:ok, listener} = :socket.open(:local, :stream, :default)
       :ok = :socket.bind(listener, %{family: :local, path: peer_path})
       :ok = :socket.listen(listener)
@@ -259,7 +253,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
               assert Integer.to_string(pid) == field(fixture, created, "pane_pid")
               watch = OwnedTmux.watch_processes([pid])
               assert :ok = :socket.send(peer, <<23>>)
-              assert {_, 0} = OwnedTmux.command(fixture, ["wait-for", "argv-died"])
+              assert :ok = OwnedTmux.await_pane_exit(fixture, created)
               assert :ok = OwnedTmux.await_exit(watch)
               assert field(fixture, created, "pane_dead_status") == "23"
             after
@@ -285,7 +279,7 @@ defmodule LibTmux.DomainActionsIntegrationTest do
                      Pane.split!(connection, pane, command: {:argv, [name]})
 
             try do
-              assert {_, 0} = OwnedTmux.command(fixture, ["wait-for", "argv-died"])
+              assert :ok = OwnedTmux.await_pane_exit(fixture, created)
               assert field(fixture, created, "pane_dead_status") == "1"
             after
               assert {_, 0} = OwnedTmux.command(fixture, ["kill-pane", "-t", created])

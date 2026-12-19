@@ -77,16 +77,6 @@ defmodule LibTmux.CaptureTest do
                      "on"
                    ])
 
-          assert {_, 0} =
-                   OwnedTmux.command(fixture, [
-                     "set-hook",
-                     "-p",
-                     "-t",
-                     pane_id,
-                     "pane-died",
-                     "wait-for -S capture-pid-dead"
-                   ])
-
           assert {pid_text, 0} =
                    OwnedTmux.command(fixture, [
                      "display-message",
@@ -98,7 +88,7 @@ defmodule LibTmux.CaptureTest do
 
           watch = OwnedTmux.watch_processes([pid_text |> String.trim() |> String.to_integer()])
           assert {_, 0} = OwnedTmux.command(fixture, ["send-keys", "-t", pane_id, "C-d"])
-          assert {_, 0} = OwnedTmux.command(fixture, ["wait-for", "capture-pid-dead"])
+          assert :ok = OwnedTmux.await_pane_exit(fixture, pane_id)
           assert :ok = OwnedTmux.await_exit(watch)
         end
 
