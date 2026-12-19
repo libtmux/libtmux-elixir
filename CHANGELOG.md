@@ -4,6 +4,27 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.2.1 (2026-12-18)
+
+### Changed
+
+- Replace unconditional 25 ms `:sweep` timers in `Control.Manager` and
+  `Control.Router` with next-deadline scheduling (`idle?/2` produces 0 idle
+  `:sweep` wakeups over 500 ms; explicit `:wake` signals from
+  `Control.request_close/1` and `Control.admit/4` keep closure and abandoned
+  lease cleanup prompt). Extract `LibTmux.Capture.Common` and eagerly validate
+  `:timeout` and `:deadline` in `Query.budget/2`. (#249)
+- Reset and unblock `SIGCHLD` and termination signals via `sigprocmask` in
+  `c_src/owned_io.c` children before `execve`/`execv`. Keep Linux `prctl`,
+  `O_PATH`, `SO_PEERCRED`, and `pipe2` paths under `#if defined(__linux__)`
+  and add a portable macOS/BSD C helper build using `setpgid`, process-group
+  kills, and bounded `RLIMIT_NOFILE` fd cleanup (the Elixir runtime remains
+  Linux-gated in `0.2.x`). (#250)
+- Add `docs/cheatsheet.md`, group all 39 public modules in ExDoc
+  (`mix.exs`), re-layer `LibTmux.Control` and `LibTmux.Action` moduledocs to
+  lead with runnable examples, and document distro `libutempter` pane-exit
+  limits and secret-safe `env_policy: :minimal` / `tmux -vv` logging. (#251)
+
 ## libtmux 0.2.0 (2026-12-18)
 
 ### Added
