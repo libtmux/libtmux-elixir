@@ -203,6 +203,7 @@ defmodule LibTmux.MixProject do
           LibTmux.Option,
           LibTmux.Hook,
           LibTmux.Control,
+          LibTmux.Observation,
           LibTmux.Control.Request,
           LibTmux.Operation,
           LibTmux.Control.ExecutionError,
