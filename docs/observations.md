@@ -250,3 +250,40 @@ $ mix run examples/projected_query.exs
 Unselected fields remain `:unloaded`; filtering on an unselected field raises
 `:field_not_loaded`. Relational `where/2` criteria pull only the fields and
 foreign keys needed by the filter.
+
+## Live output observation
+
+Use `LibTmux.Observation` to attach a bounded, read-only control-mode client
+for pane output and topology notifications:
+
+<!-- example: examples/observe_output.exs -->
+
+```elixir
+alias LibTmux.{Observation, Pane, Selection, Server, Snapshot}
+
+Server.with_owned(fn server ->
+  %{id: sid} =
+    Server.new_session!(server, "obs", command: {:argv, ["/bin/cat"]})
+
+  pane = server |> Server.snapshot!() |> Snapshot.panes() |> Selection.one!()
+
+  opts = [server: server, session: sid, output_panes: [pane.id]]
+  {:ok, obs} = Observation.start_link(opts)
+  {:ok, sub, cur} = Observation.register(obs)
+  :ok = Pane.send_text!(server, pane, "hi\n")
+
+  read_opts = [epoch: cur.epoch, after: cur.cursor, timeout: 2_000]
+  {:ok, batch} = Observation.read(obs, sub, read_opts)
+
+  :ok = Observation.stop(obs)
+  IO.puts(JSON.encode!(%{epoch: batch.epoch, count: length(batch.events)}))
+end)
+```
+
+<!-- /example -->
+
+```console
+$ mix run examples/observe_output.exs
+```
+
+The printed event `count` varies with tmux output chunking.
