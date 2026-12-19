@@ -170,6 +170,30 @@ defmodule LibTmux.DomainActionsIntegrationTest do
 
       OwnedTmux.command(fixture, ["set-hook", "-gu", "after-split-window"])
 
+      OwnedTmux.command(fixture, [
+        "set-hook",
+        "-g",
+        "after-new-window",
+        ~S"display-message -p FORGED"
+      ])
+
+      assert {:error, %LibTmux.Error{kind: :invalid_reply, phase: :parse}} =
+               Session.new_window(server, session, "hooked-win", command: {:argv, ["/bin/cat"]})
+
+      OwnedTmux.command(fixture, ["set-hook", "-gu", "after-new-window"])
+
+      OwnedTmux.command(fixture, [
+        "set-hook",
+        "-g",
+        "after-new-session",
+        ~S"display-message -p FORGED"
+      ])
+
+      assert {:error, %LibTmux.Error{kind: :invalid_reply, phase: :parse}} =
+               Server.new_session(server, "hooked-sess", command: {:argv, ["/bin/cat"]})
+
+      OwnedTmux.command(fixture, ["set-hook", "-gu", "after-new-session"])
+
       missing = %{server | socket: info.socket <> "-missing"}
 
       assert {:error, %LibTmux.Action.CompletionError{result: %{outcome: :failed}}} =

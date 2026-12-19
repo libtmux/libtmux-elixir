@@ -22,8 +22,9 @@ trusted tmux command on a built-in hook and shows the command array.
 - `LibTmux.Server.new_session/3` creates a named detached session on an
   existing server. `LibTmux.Session.new_window/4` creates a named detached
   window in a referenced session.
-- Both return the created ID with `ref: nil`. Capture again and pass the ID
-  to `LibTmux.Snapshot.fetch_ref/3` to target the new object.
+- Both return the created ID and a verified bound `LibTmux.Ref` (or `nil` if
+  post-create incarnation confirmation fails), avoiding a post-create snapshot
+  round-trip.
 - Neither starts a missing daemon. Session creation reads no identity before
   dispatch.
 - Both accept `timeout`, a literal `cwd` and the command forms below, except

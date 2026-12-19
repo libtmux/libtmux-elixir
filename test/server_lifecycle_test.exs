@@ -42,14 +42,24 @@ defmodule LibTmux.ServerLifecycleTest do
 
   test "new with env_policy: :minimal scrubs host secrets and merges :env" do
     secret_key = "LIBTMUX_TEST_SECRET_TOKEN"
+    lc_secret_key = "LC_API_KEY"
     original_secret = System.get_env(secret_key)
+    original_lc_secret = System.get_env(lc_secret_key)
 
     try do
       System.put_env(secret_key, "top-secret-value")
+      System.put_env(lc_secret_key, "lc-secret-value")
       minimal = Server.new(executable: "/bin/true", env_policy: :minimal)
       refute Map.has_key?(minimal.env, secret_key)
+      refute Map.has_key?(minimal.env, lc_secret_key)
       refute Map.has_key?(minimal.env, "TMUX")
       refute Map.has_key?(minimal.env, "TMUX_PANE")
+      refute Map.has_key?(minimal.env, "LIBTMUX_SOCKET")
+      refute Map.has_key?(minimal.env, "LIBTMUX_SOCKET_PATH")
+
+      assert_raise ArgumentError, ~r/:env/, fn ->
+        Server.new(executable: "/bin/true", env_policy: :minimal, env: :bad)
+      end
 
       overlaid =
         Server.new(executable: "/bin/true", env_policy: :minimal, env: %{"EXTRA" => "kept"})
@@ -63,6 +73,10 @@ defmodule LibTmux.ServerLifecycleTest do
       if original_secret,
         do: System.put_env(secret_key, original_secret),
         else: System.delete_env(secret_key)
+
+      if original_lc_secret,
+        do: System.put_env(lc_secret_key, original_lc_secret),
+        else: System.delete_env(lc_secret_key)
     end
   end
 

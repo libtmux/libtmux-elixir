@@ -90,9 +90,12 @@ a program started by tmux has finished.
 | Domain actions such as `LibTmux.Window.rename/4` | `{:ok, result}` only for completion, retaining value and evidence | Unsuccessful outcomes use `LibTmux.Action.CompletionError`; API and admitted execution errors retain their own types |
 | Domain bangs such as `LibTmux.Window.rename!/4` | Completed value | Raise the same errors with their evidence |
 | `LibTmux.Control.execute/3` and `LibTmux.Operation.await/2` | `{:ok, canonical_result}`, including failed, skipped and unknown outcomes | Outer errors describe execution context or waiting; their bangs raise those errors and return canonical outcomes unchanged |
-| `LibTmux.Selection.one/2` and `LibTmux.Selection.one_or_nil/2` | `{:ok, item}`, or allowed `{:ok, nil}` | Cardinality errors are tuples; bangs raise them. Predicate and coverage validation can raise in either form |
+| `LibTmux.Selection.one/2` and `LibTmux.Selection.one_or_nil/2` | `{:ok, item}`, or allowed `{:ok, nil}` | Cardinality, invalid filter criteria, and coverage errors all return `{:error, %LibTmux.Error{}}` |
+| `LibTmux.Selection.one!/2` and `LibTmux.Selection.one_or_nil!/2` | Matching item, or allowed `nil` | Raise `LibTmux.Error` for cardinality, invalid criteria, and coverage errors |
+| `LibTmux.Server.capabilities!/2`, `LibTmux.Option.{get!,set!}`, `LibTmux.Hook.{set!,show!}` | Unwrapped value | Raise `LibTmux.Error` |
 | Relationship helpers such as `LibTmux.Session.panes/2` | Ordered selection, or observation/nil for to-one relationships; no I/O | Identity, coverage and ambiguity errors raise |
 | `LibTmux.Control.with_connection/2` | `{:ok, callback_value}` after cleanup, even when that value is `{:error, reason}` | Startup errors return errors; callback raise/throw/exit propagates after cleanup. Unproved cleanup returns `LibTmux.Control.ScopeFailure` preserving the primary outcome |
+| `LibTmux.Control.with_connection!/2` | Callback value directly after cleanup (including a callback's own `{:error, reason}`) | Raises `LibTmux.Error` on startup failure or `LibTmux.Control.ScopeFailure` on unproved cleanup |
 
 - The [recovery example](recovery.md) handles lower-level execution and
   cleanup separately.

@@ -29,9 +29,9 @@ defmodule LibTmux.Session do
   - Focused: `active_window/2`
 
   **Creating a window.** Create a named detached window in the session through
-  one-shot execution. The completed value holds the new ID with `ref: nil`;
-  capture a fresh observation to obtain a reference. A Control connection is
-  unsupported, and a missing server is not started.
+  one-shot execution. The completed value holds the new ID and a verified bound
+  `LibTmux.Ref` (or `nil` if post-create incarnation confirmation fails). A
+  Control connection is unsupported, and a missing server is not started.
 
   - Create: `new_window/4`
   - Raise on failure: `new_window!/4`

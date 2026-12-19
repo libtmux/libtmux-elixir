@@ -16,10 +16,10 @@ defmodule LibTmux.Pane do
   - By ID: `LibTmux.Snapshot.fetch/3`
   - Reference: `LibTmux.Ref.from_observation/1`
 
-  **Splitting.** Split the pane and get the new pane's ID in the completed value.
-  A qualified Control connection also returns a bound reference; one-shot
-  execution returns `ref: nil`. The defaults are a vertical, detached split at
-  half size; options set the axis, size, directory and command.
+  **Splitting.** Split the pane and get the new pane's ID and verified bound
+  reference on either transport (or `ref: nil` if post-create incarnation
+  confirmation fails). The defaults are a vertical, detached split at half
+  size; options set the axis, size, directory and command.
 
   - Split: `split/3`
   - Raise on failure: `split!/3`

@@ -149,6 +149,21 @@ defmodule LibTmux.Control do
         when value: var
   def with_connection(options, callback), do: LibTmux.Control.Scope.run(options, callback)
 
+  @doc """
+  Runs `callback` with a scoped connection, returning its value directly or raising.
+
+  Raises `LibTmux.Error` on startup failure or `LibTmux.Control.ScopeFailure`
+  when cleanup cannot be proved. If `callback` itself returns `{:error, reason}`,
+  that tuple is returned directly without double-wrapping.
+  """
+  @spec with_connection!([scope_option()], (t() -> value)) :: value when value: var
+  def with_connection!(options, callback) do
+    case with_connection(options, callback) do
+      {:ok, value} -> value
+      {:error, error} -> raise error
+    end
+  end
+
   @doc false
   def scope_close(%__MODULE__{} = control, %Deadline{} = deadline) do
     :ok = Lifetime.shutdown(control.lifetime)

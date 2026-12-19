@@ -4,6 +4,35 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Default `:executable` via `System.find_executable("tmux")` in `Server.new/1`,
+  `Server.start/1`, and `Server.with_owned/1..2`, and add `env_policy`
+  (`:minimal | :inherit`) defaulting to `:minimal` on owned servers so host
+  secrets are not copied into tmux state. (#225)
+- Add `LibTmux.Ref.new!/3` and `LibTmux.Ref.from_observation!/1`, accept
+  observation structs or `LibTmux.Ref` directly across domain actions, options,
+  and hooks, and return verified bound refs from one-shot `Server.new_session`,
+  `Session.new_window`, and `Pane.split`. (#226)
+- Add a macro-free `LibTmux` facade module, `Control.with_connection!/2`,
+  `Server.capabilities!/2`, `Option.{get!,set!}`, and `Hook.{set!,show!}`.
+  (#227)
+
+### Changed
+
+- Split `lib/libtmux/entities.ex` into per-module files, extract shared
+  internal option validation, and redact `LibTmux.Program` and its startup
+  struct in `Inspect`. (#224)
+- Return `{:error, %LibTmux.Error{}}` from `Selection.one/2` and
+  `Selection.one_or_nil/2` on invalid filter criteria and coverage errors to
+  match their cardinality errors. (#227)
+
+### Fixed
+
+- Return `:timeout` instead of `:not_owned` when owned-daemon identity lookup
+  times out, and raise timeout errors in `OwnedTmux.borrowed_control_skip/1`.
+  (#224)
+
 ## libtmux 0.1.5 (2026-12-18)
 
 ### Added
