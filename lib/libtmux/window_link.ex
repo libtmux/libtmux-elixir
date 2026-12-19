@@ -44,13 +44,13 @@ defmodule LibTmux.WindowLink do
 
   See the [worked example](one-shot-actions.html#share-a-physical-window).
   """
-  @spec unlink(LibTmux.Action.connection(), target(), [LibTmux.Action.membership_option()]) ::
+  @spec unlink(LibTmux.Server.t(), target(), [LibTmux.Action.membership_option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def unlink(connection, ref, options \\ []),
     do: LibTmux.Action.run(:unlink_window, connection, ref, nil, options)
 
   @doc "Returns `:ok` for a completed unlink or raises the action error."
-  @spec unlink!(LibTmux.Action.connection(), target(), [
+  @spec unlink!(LibTmux.Server.t(), target(), [
           LibTmux.Action.membership_option()
         ]) :: :ok
   def unlink!(connection, ref, options \\ []),

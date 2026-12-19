@@ -29,9 +29,9 @@ defmodule LibTmux.Session do
   - Focused: `active_window/2`
 
   **Creating a window.** Create a named detached window in the session through
-  one-shot execution. The completed value holds the new ID and a verified bound
-  `LibTmux.Ref` (or `nil` if post-create incarnation confirmation fails). A
-  Control connection is unsupported, and a missing server is not started.
+  a Server or qualified Control connection. The completed value holds the new
+  ID and a verified bound `LibTmux.Ref` (or `nil` if post-create incarnation
+  confirmation fails). A missing server is not started.
 
   - Create: `new_window/4`
   - Raise on failure: `new_window!/4`
@@ -131,14 +131,14 @@ defmodule LibTmux.Session do
   @type target :: LibTmux.Ref.t() | t()
 
   @doc """
-  Creates a named detached window in an exact session through one-shot execution.
+  Creates a named detached window in an exact session through one-shot
+  execution or a qualified Control connection.
 
   Returns `{:ok, result}` on completion, with `%{id: window_id, ref: ref}`
   as its value, where `ref` is a verified bound `LibTmux.Ref` when daemon
   incarnation matches the target (otherwise `nil`). Accepts a session
   `LibTmux.Ref` or captured `LibTmux.Session`. Missing servers are not
-  started. Control connections are unsupported. tmux permits duplicate
-  window names.
+  started. tmux permits duplicate window names.
 
   Names, `timeout`, `cwd` and explicit `command` forms follow
   `LibTmux.Server.new_session/3`. The new window uses tmux's next available
@@ -153,7 +153,7 @@ defmodule LibTmux.Session do
   Session.new_window(server, session_ref, "logs", command: command)
   ```
   """
-  @spec new_window(LibTmux.Server.t(), target(), binary(), [
+  @spec new_window(LibTmux.Action.connection(), target(), binary(), [
           LibTmux.Action.creation_option()
         ]) ::
           {:ok, LibTmux.Action.result(LibTmux.Action.creation_value())}
@@ -162,7 +162,7 @@ defmodule LibTmux.Session do
     do: LibTmux.Action.run(:new_window, server, ref, name, options)
 
   @doc "Returns the created window value when `new_window/4` completes; raises the original error otherwise."
-  @spec new_window!(LibTmux.Server.t(), target(), binary(), [
+  @spec new_window!(LibTmux.Action.connection(), target(), binary(), [
           LibTmux.Action.creation_option()
         ]) ::
           LibTmux.Action.creation_value()

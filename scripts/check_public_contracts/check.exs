@@ -1,4 +1,5 @@
 LibTmux.Script.require!("types.exs", __DIR__)
+LibTmux.Script.require!("transports.exs", __DIR__)
 
 defmodule LibTmux.PublicContractCheck do
   @moduledoc false
@@ -75,6 +76,14 @@ defmodule LibTmux.PublicContractCheck do
         LibTmux.PublicTypeCheck.beams(Enum.map(modules, &elem(&1, 0)))
       )
 
+    module_names = Enum.map(modules, &elem(&1, 0))
+
+    transport_mismatches =
+      LibTmux.TransportSpecCheck.findings(
+        LibTmux.TransportSpecCheck.dispatch(),
+        require_action?: LibTmux.Action in module_names
+      )
+
     report = %{
       elixir: System.version(),
       otp: List.to_string(:erlang.system_info(:otp_release)),
@@ -84,6 +93,7 @@ defmodule LibTmux.PublicContractCheck do
       public_types: Enum.sum(Enum.map(rows, &length(&1.types))),
       missing: missing,
       private_types: private_types,
+      transport_mismatches: transport_mismatches,
       scope:
         "Compiled public declarations; coverage does not prove contract accuracy or compiler inference."
     }
@@ -99,5 +109,8 @@ defmodule LibTmux.PublicContractCheck do
     IO.puts(JSON.encode!(Map.drop(report, [:modules, :scope])))
     if missing != [], do: raise("public contract declarations are incomplete")
     if private_types != [], do: raise("public declarations name private types")
+
+    if transport_mismatches != [],
+      do: raise("public transport specs disagree with Action dispatch")
   end
 end

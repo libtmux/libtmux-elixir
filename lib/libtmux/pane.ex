@@ -314,14 +314,14 @@ defmodule LibTmux.Pane do
   Pane.capture(server, pane_ref, start_line: -100, max_bytes: 131_072)
   ```
   """
-  @spec capture(LibTmux.Action.connection(), target(), [capture_option()]) ::
+  @spec capture(LibTmux.Server.t(), target(), [capture_option()]) ::
           {:ok, LibTmux.Action.result(binary())}
           | {:error, LibTmux.Error.t() | LibTmux.Action.CompletionError.t()}
   def capture(connection, ref, options \\ []),
     do: LibTmux.Action.run(:capture, connection, ref, nil, options)
 
   @doc "Returns screen bytes when `capture/3` completes; raises API errors or `LibTmux.Action.CompletionError` otherwise."
-  @spec capture!(LibTmux.Action.connection(), target(), [capture_option()]) ::
+  @spec capture!(LibTmux.Server.t(), target(), [capture_option()]) ::
           binary()
   def capture!(connection, ref, options \\ []),
     do: connection |> capture(ref, options) |> LibTmux.Action.unwrap()
@@ -351,14 +351,14 @@ defmodule LibTmux.Pane do
 
   See the [worked receipt example](one-shot-actions.html).
   """
-  @spec wait_for_text(LibTmux.Action.connection(), target(), binary(), [text_wait_option()]) ::
+  @spec wait_for_text(LibTmux.Server.t(), target(), binary(), [text_wait_option()]) ::
           {:ok, LibTmux.Action.result(binary())}
           | {:error, LibTmux.Error.t() | LibTmux.Action.CompletionError.t()}
   def wait_for_text(connection, ref, text, options \\ []),
     do: LibTmux.Action.wait_for_text(connection, ref, text, options)
 
   @doc "Returns matching screen bytes or raises the error from `wait_for_text/4`."
-  @spec wait_for_text!(LibTmux.Action.connection(), target(), binary(), [
+  @spec wait_for_text!(LibTmux.Server.t(), target(), binary(), [
           text_wait_option()
         ]) ::
           binary()
@@ -375,25 +375,25 @@ defmodule LibTmux.Pane do
           | {:cwd, binary()}
           | {:command, :default | {:shell, binary()} | {:argv, nonempty_list(binary())}}
 
-  @doc "Selects an exact pane through one-shot execution."
-  @spec select(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
+  @doc "Selects an exact pane through a Server or qualified Control connection."
+  @spec select(LibTmux.Action.connection(), target(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def select(connection, ref, options \\ []),
     do: LibTmux.Action.run(:select_pane, connection, ref, nil, options)
 
   @doc "Returns `:ok` when `select/3` completes; raises otherwise."
-  @spec select!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
+  @spec select!(LibTmux.Action.connection(), target(), [LibTmux.Action.option()]) :: :ok
   def select!(connection, ref, options \\ []),
     do: connection |> select(ref, options) |> LibTmux.Action.unwrap()
 
   @doc "Swaps two exact physical panes on the same server incarnation."
-  @spec swap(LibTmux.Server.t(), target(), target(), [swap_option()]) ::
+  @spec swap(LibTmux.Action.connection(), target(), target(), [swap_option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def swap(connection, source, destination, options \\ []),
     do: LibTmux.Action.run(:swap_pane, connection, source, destination, options)
 
   @doc "Returns `:ok` when `swap/4` completes; raises otherwise."
-  @spec swap!(LibTmux.Server.t(), target(), target(), [swap_option()]) :: :ok
+  @spec swap!(LibTmux.Action.connection(), target(), target(), [swap_option()]) :: :ok
   def swap!(connection, source, destination, options \\ []),
     do: connection |> swap(source, destination, options) |> LibTmux.Action.unwrap()
 

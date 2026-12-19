@@ -45,10 +45,20 @@ defmodule LibTmux.DomainActionsTest do
              Server.new_session(oversized, "work")
 
     control = %Control{owner: self(), view: make_ref(), lifetime: nil, endpoint: %{}}
+    {:ok, pane_ref} = Ref.new(:pane, "%0", "instance")
+    {:ok, link_ref} = Ref.new(:window_link, {"$0", 0, "@0"}, "instance")
 
     for result <- [
           Server.new_session(control, "work"),
           Session.new_window(control, session, "logs")
+        ] do
+      assert {:error, %{kind: :connection_lost, certainty: :no_write}} = result
+    end
+
+    for result <- [
+          Pane.capture(control, pane_ref),
+          Pane.respawn(control, pane_ref),
+          Window.move(control, link_ref, session, 2)
         ] do
       assert {:error, %{kind: :unsupported_transport, certainty: :no_write}} = result
     end

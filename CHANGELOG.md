@@ -4,6 +4,27 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Add `Window.{select,select_layout,move,swap,rotate}`,
+  `Pane.{select,swap,respawn,clear_history}`, `Server.wait_for/3`,
+  `Server.wait_for_command/2`, and matching `LibTmux` facade delegates; update
+  the `send_keys`, `watch_window`, `move_window`, and `set_layout` examples to
+  remove raw `Command.new/2` calls. (#233)
+- Add `LibTmux.Buffer.{set,get,paste,delete,list}` and bang variants for
+  binary-safe payloads larger than 995 bytes using private `0700`/`0600` temp
+  files. (#234)
+- Admit `new_session`, `new_window`, `select_window`, `select_layout`,
+  `move_window`, `select_pane`, and `swap_pane` on qualified `Control`
+  connections, and enforce transport `@spec` agreement in
+  `scripts/check_public_contracts.exs`. (#235)
+
+### Changed
+
+- Narrow one-shot-only action `@spec`s (`Window.link`, `WindowLink.unlink`,
+  `Pane.capture`, `Pane.wait_for_text`, `LibTmux.capture`, and
+  `LibTmux.wait_for_text`) to `LibTmux.Server.t()`. (#235)
+
 ## libtmux 0.1.6 (2026-12-18)
 
 ### Added

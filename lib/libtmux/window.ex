@@ -161,7 +161,7 @@ defmodule LibTmux.Window do
   See the [worked example](one-shot-actions.html#share-a-physical-window).
   """
   @spec link(
-          LibTmux.Action.connection(),
+          LibTmux.Server.t(),
           target(),
           LibTmux.Session.target(),
           0..2_147_483_647,
@@ -172,7 +172,7 @@ defmodule LibTmux.Window do
 
   @doc "Returns `:ok` for a completed link or raises the action error."
   @spec link!(
-          LibTmux.Action.connection(),
+          LibTmux.Server.t(),
           target(),
           LibTmux.Session.target(),
           0..2_147_483_647,
@@ -221,31 +221,39 @@ defmodule LibTmux.Window do
   @typedoc "Options for `rotate/3`."
   @type rotate_option :: LibTmux.Action.option() | {:direction, :down | :up}
 
-  @doc "Selects an exact window through one-shot execution."
-  @spec select(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) ::
+  @doc "Selects an exact window through a Server or qualified Control connection."
+  @spec select(LibTmux.Action.connection(), target(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def select(connection, ref, options \\ []),
     do: LibTmux.Action.run(:select_window, connection, ref, nil, options)
 
   @doc "Returns `:ok` when `select/3` completes; raises otherwise."
-  @spec select!(LibTmux.Server.t(), target(), [LibTmux.Action.option()]) :: :ok
+  @spec select!(LibTmux.Action.connection(), target(), [LibTmux.Action.option()]) :: :ok
   def select!(connection, ref, options \\ []),
     do: connection |> select(ref, options) |> LibTmux.Action.unwrap()
 
   @doc "Applies a preset or explicit tmux layout to an exact window."
-  @spec select_layout(LibTmux.Server.t(), target(), layout(), [LibTmux.Action.option()]) ::
+  @spec select_layout(LibTmux.Action.connection(), target(), layout(), [LibTmux.Action.option()]) ::
           {:ok, LibTmux.Action.result(:ok)} | {:error, LibTmux.Action.error()}
   def select_layout(connection, ref, layout, options \\ []),
     do: LibTmux.Action.run(:select_layout, connection, ref, layout, options)
 
   @doc "Returns `:ok` when `select_layout/4` completes; raises otherwise."
-  @spec select_layout!(LibTmux.Server.t(), target(), layout(), [LibTmux.Action.option()]) :: :ok
+  @spec select_layout!(LibTmux.Action.connection(), target(), layout(), [LibTmux.Action.option()]) ::
+          :ok
   def select_layout!(connection, ref, layout, options \\ []),
     do: connection |> select_layout(ref, layout, options) |> LibTmux.Action.unwrap()
 
-  @doc "Moves a window or observed link to `index` in `destination` session."
+  @doc """
+  Moves a window or observed link to `index` in `destination` session.
+
+  A physical `LibTmux.Window` / `LibTmux.Ref` (`:window`) is admitted on both
+  `Server` and qualified `Control` connections. An observed `WindowLink` uses
+  `if-shell` guards on `Server` to verify the source tuple and reject grouped
+  sessions; passing a `WindowLink` on `Control` returns `:unsupported_transport`.
+  """
   @spec move(
-          LibTmux.Server.t(),
+          LibTmux.Action.connection(),
           target() | LibTmux.WindowLink.target(),
           LibTmux.Session.target(),
           0..2_147_483_647,
@@ -256,7 +264,7 @@ defmodule LibTmux.Window do
 
   @doc "Returns `:ok` when `move/5` completes; raises otherwise."
   @spec move!(
-          LibTmux.Server.t(),
+          LibTmux.Action.connection(),
           target() | LibTmux.WindowLink.target(),
           LibTmux.Session.target(),
           0..2_147_483_647,

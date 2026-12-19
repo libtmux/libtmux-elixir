@@ -49,6 +49,9 @@ defmodule LibTmux.Control do
   @doc false
   def native_helper(%__MODULE__{endpoint: endpoint}), do: endpoint[:native_helper]
 
+  @doc false
+  def server_instance(%__MODULE__{endpoint: endpoint}), do: endpoint.instance
+
   @typedoc "Explicit attachment policy and bounded startup settings; capacities count slots and timeouts use milliseconds."
   @type start_option ::
           {:server, LibTmux.Server.t()}

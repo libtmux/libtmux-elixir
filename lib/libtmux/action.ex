@@ -112,31 +112,69 @@ defmodule LibTmux.Action do
     main_vertical: "main-vertical",
     tiled: "tiled"
   }
-  @one_shot_only [
-    :capture,
+  @control_admitted [
     :new_session,
     :new_window,
+    :split,
+    :rename_session,
+    :rename_window,
+    :resize_pane,
+    :resize_window,
+    :send_text,
+    :send_keys,
+    :select_window,
+    :select_layout,
+    :move_window,
+    :select_pane,
+    :swap_pane
+  ]
+  @one_shot_only [
+    :capture,
+    :wait_for_text,
     :link_window,
     :unlink_window,
     :kill_server,
     :kill_session,
     :kill_window,
     :kill_pane,
-    :select_window,
-    :select_layout,
-    :move_window,
     :swap_window,
     :rotate_window,
-    :select_pane,
-    :swap_pane,
     :respawn_pane,
     :clear_history,
     :wait_for
   ]
 
   @doc false
+  def control_admitted_actions, do: @control_admitted
+
+  @doc false
+  def one_shot_only_actions, do: @one_shot_only
+
+  @doc false
   def run(kind, %Control{}, _target, _value, _options) when kind in @one_shot_only,
     do: failure(:unsupported_transport)
+
+  def run(:new_session, %Control{} = control, nil, name, options) do
+    entered_at = System.monotonic_time(:millisecond)
+
+    with {:ok, deadline, options} <- prepare_options(options, entered_at),
+         {:ok, _command} <-
+           command(
+             :new_session,
+             nil,
+             name,
+             options,
+             nil,
+             :control,
+             Control.native_helper(control)
+           ),
+         request = Request.action(:new_session, nil, name, options),
+         {:ok, result} <- Control.execute_deadline(control, request, deadline) do
+      {:ok, result(result, :control, action_value(:new_session, result))}
+      |> created_control_session(control)
+      |> require_completion()
+    end
+  end
 
   def run(:kill_server, %Server{} = server, nil, nil, options) do
     entered_at = System.monotonic_time(:millisecond)
@@ -389,7 +427,8 @@ defmodule LibTmux.Action do
 
     with :ok <- target(kind, target, instance),
          :ok <- session(options[:session], instance),
-         :ok <- lane(kind, value, lane) do
+         :ok <- lane(kind, value, lane),
+         :ok <- target_lane(kind, target, lane) do
       command = build(kind, target, value, options, lane)
       if lane == :one_shot, do: validate_argv!(command)
       {:ok, command}
@@ -544,13 +583,87 @@ defmodule LibTmux.Action do
 
   defp lane(_kind, _value, _lane), do: :ok
 
+  defp target_lane(:move_window, %Ref{entity: :window_link}, :control),
+    do: failure(:unsupported_transport)
+
+  defp target_lane(_kind, _target, _lane), do: :ok
+
   defp target_string(%Ref{entity: :session, id: id}, nil), do: id
   defp target_string(%Ref{entity: :pane, id: id}, %Ref{id: session}), do: session <> ":." <> id
   defp target_string(%Ref{entity: :window, id: id}, %Ref{id: session}), do: session <> ":" <> id
   defp target_string(%Ref{id: id}, nil), do: id
 
-  defp build(kind, target, value, options, _lane) when kind != :split,
-    do: build(kind, target, value, options)
+  defp build(kind, target, value, options, _lane)
+       when kind not in [:split, :new_session, :new_window, :move_window],
+       do: build(kind, target, value, options)
+
+  defp build(
+         :move_window,
+         %Ref{entity: :window_link, id: {session_id, idx, window_id}} = source,
+         {%Ref{entity: :session} = destination, index},
+         options,
+         :one_shot
+       ) do
+    case Ref.validate(destination, source.server_instance) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
+    source_target = session_id <> ":" <> window_index!(idx)
+    dest_session = destination.id <> ":"
+    dest_target = dest_session <> window_index!(index)
+
+    args =
+      flag(options[:detached], "-d", :detached) ++
+        flag(options[:kill_existing], "-k", :kill_existing) ++
+        ["-s", source_target, "-t", dest_target]
+
+    move = new_command!("move-window", args)
+
+    binding =
+      ~S"#{==:#{session_id}:#{window_index}:#{window_id}," <>
+        source_target <> ":" <> window_id <> "}"
+
+    grouped = Server.probe_command({:literal, @grouped_reply})
+    stale = Server.probe_command({:literal, @stale_link_reply})
+
+    dest_checked = guarded_membership(dest_session, @ungrouped_session, move, grouped)
+    src_checked = guarded_membership(source_target, @ungrouped_session, dest_checked, grouped)
+    guarded_membership(source_target, binding, src_checked, stale)
+  end
+
+  defp build(:move_window, source, destination, options, _lane),
+    do: build(:move_window, source, destination, options)
+
+  defp build(kind, target, name, options, lane) when kind in [:new_session, :new_window] do
+    name = name!(name)
+
+    unless options[:command] == :default or match?({:shell, _}, options[:command]) or
+             match?({:argv, _}, options[:command]),
+           do:
+             invalid!(
+               [:options, :command],
+               "creation expects :default, {:shell, bytes} or {:argv, arguments}"
+             )
+
+    {command, args, field} =
+      case kind do
+        :new_session -> {"new-session", ["-s", name], "session_id"}
+        :new_window -> {"new-window", ["-t", target.id <> ":", "-n", name], "window_id"}
+      end
+
+    format =
+      if lane == :control,
+        do: "\#{" <> field <> "}",
+        else: "\#{" <> field <> "}\t\#{pid}\t\#{start_time}"
+
+    new_command!(
+      command,
+      ["-d", "-P", "-F", format | args] ++
+        cwd_args(options[:cwd]) ++
+        ["--" | pane_command!(options[:command], options[:native_helper])]
+    )
+  end
 
   defp build(:split, target, evidence, options, lane) do
     axis =
@@ -698,33 +811,6 @@ defmodule LibTmux.Action do
        when kind in [:kill_session, :kill_window, :kill_pane] do
     command = kind |> Atom.to_string() |> String.replace("_", "-")
     new_command!(command, ["-t", target_string(target, options[:session])])
-  end
-
-  defp build(kind, target, name, options) when kind in [:new_session, :new_window] do
-    name = name!(name)
-
-    unless options[:command] == :default or match?({:shell, _}, options[:command]) or
-             match?({:argv, _}, options[:command]),
-           do:
-             invalid!(
-               [:options, :command],
-               "creation expects :default, {:shell, bytes} or {:argv, arguments}"
-             )
-
-    {command, args, field} =
-      case kind do
-        :new_session -> {"new-session", ["-s", name], "session_id"}
-        :new_window -> {"new-window", ["-t", target.id <> ":", "-n", name], "window_id"}
-      end
-
-    format = "\#{" <> field <> "}\t\#{pid}\t\#{start_time}"
-
-    new_command!(
-      command,
-      ["-d", "-P", "-F", format | args] ++
-        cwd_args(options[:cwd]) ++
-        ["--" | pane_command!(options[:command], options[:native_helper])]
-    )
   end
 
   defp build(:send_text, target, bytes, options) do
@@ -1194,11 +1280,12 @@ defmodule LibTmux.Action do
 
   defp decode(:capture, bytes), do: {:ok, bytes}
 
-  defp decode(:unlink_window, @stale_link_reply <> "\n"),
+  defp decode(kind, @stale_link_reply <> "\n") when kind in [:unlink_window, :move_window],
     do: {:error, %Error{kind: :stale_target, phase: :command, certainty: :no_write}}
 
-  defp decode(kind, @grouped_reply <> "\n") when kind in [:link_window, :unlink_window],
-    do: {:error, %Error{kind: :grouped_session, phase: :command, certainty: :no_write}}
+  defp decode(kind, @grouped_reply <> "\n")
+       when kind in [:link_window, :unlink_window, :move_window],
+       do: {:error, %Error{kind: :grouped_session, phase: :command, certainty: :no_write}}
 
   defp decode(kind, bytes) when kind in [:split, :new_session, :new_window] do
     with [line, ""] <- :binary.split(bytes, "\n"),
@@ -1215,9 +1302,33 @@ defmodule LibTmux.Action do
   defp decode(_kind, ""), do: {:ok, :ok}
   defp decode(_kind, _bytes), do: invalid_reply()
 
-  defp action_value(:split, %{outcome: :completed, lines: [id]}), do: id
+  defp action_value(kind, %{outcome: :completed, lines: [id]})
+       when kind in [:split, :new_session, :new_window],
+       do: id
+
   defp action_value(_kind, %{outcome: :completed}), do: :ok
   defp action_value(_kind, _result), do: nil
+
+  defp created_control_session(
+         {:ok, %{outcome: :completed, transport: :control, value: id} = result},
+         control
+       ) do
+    ref =
+      case Control.server_instance(control) do
+        instance when is_binary(instance) ->
+          case Ref.new(:session, id, instance) do
+            {:ok, ref} -> ref
+            _ -> nil
+          end
+
+        _ ->
+          nil
+      end
+
+    {:ok, %{result | value: %{id: id, ref: ref}}}
+  end
+
+  defp created_control_session(result, _control), do: result
 
   defp bind_created_session(
          {:ok, %{outcome: :completed, value: {id, pid, _started}} = result},
@@ -1264,10 +1375,11 @@ defmodule LibTmux.Action do
 
   defp created_value(
          {:ok, %{outcome: :completed, transport: :control, value: id} = result},
-         :split,
+         kind,
          %Ref{server_instance: instance}
-       ) do
-    {:ok, ref} = Ref.new(:pane, id, instance)
+       )
+       when kind in [:split, :new_window] do
+    {:ok, ref} = Ref.new(created_entity(kind), id, instance)
     {:ok, %{result | value: %{id: id, ref: ref}}}
   end
 
