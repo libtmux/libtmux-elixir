@@ -4,6 +4,20 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+## libtmux 0.2.2 (2026-12-19)
+
+### Fixed
+
+- Remove hidden-module reference in `CHANGELOG.md` that caused
+  `mix docs --warnings-as-errors` to fail during `v0.2.1` Hex publication.
+
+### Changed
+
+- Reuse `Common.response_limit/1` in `LibTmux.Query` instead of keeping a
+  private copy.
+- Add a tool catalogue table and a JSON-RPC `query_entities` example to
+  `packages/mcp/README.md`.
+
 ## libtmux 0.2.1 (2026-12-18)
 
 ### Changed
@@ -12,8 +26,8 @@ Notable changes to `libtmux`.
   `Control.Router` with next-deadline scheduling (`idle?/2` produces 0 idle
   `:sweep` wakeups over 500 ms; explicit `:wake` signals from
   `Control.request_close/1` and `Control.admit/4` keep closure and abandoned
-  lease cleanup prompt). Extract `LibTmux.Capture.Common` and eagerly validate
-  `:timeout` and `:deadline` in `Query.budget/2`. (#249)
+  lease cleanup prompt). Extract shared capture/query helpers and eagerly
+  validate `:timeout` and `:deadline` in `Query.budget/2`. (#249)
 - Reset and unblock `SIGCHLD` and termination signals via `sigprocmask` in
   `c_src/owned_io.c` children before `execve`/`execv`. Keep Linux `prctl`,
   `O_PATH`, `SO_PEERCRED`, and `pipe2` paths under `#if defined(__linux__)`
