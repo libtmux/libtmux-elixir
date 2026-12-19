@@ -291,4 +291,15 @@ defmodule LibTmux.QueryTest do
       assert fb_diag.fallbacks != []
     end)
   end
+
+  test "budget/2 eagerly validates timeout and deadline types" do
+    q = Query.panes()
+    assert_raise ArgumentError, fn -> Query.budget(q, timeout: -1) end
+    assert_raise ArgumentError, fn -> Query.budget(q, timeout: "1000") end
+    assert_raise ArgumentError, fn -> Query.budget(q, deadline: 123) end
+
+    assert_raise ArgumentError, fn ->
+      Query.budget(q, timeout: 100, deadline: LibTmux.Deadline.new(100))
+    end
+  end
 end

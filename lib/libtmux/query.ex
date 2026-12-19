@@ -61,7 +61,7 @@ defmodule LibTmux.Query do
     Snapshot
   }
 
-  alias LibTmux.Capture.Row
+  alias LibTmux.Capture.{Common, Row}
   alias LibTmux.Server.Probe
 
   @enforce_keys [:entity]
@@ -173,8 +173,8 @@ defmodule LibTmux.Query do
   """
   @spec budget(t(), [Capture.option()]) :: t()
   def budget(%__MODULE__{} = query, options) when is_list(options) do
-    merged = merge_budget_options(query.budgets, options)
-    _validated = validate_budgets!(merged)
+    merged = Common.merge_budget_options(query.budgets, options)
+    _validated = Common.validate_budgets!(merged)
     %{query | budgets: merged}
   end
 
@@ -238,8 +238,8 @@ defmodule LibTmux.Query do
   end
 
   defp execute_snapshot(%__MODULE__{} = query, %Server{} = server, options) do
-    merged = merge_budget_options(query.budgets, options)
-    opts = validate_budgets!(merged)
+    merged = Common.merge_budget_options(query.budgets, options)
+    opts = Common.validate_budgets!(merged)
 
     deadline =
       Keyword.get_lazy(opts, :deadline, fn ->
@@ -262,48 +262,6 @@ defmodule LibTmux.Query do
     }
 
     attempt(plan, state, 1)
-  end
-
-  defp merge_budget_options(base, override) do
-    if Keyword.has_key?(override, :deadline) and Keyword.has_key?(override, :timeout),
-      do: raise(ArgumentError, "pass a deadline or timeout, not both")
-
-    base =
-      cond do
-        Keyword.has_key?(override, :deadline) -> Keyword.delete(base, :timeout)
-        Keyword.has_key?(override, :timeout) -> Keyword.delete(base, :deadline)
-        true -> base
-      end
-
-    Keyword.merge(base, override)
-  end
-
-  defp validate_budgets!(options) do
-    if Keyword.has_key?(options, :deadline) and Keyword.has_key?(options, :timeout),
-      do: raise(ArgumentError, "pass a deadline or timeout, not both")
-
-    opts =
-      Keyword.validate!(options, [
-        :deadline,
-        :timeout,
-        attempts: 2,
-        max_entities: 1024,
-        max_commands: 512,
-        max_bytes: 8_388_608,
-        max_response_bytes: 65_536
-      ])
-
-    unless opts[:attempts] in 1..3 and
-             Enum.all?([:max_entities, :max_commands, :max_bytes, :max_response_bytes], fn key ->
-               is_integer(opts[key]) and opts[key] > 0
-             end),
-           do:
-             raise(
-               ArgumentError,
-               "query budgets must be positive integers; attempts must be 1..3"
-             )
-
-    opts
   end
 
   defp compile_plan(%__MODULE__{entity: root, fields: fields, include: include, filters: filters}) do
@@ -463,17 +421,7 @@ defmodule LibTmux.Query do
     end
   end
 
-  defp retryable?(%Error{kind: kind})
-       when kind in [
-              :topology_changed,
-              :inconsistent_snapshot,
-              :conflicting_rows,
-              :conflicting_link
-            ],
-       do: true
-
-  defp retryable?(%Error{kind: :command_error, details: %{code: :not_found}}), do: true
-  defp retryable?(_error), do: false
+  defp retryable?(error), do: Common.retryable?(error)
 
   defp fetch_entity(entity, fields, state, attempt) do
     {scalars, strings} = split_fields(entity, fields)

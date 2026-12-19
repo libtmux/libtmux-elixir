@@ -348,6 +348,7 @@ defmodule LibTmux.Control do
              mode: mode
            ) do
       %Operation{} = operation = Operation.bind(template, lease)
+      send(endpoint.manager, :wake)
       publish(control, endpoint, lease, request, deadline)
       {:ok, operation}
     else
@@ -455,7 +456,9 @@ defmodule LibTmux.Control do
             failure(:cleanup_unknown)
 
           _ ->
-            Lifetime.revoke(control.lifetime, endpoint.generation)
+            res = Lifetime.revoke(control.lifetime, endpoint.generation)
+            send(endpoint.manager, :wake)
+            res
         end
       end
 
