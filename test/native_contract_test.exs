@@ -366,6 +366,26 @@ defmodule LibTmux.NativeContractTest do
     {peer, Processes.identity!(text |> String.trim() |> String.to_integer())}
   end
 
+  test "spawned children inherit unblocked default SIGCHLD" do
+    if :os.type() == {:unix, :linux} do
+      assert {:ok, %{exit_status: 0, stdout: out}} =
+               LibTmux.Transport.OneShot.run(
+                 "/bin/sh",
+                 ["-c", "grep -E '^(SigBlk|SigIgn):' /proc/self/status"],
+                 timeout: 2_000,
+                 max_total_bytes: 4_096
+               )
+
+      sigchld_bit = Bitwise.bsl(1, 16)
+
+      for line <- String.split(out, "\n", trim: true) do
+        [key, hex] = String.split(line, ~r/\s+/, parts: 2, trim: true)
+        {mask, ""} = Integer.parse(String.trim(hex), 16)
+        assert Bitwise.band(mask, sigchld_bit) == 0, "#{key} has SIGCHLD set: #{hex}"
+      end
+    end
+  end
+
   defp wait_for_terminal(peer) do
     case HelperPeer.receive_frame(peer) do
       <<?E, _::binary>> = terminal -> terminal

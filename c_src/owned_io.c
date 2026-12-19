@@ -1,5 +1,16 @@
+#if defined(__linux__)
 #define _GNU_SOURCE
 #include <sys/prctl.h>
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#else
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include <sys/resource.h>
+#else
+#error "unsupported platform for libtmux_io"
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -106,7 +117,62 @@ static int nonblock(int fd) {
     return flags == -1 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+static void reset_child_signals(void) {
+    sigset_t empty;
+    sigemptyset(&empty);
+    (void)sigprocmask(SIG_SETMASK, &empty, NULL);
+    signal(SIGCHLD, SIG_DFL);
+    signal(SIGTERM, SIG_DFL);
+    signal(SIGHUP, SIG_DFL);
+    signal(SIGINT, SIG_DFL);
+    signal(SIGQUIT, SIG_DFL);
+    signal(SIGPIPE, SIG_DFL);
+}
+
+static int create_pipe(int fds[2], int nonblocking, int pipe_size) {
+#if defined(__linux__)
+    int flags = O_CLOEXEC | (nonblocking ? O_NONBLOCK : 0);
+    if (pipe2(fds, flags) == -1) return -1;
+    if (pipe_size > 0 && fcntl(fds[0], F_SETPIPE_SZ, pipe_size) == -1) {
+        int saved = errno;
+        close_fd(&fds[0]); close_fd(&fds[1]);
+        errno = saved;
+        return -1;
+    }
+    return 0;
+#else
+    (void)pipe_size;
+    if (pipe(fds) == -1) return -1;
+    if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) == -1 ||
+        fcntl(fds[1], F_SETFD, FD_CLOEXEC) == -1 ||
+        (nonblocking && (nonblock(fds[0]) == -1 || nonblock(fds[1]) == -1))) {
+        int saved = errno;
+        close_fd(&fds[0]); close_fd(&fds[1]);
+        errno = saved;
+        return -1;
+    }
+    return 0;
+#endif
+}
+
+static int set_subreaper(void) {
+#if defined(__linux__)
+    return prctl(PR_SET_CHILD_SUBREAPER, 1);
+#else
+    return 0;
+#endif
+}
+
+static int set_pdeathsig(void) {
+#if defined(__linux__)
+    return prctl(PR_SET_PDEATHSIG, SIGKILL);
+#else
+    return 0;
+#endif
+}
+
 static int child_fds(int keep) {
+#if defined(__linux__)
     DIR *directory = opendir("/proc/self/fd");
     if (!directory) return -1;
     int own = dirfd(directory);
@@ -118,6 +184,14 @@ static int child_fds(int keep) {
     }
     closedir(directory);
     return 0;
+#else
+    struct rlimit lim;
+    long max_fd = getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur < 4096
+        ? (long)lim.rlim_cur : 4096;
+    for (int fd = 3; fd < (int)max_fd; fd++)
+        if (fd != keep) close(fd);
+    return 0;
+#endif
 }
 
 static char *take_string(const unsigned char **at, size_t *left) {
@@ -160,8 +234,7 @@ static void launch(struct state *s, const unsigned char *body, size_t size) {
     }
     if (left) goto bad;
     for (int i = 0; i < 4; i++) {
-        if (pipe2(pipes[i], O_CLOEXEC) == -1) { error = errno; goto bad; }
-        if (fcntl(pipes[i][0], F_SETPIPE_SZ, 8192) == -1) { error = errno; goto bad; }
+        if (create_pipe(pipes[i], 0, 8192) == -1) { error = errno; goto bad; }
     }
     s->child = fork();
     if (s->child == -1) { s->child = 0; error = errno; goto bad; }
@@ -172,8 +245,7 @@ static void launch(struct state *s, const unsigned char *body, size_t size) {
             dup2(pipes[1][1], STDOUT_FILENO) == -1 ||
             dup2(pipes[2][1], STDERR_FILENO) == -1) goto exec_error;
         if (child_fds(error_fd) == -1) goto exec_error;
-        signal(SIGCHLD, SIG_DFL); signal(SIGTERM, SIG_DFL);
-        signal(SIGHUP, SIG_DFL); signal(SIGINT, SIG_DFL); signal(SIGPIPE, SIG_DFL);
+        reset_child_signals();
         execve(args[0], args, environment);
 exec_error:
         error = errno;
@@ -293,6 +365,7 @@ static void write_child(struct state *s) {
 }
 
 static void kill_adopted(void) {
+#if defined(__linux__)
     char path[80];
     snprintf(path, sizeof path, "/proc/self/task/%ld/children", (long)getpid());
     FILE *file = fopen(path, "re");
@@ -303,6 +376,7 @@ static void kill_adopted(void) {
         if (child > 0) (void)kill((pid_t)child, SIGKILL);
     }
     fclose(file);
+#endif
 }
 
 static void lifecycle(struct state *s) {
@@ -373,7 +447,18 @@ static int connect_unix(const char *path, int flags) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     if (strlen(path) >= sizeof address.sun_path) return -1;
     strcpy(address.sun_path, path);
+#if defined(__linux__)
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | flags, 0);
+#else
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd != -1) {
+        if (fcntl(fd, F_SETFD, FD_CLOEXEC) == -1 ||
+            ((flags & O_NONBLOCK) && nonblock(fd) == -1)) {
+            close(fd);
+            return -1;
+        }
+    }
+#endif
     if (fd == -1) return -1;
     if (connect(fd, (struct sockaddr *)&address, sizeof address) == -1) {
         close(fd); return -1;
@@ -381,6 +466,7 @@ static int connect_unix(const char *path, int flags) {
     return fd;
 }
 
+#if defined(__linux__)
 static int control_number(const char *text, uint64_t *value) {
     if (*text < '0' || *text > '9') return -1;
     char *end;
@@ -414,6 +500,7 @@ static int control_start_ticks(pid_t pid, uint64_t *ticks) {
     *end = '\0';
     return control_number(field, ticks);
 }
+#endif
 
 static int control_failure(const char *reason) {
     fprintf(stderr, "libtmux_io: %s\n", reason);
@@ -421,6 +508,7 @@ static int control_failure(const char *reason) {
 }
 
 static int control_client(const char *pid, const char *start, const char *path, char **argv) {
+#if defined(__linux__)
     uint64_t expected_pid, expected_ticks;
     if (control_number(pid, &expected_pid) == -1 || expected_pid > INT_MAX ||
         control_number(start, &expected_ticks) == -1 || path[0] != '/' ||
@@ -455,6 +543,10 @@ static int control_client(const char *pid, const char *start, const char *path, 
     argv[3] = pinned_path;
     execv(argv[0], argv);
     return control_failure("cannot execute tmux client");
+#else
+    (void)pid; (void)start; (void)path; (void)argv;
+    return control_failure("borrowed control pinning requires Linux O_PATH and SO_PEERCRED");
+#endif
 }
 
 /* A tmux pane runs this launcher before it runs the application. The
@@ -472,10 +564,11 @@ static int program_command(int fd, int timeout) {
 static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
                          pid_t supervisor, int exec_error) {
     int error;
-    signal(SIGCHLD, SIG_DFL); signal(SIGTERM, SIG_DFL);
-    signal(SIGHUP, SIG_DFL); signal(SIGINT, SIG_DFL);
-    signal(SIGQUIT, SIG_DFL); signal(SIGPIPE, SIG_DFL);
-    if (prctl(PR_SET_PDEATHSIG, SIGKILL) == -1) goto failed;
+    reset_child_signals();
+#if !defined(__linux__)
+    if (setpgid(0, 0) == -1) goto failed;
+#endif
+    if (set_pdeathsig() == -1) goto failed;
     if (getppid() != supervisor) _exit(122);
     if (child_fds(exec_error) == -1) goto failed;
     if (*cwd != '\0' && (chdir(cwd) == -1 || setenv("PWD", cwd, 1) == -1)) goto failed;
@@ -507,10 +600,18 @@ static int program_wait(pid_t child, int socket_fd, int launcher_fd, int *status
         if (reaped == child) return 0;
         if (reaped < 0 && errno != EINTR) return -1;
         if (escalate == 0 && (command != 0 || now_ms() >= lifetime)) {
+#if defined(__linux__)
             (void)kill(child, SIGTERM);
+#else
+            (void)kill(-child, SIGTERM);
+#endif
             escalate = now_ms() + 250;
         } else if (escalate > 0 && abandon == 0 && now_ms() >= escalate) {
+#if defined(__linux__)
             (void)kill(child, SIGKILL);
+#else
+            (void)kill(-child, SIGKILL);
+#endif
             abandon = now_ms() + 750;
         } else if (abandon > 0 && now_ms() >= abandon) {
             return 1;
@@ -535,7 +636,7 @@ static int program_reap(void) {
 static int program_supervise(int fd, int launcher, const char *cwd,
                              char **env, size_t env_count, char **argv) {
     int report[2];
-    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1 || pipe2(report, O_CLOEXEC) == -1) {
+    if (set_subreaper() == -1 || create_pipe(report, 0, 0) == -1) {
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
     pid_t supervisor = getpid();
@@ -569,7 +670,7 @@ static int program_pane(const char *path, const char *cwd, char **env,
                         size_t env_count, char **argv) {
     signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
-    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1) return 122;
+    if (set_subreaper() == -1) return 122;
     int fd = connect_unix(path, 0);
     if (fd == -1) return 122;
     if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
@@ -577,7 +678,7 @@ static int program_pane(const char *path, const char *cwd, char **env,
 
     /* Keep the application subreaper alive if tmux loses its pane process. */
     int lifetime[2];
-    if (pipe2(lifetime, O_CLOEXEC) == -1) {
+    if (create_pipe(lifetime, 0, 0) == -1) {
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
     pid_t supervisor = fork();
@@ -624,9 +725,8 @@ int main(int argc, char **argv) {
     struct state s = {0};
     s.child_in = s.exec_fd = s.streams[0] = s.streams[1] = -1;
     s.input_need = 2; s.deadline = now_ms() + 750;
-    if (prctl(PR_SET_CHILD_SUBREAPER, 1) == -1 || pipe2(s.signals, O_CLOEXEC | O_NONBLOCK) == -1)
+    if (set_subreaper() == -1 || create_pipe(s.signals, 1, 4096) == -1)
         return 122;
-    if (fcntl(s.signals[0], F_SETPIPE_SZ, 4096) == -1) return 122;
     signal_write = s.signals[1];
     struct sigaction action = {0};
     action.sa_handler = signal_event; sigemptyset(&action.sa_mask);
