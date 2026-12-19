@@ -191,6 +191,7 @@ defmodule LibTmux.MixProject do
           LibTmux.Selection,
           LibTmux.Filter,
           LibTmux.Query,
+          LibTmux.Tracker,
           LibTmux.Session,
           LibTmux.Window,
           LibTmux.WindowLink,

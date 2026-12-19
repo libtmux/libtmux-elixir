@@ -287,3 +287,33 @@ $ mix run examples/observe_output.exs
 ```
 
 The printed event `count` varies with tmux output chunking.
+
+## Retained snapshots with Tracker
+
+Use `LibTmux.Tracker` when callers need zero-I/O reads of the latest
+`LibTmux.Snapshot`, explicit bounded refreshes, epoch fencing, and
+capability-gated fallback polling on tmux builds where `pane_exit_reporting`
+is unverified:
+
+<!-- example: examples/live_tracker.exs -->
+
+```elixir
+alias LibTmux.{Server, Snapshot, Tracker}
+
+Server.with_owned(fn server ->
+  Server.new_session!(server, "live", command: {:argv, ["/bin/cat"]})
+  {:ok, tracker} = Tracker.start_link(server: server, auto_refresh: false)
+  {:ok, snap, status} = Tracker.refresh(tracker)
+
+  count = snap |> Snapshot.sessions() |> Enum.count()
+  IO.puts(JSON.encode!(%{state: status.state, sessions: count}))
+  :ok = Tracker.stop(tracker)
+end)
+```
+
+<!-- /example -->
+
+```console
+$ mix run examples/live_tracker.exs
+{"sessions":1,"state":"ready"}
+```

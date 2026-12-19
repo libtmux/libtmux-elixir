@@ -376,7 +376,8 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 - **A query planner.** `LibTmux.Query` handles projected one-shot reads;
   `Batch` and `Plan` are planned.
-- **Change notifications.** `Observation` and `Tracker` are planned.
+- **Change notifications.** `LibTmux.Observation` streams bounded control-mode
+  events and pane output; `LibTmux.Tracker` owns a retained `Snapshot`.
 
 ## AI policy
 
