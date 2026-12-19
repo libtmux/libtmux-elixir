@@ -1,10 +1,19 @@
 # Owned I/O helper
 
 `owned_io.c` is part of libtmux, built from source by Mix. It is a separate
-Linux executable, with no NIF or third-party library. Its no-argument transport
-mode requires Linux process/pipe APIs and a mounted `/proc`. It owns one
-ordinary finite child tree and uses nonblocking pipes and subreaper adoption.
-It is not a sandbox.
+native executable, with no NIF or third-party library. On Linux it uses
+`prctl(PR_SET_CHILD_SUBREAPER)`, `PR_SET_PDEATHSIG`, `O_PATH`, `SO_PEERCRED`,
+`pipe2`, and a mounted `/proc` for full child-tree adoption and borrowed socket
+pinning. On macOS and BSD targets `owned_io.c` compiles a portable POSIX backend
+using process-group isolation (`setsid`/`kill(-child, SIGKILL)`), `waitpid`,
+and bounded `RLIMIT_NOFILE` fd closing; kernel subreaper adoption and
+`--control-client` socket-inode pinning remain Linux-only and fail explicitly
+on non-Linux hosts. The Elixir runtime (`Transport.OneShot`,
+`ProcessIdentity`, `Program`) remains Linux-gated in `0.2.x`.
+
+Before `execve` / `execv`, every spawned child calls `reset_child_signals()` to
+unblock signals with `sigprocmask(SIG_SETMASK, ...)` and reset `SIGCHLD`,
+`SIGTERM`, `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGPIPE` to `SIG_DFL`.
 
 The private `--exec-one PROGRAM` mode preserves singleton argv for pane splits.
 Before transport initialization, it replaces itself through `execvp` with
