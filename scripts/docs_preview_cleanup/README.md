@@ -1,9 +1,10 @@
 # docs_preview_cleanup
 
 Deletes the documentation preview of a closed pull request. The
-`docs-preview-cleanup.yml` workflow runs it when a pull request closes, on the
-default branch's copy of the script, so no pull request content runs with the
-cleanup role.
+`docs-preview-cleanup.yml` workflow runs it when a same-repository pull request
+closes, on that pull request's copy of the script. The boundary is the cleanup
+role, which can only list and delete under `en/elixir/pr-*` and
+`ja/elixir/pr-*`.
 
 It has two actions:
 
