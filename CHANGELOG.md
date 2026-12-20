@@ -4,6 +4,12 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Maintenance
+
+- Run `docs-preview-cleanup.yml` on `pull_request` when a same-repository pull
+  request closes, so its documentation preview is deleted. GitHub does not
+  start the job on `pull_request_target`. (#205)
+
 ## libtmux 0.2.2 (2026-12-19)
 
 ### Fixed

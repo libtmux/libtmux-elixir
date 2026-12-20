@@ -151,6 +151,7 @@ defmodule CiWorkflowTest do
         input_problems(scaffold, jobs) ++
         step_problems(scaffold, jobs) ++
         release_problems(release) ++
+        cleanup_problems(cleanup) ++
         session_problems(scaffold, jobs, release)
     end
   end
@@ -339,6 +340,20 @@ defmodule CiWorkflowTest do
       {Regex.match?(~r/^    with:\n      scope: full$/m, verify),
        "release: verify must ask for scope full"},
       {needs(jobs["publish"] || "") == ["verify"], "release: publish must wait for verify"}
+    ])
+  end
+
+  # GitHub does not start the cleanup on pull_request_target, and only a
+  # same-repository pull request publishes a preview to delete.
+  defp cleanup_problems(cleanup) do
+    job = jobs(cleanup)["cleanup"] || ""
+
+    failed([
+      {Regex.match?(~r/^on:\n  pull_request:\n    types: \[closed\]\n/m, cleanup) and
+         not Regex.match?(~r/^  pull_request_target:/m, cleanup),
+       "docs-preview-cleanup: it must run on pull_request closed, not pull_request_target"},
+      {field(job, "if") == "github.event.pull_request.head.repo.full_name == github.repository",
+       "docs-preview-cleanup: only a same-repository pull request may reach the cleanup role"}
     ])
   end
 
@@ -531,6 +546,14 @@ defmodule CiWorkflowTest do
      "TRACKING_OTP: 'x", "release: TRACKING_OTP must be"},
     {"the cleanup's Elixir drifts from the tool versions", :cleanup, "TRACKING_ELIXIR: '",
      "TRACKING_ELIXIR: 'x", "docs-preview-cleanup: TRACKING_ELIXIR must be"},
+    {"the cleanup runs on pull_request_target", :cleanup, "  pull_request:\n",
+     "  pull_request_target:\n", "must run on pull_request closed"},
+    {"the cleanup also runs on pull_request_target", :cleanup, "    types: [closed]\n",
+     "    types: [closed]\n  pull_request_target:\n    types: [closed]\n",
+     "must run on pull_request closed"},
+    {"a fork's close reaches the cleanup", :cleanup,
+     "    if: github.event.pull_request.head.repo.full_name == github.repository\n", "",
+     "only a same-repository pull request"},
     {"the native job installs a fixed OTP", :scaffold, "otp-version: ${{ matrix.otp }}",
      "otp-version: '29'", "versions come from the plan"},
     {"the native job installs a fixed Elixir", :scaffold, "elixir-version: ${{ matrix.elixir }}",
