@@ -1,10 +1,11 @@
 name: docs-preview-cleanup
 
-# The default-branch workflow reads only the numeric PR from the event. It
-# checks out the cleanup script of the base branch and no pull request content,
-# so nothing a pull request adds runs with the cleanup role.
+# GitHub does not start this job on pull_request_target. A closed pull
+# request's run uses that pull request's copy of this workflow and the cleanup
+# script, so the boundary is the cleanup role: it can only list and delete
+# under en/elixir/pr-* and ja/elixir/pr-*.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -18,6 +19,9 @@ concurrency:
 
 jobs:
   cleanup:
+    # A fork's pull request never gets a preview, and its run gets no secrets or
+    # OIDC token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     environment: docs-preview-cleanup
     env:
