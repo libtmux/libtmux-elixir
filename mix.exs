@@ -37,7 +37,7 @@ defmodule LibTmux.MixProject do
           "priv/tmux"
         ]
       ],
-      deps: [{:ex_doc, "~> 0.40.4", only: :dev, runtime: false}],
+      deps: [{:ex_doc, "~> 0.40.5", only: :dev, runtime: false}],
       docs: &docs/0
     ]
   end
