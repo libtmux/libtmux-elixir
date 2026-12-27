@@ -13,15 +13,15 @@
 
 <p>
   <a href="https://hex.pm/packages/libtmux">Hex.pm</a> ·
-  <a href="https://libtmux.org/en/elixir/latest/reference/">API reference</a> ·
+  <a href="https://libtmux.org/elixir/reference/">API reference</a> ·
   <a href="https://libtmux.hexdocs.pm/">HexDocs</a> ·
-  <a href="https://libtmux.org/en/elixir/">Documentation</a>
+  <a href="https://libtmux.org/elixir/">Documentation</a>
 </p>
 
 <p>
   <a href="https://github.com/libtmux/libtmux-elixir/actions/workflows/scaffold.yml"><img src="https://github.com/libtmux/libtmux-elixir/actions/workflows/scaffold.yml/badge.svg" alt="Core checks"></a>
   <a href="https://hex.pm/packages/libtmux"><img src="https://img.shields.io/hexpm/v/libtmux?label=libtmux" alt="libtmux"></a>
-  <a href="https://libtmux.org/en/elixir/"><img src="https://img.shields.io/badge/docs-libtmux.org-0b7285" alt="libtmux.org"></a>
+  <a href="https://libtmux.org/elixir/"><img src="https://img.shields.io/badge/docs-libtmux.org-0b7285" alt="libtmux.org"></a>
   <a href="https://github.com/libtmux/libtmux-elixir/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license"></a>
 </p>
 
@@ -36,7 +36,7 @@ type through domain actions.
 ### [libtmux](lib)
 
 Capture, filter and act on tmux sessions, windows and panes.
-[API reference](https://libtmux.org/en/elixir/latest/reference/) · [Hex package](https://hex.pm/packages/libtmux) · [Changelog](CHANGELOG.md)
+[API reference](https://libtmux.org/elixir/reference/) · [Hex package](https://hex.pm/packages/libtmux) · [Changelog](CHANGELOG.md)
 
 ### [libtmux_workspace](packages/workspace)
 
@@ -361,7 +361,7 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 - [Owned programs in tmux panes](docs/owned-program-concept.md). Run, wait
   for and cancel an application on tmux 3.8.
 - [Mental model](docs/mental-model.md): snapshots, references and results.
-- [API reference](https://libtmux.org/en/elixir/latest/reference/): functions
+- [API reference](https://libtmux.org/elixir/reference/): functions
   and types.
 
 ## Support and status
@@ -386,13 +386,13 @@ More: [Recovery](docs/recovery.md), [Mental model](docs/mental-model.md).
 
 ## AI policy
 
-The [documentation index for agents](https://libtmux.org/en/elixir/latest/llms.txt)
-and [full Markdown reference](https://libtmux.org/en/elixir/latest/llms-full.txt)
+The [documentation index for agents](https://libtmux.org/elixir/llms.txt)
+and [full Markdown reference](https://libtmux.org/elixir/llms-full.txt)
 cover the published Elixir API.
 
 Use these packages with AI tools as you like. When contributing, check what you
 submit and wait for a maintainer's invitation before preparing a pull request.
-See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
+See the [AI policy](https://libtmux.org/meta/ai-policy/), also kept as
 [AI_POLICY.md](https://github.com/libtmux/.github/blob/HEAD/AI_POLICY.md).
 
 ## Contributing
@@ -406,29 +406,29 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [tmux](https://github.com/tmux/tmux). [Artwork](assets/README.md) ·
 [MIT License](LICENSE).
 
-[with-owned]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-with_owned-2/
-[start]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-start-1/
-[stop]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-stop-2/
-[snapshot]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-snapshot-bang-2/
-[snapshot-type]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot/
-[snapshot-sessions]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot-sessions-1/
-[snapshot-windows]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot-windows-1/
-[snapshot-panes]: https://libtmux.org/en/elixir/latest/reference/libtmux-snapshot-panes-1/
-[server-type]: https://libtmux.org/en/elixir/latest/reference/libtmux-server/
-[server-new]: https://libtmux.org/en/elixir/latest/reference/libtmux-server-new-1/
+[with-owned]: https://libtmux.org/elixir/reference/libtmux-server-with_owned-2/
+[start]: https://libtmux.org/elixir/reference/libtmux-server-start-1/
+[stop]: https://libtmux.org/elixir/reference/libtmux-server-stop-2/
+[snapshot]: https://libtmux.org/elixir/reference/libtmux-server-snapshot-bang-2/
+[snapshot-type]: https://libtmux.org/elixir/reference/libtmux-snapshot/
+[snapshot-sessions]: https://libtmux.org/elixir/reference/libtmux-snapshot-sessions-1/
+[snapshot-windows]: https://libtmux.org/elixir/reference/libtmux-snapshot-windows-1/
+[snapshot-panes]: https://libtmux.org/elixir/reference/libtmux-snapshot-panes-1/
+[server-type]: https://libtmux.org/elixir/reference/libtmux-server/
+[server-new]: https://libtmux.org/elixir/reference/libtmux-server-new-1/
 [server-capabilities]: docs/capabilities.md#observe-the-server-and-connection
 [control-capabilities]: docs/capabilities.md#preserve-the-observation-boundary
 [capabilities-require]: docs/capabilities.md#check-a-named-primitive
-[where]: https://libtmux.org/en/elixir/latest/reference/libtmux-selection-where-2/
-[filter]: https://libtmux.org/en/elixir/latest/reference/libtmux-selection-filter-2/
-[filter-json]: https://libtmux.org/en/elixir/latest/reference/libtmux-filter-from_json-3/
-[one]: https://libtmux.org/en/elixir/latest/reference/libtmux-selection-one-bang-2/
-[active-window]: https://libtmux.org/en/elixir/latest/reference/libtmux-session-active_window-2/
-[ref]: https://libtmux.org/en/elixir/latest/reference/libtmux-ref-from_observation-1/
-[rename]: https://libtmux.org/en/elixir/latest/reference/libtmux-window-rename-bang-4/
-[scope]: https://libtmux.org/en/elixir/latest/reference/libtmux-control-with_connection-2/
-[split]: https://libtmux.org/en/elixir/latest/reference/libtmux-pane-split-bang-3/
-[text]: https://libtmux.org/en/elixir/latest/reference/libtmux-pane-send_text-bang-4/
-[keys]: https://libtmux.org/en/elixir/latest/reference/libtmux-pane-send_keys-bang-4/
-[capture]: https://libtmux.org/en/elixir/latest/reference/libtmux-pane-capture-bang-3/
-[completion-error]: https://libtmux.org/en/elixir/latest/reference/libtmux-action-completionerror/
+[where]: https://libtmux.org/elixir/reference/libtmux-selection-where-2/
+[filter]: https://libtmux.org/elixir/reference/libtmux-selection-filter-2/
+[filter-json]: https://libtmux.org/elixir/reference/libtmux-filter-from_json-3/
+[one]: https://libtmux.org/elixir/reference/libtmux-selection-one-bang-2/
+[active-window]: https://libtmux.org/elixir/reference/libtmux-session-active_window-2/
+[ref]: https://libtmux.org/elixir/reference/libtmux-ref-from_observation-1/
+[rename]: https://libtmux.org/elixir/reference/libtmux-window-rename-bang-4/
+[scope]: https://libtmux.org/elixir/reference/libtmux-control-with_connection-2/
+[split]: https://libtmux.org/elixir/reference/libtmux-pane-split-bang-3/
+[text]: https://libtmux.org/elixir/reference/libtmux-pane-send_text-bang-4/
+[keys]: https://libtmux.org/elixir/reference/libtmux-pane-send_keys-bang-4/
+[capture]: https://libtmux.org/elixir/reference/libtmux-pane-capture-bang-3/
+[completion-error]: https://libtmux.org/elixir/reference/libtmux-action-completionerror/
