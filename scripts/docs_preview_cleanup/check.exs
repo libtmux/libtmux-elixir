@@ -50,7 +50,7 @@ defmodule DocsPreviewCleanup do
   @doc "The S3 prefix that holds the preview of one pull request."
   def preview_prefix(bucket, pr) do
     _ = pull_request_number!(pr)
-    "s3://#{bucket}/en/elixir/pr-#{pr}/"
+    "s3://#{bucket}/pr-elixir-#{pr}/"
   end
 
   @options [repository: :string, pr: :string, github_output: :string, bucket: :string]

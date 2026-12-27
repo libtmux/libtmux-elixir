@@ -56,7 +56,7 @@ defmodule DocsPreviewCleanupTest do
 
   test "the preview prefix is the Elixir preview of the pull request" do
     assert DocsPreviewCleanup.preview_prefix("docs-bucket", "34") ==
-             "s3://docs-bucket/en/elixir/pr-34/"
+             "s3://docs-bucket/pr-elixir-34/"
   end
 
   test "the command line refuses a number before it calls gh or aws" do
