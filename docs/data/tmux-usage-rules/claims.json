@@ -1,0 +1,1050 @@
+[
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Capture.fetch/2",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-sessions\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ],
+        "in": "LibTmux.Capture.fetch/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Capture.fetch/2",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "rows(state, \"list-windows\", [\"-a\"]"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ],
+        "in": "LibTmux.Capture.fetch/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Capture.fetch/2",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-panes\", [\"-a\"]"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ],
+        "in": "LibTmux.Capture.fetch/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Capture.fetch/2",
+    "command": "list-clients",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-clients\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ],
+        "in": "LibTmux.Capture.fetch/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Capture.fetch/2",
+    "command": "list-commands",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{output, state} = read_command(state, Probe.command(~S\"#{pid}\"), :other)"
+        ],
+        "within": "identity"
+      },
+      {
+        "at": "lib/libtmux/server/probe.ex",
+        "has": [
+          "def command(format), do: Command.new(\"list-commands\", [\"-F\", format, \"list-commands\"])"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{instance, state} = identity(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ],
+        "in": "LibTmux.Capture.fetch/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot/2",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-sessions\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ],
+        "in": "LibTmux.Server.snapshot/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot/2",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "rows(state, \"list-windows\", [\"-a\"]"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ],
+        "in": "LibTmux.Server.snapshot/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot/2",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-panes\", [\"-a\"]"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ],
+        "in": "LibTmux.Server.snapshot/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot/2",
+    "command": "list-clients",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-clients\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ],
+        "in": "LibTmux.Server.snapshot/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot/2",
+    "command": "list-commands",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{output, state} = read_command(state, Probe.command(~S\"#{pid}\"), :other)"
+        ],
+        "within": "identity"
+      },
+      {
+        "at": "lib/libtmux/server/probe.ex",
+        "has": [
+          "def command(format), do: Command.new(\"list-commands\", [\"-F\", format, \"list-commands\"])"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{instance, state} = identity(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ],
+        "in": "LibTmux.Server.snapshot/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot!/2",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-sessions\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "snapshot(server, options)"
+        ],
+        "in": "LibTmux.Server.snapshot!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot!/2",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "rows(state, \"list-windows\", [\"-a\"]"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "snapshot(server, options)"
+        ],
+        "in": "LibTmux.Server.snapshot!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot!/2",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-panes\", [\"-a\"]"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "snapshot(server, options)"
+        ],
+        "in": "LibTmux.Server.snapshot!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot!/2",
+    "command": "list-clients",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "list(state, \"list-clients\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{before, state} = topology(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "snapshot(server, options)"
+        ],
+        "in": "LibTmux.Server.snapshot!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Server.snapshot!/2",
+    "command": "list-commands",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{output, state} = read_command(state, Probe.command(~S\"#{pid}\"), :other)"
+        ],
+        "within": "identity"
+      },
+      {
+        "at": "lib/libtmux/server/probe.ex",
+        "has": [
+          "def command(format), do: Command.new(\"list-commands\", [\"-F\", format, \"list-commands\"])"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "{instance, state} = identity(state)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "attempt(state, 1)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "Capture.fetch("
+        ]
+      },
+      {
+        "at": "lib/libtmux/server.ex",
+        "has": [
+          "snapshot(server, options)"
+        ],
+        "in": "LibTmux.Server.snapshot!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.start_link/1",
+    "command": "attach-session",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/bootstrap.ex",
+        "has": [
+          "\"attach-session\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "Bootstrap.arguments(server, session)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "open(prepare(options)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Start.start("
+        ],
+        "in": "LibTmux.Control.start_link/1"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.start_link/1",
+    "command": "display-message",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/bootstrap.ex",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "Bootstrap.arguments(server, session)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "open(prepare(options)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Start.start("
+        ],
+        "in": "LibTmux.Control.start_link/1"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.submit/3",
+    "command": "display-message",
+    "scope": null,
+    "when": "the request reads a field",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "with {:ok, line} <- encode(request, instance, helper),"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Request.prepare(request, endpoint.instance, endpoint[:native_helper]),"
+        ],
+        "within": "admit"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "admit(control, request, deadline, :retained)"
+        ],
+        "in": "LibTmux.Control.submit/3"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.submit!/3",
+    "command": "display-message",
+    "scope": null,
+    "when": "the request reads a field",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "with {:ok, line} <- encode(request, instance, helper),"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Request.prepare(request, endpoint.instance, endpoint[:native_helper]),"
+        ],
+        "within": "admit"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "admit(control, request, deadline, :retained)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "unwrap(submit("
+        ],
+        "in": "LibTmux.Control.submit!/3"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.submit/3",
+    "command": "set-option",
+    "scope": null,
+    "when": "the request sets a user option",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "\"set-option\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "with {:ok, line} <- encode(request, instance, helper),"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Request.prepare(request, endpoint.instance, endpoint[:native_helper]),"
+        ],
+        "within": "admit"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "admit(control, request, deadline, :retained)"
+        ],
+        "in": "LibTmux.Control.submit/3"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.submit!/3",
+    "command": "set-option",
+    "scope": null,
+    "when": "the request sets a user option",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "\"set-option\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/request.ex",
+        "has": [
+          "with {:ok, line} <- encode(request, instance, helper),"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Request.prepare(request, endpoint.instance, endpoint[:native_helper]),"
+        ],
+        "within": "admit"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "admit(control, request, deadline, :retained)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "unwrap(submit("
+        ],
+        "in": "LibTmux.Control.submit!/3"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.reconnect/2",
+    "command": "attach-session",
+    "scope": null,
+    "when": "the connection is closed",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/bootstrap.ex",
+        "has": [
+          "\"attach-session\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "Bootstrap.arguments(server, session)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/guardian.ex",
+        "has": [
+          "Protocol.open_frame(Keyword.fetch!(options, :payload)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "payload: state.payload"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "state.phase == :closed"
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "begin_start("
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "reconnect(state, ticket)"
+        ],
+        "within": "process_requests"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Exchange.call(endpoint.inbox, endpoint.epoch, deadline, {:reconnect, nil})"
+        ],
+        "in": "LibTmux.Control.reconnect/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.reconnect!/2",
+    "command": "attach-session",
+    "scope": null,
+    "when": "the connection is closed",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/bootstrap.ex",
+        "has": [
+          "\"attach-session\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "Bootstrap.arguments(server, session)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/guardian.ex",
+        "has": [
+          "Protocol.open_frame(Keyword.fetch!(options, :payload)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "payload: state.payload"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "state.phase == :closed"
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "begin_start("
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "reconnect(state, ticket)"
+        ],
+        "within": "process_requests"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Exchange.call(endpoint.inbox, endpoint.epoch, deadline, {:reconnect, nil})"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "unwrap(reconnect("
+        ],
+        "in": "LibTmux.Control.reconnect!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.reconnect/2",
+    "command": "display-message",
+    "scope": null,
+    "when": "the connection is closed",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/bootstrap.ex",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "Bootstrap.arguments(server, session)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/guardian.ex",
+        "has": [
+          "Protocol.open_frame(Keyword.fetch!(options, :payload)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "payload: state.payload"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "state.phase == :closed"
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "begin_start("
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "reconnect(state, ticket)"
+        ],
+        "within": "process_requests"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Exchange.call(endpoint.inbox, endpoint.epoch, deadline, {:reconnect, nil})"
+        ],
+        "in": "LibTmux.Control.reconnect/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Control.reconnect!/2",
+    "command": "display-message",
+    "scope": null,
+    "when": "the connection is closed",
+    "evidence": [
+      {
+        "at": "lib/libtmux/control/bootstrap.ex",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/start.ex",
+        "has": [
+          "Bootstrap.arguments(server, session)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/guardian.ex",
+        "has": [
+          "Protocol.open_frame(Keyword.fetch!(options, :payload)"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "payload: state.payload"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "state.phase == :closed"
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "begin_start("
+        ],
+        "within": "reconnect"
+      },
+      {
+        "at": "lib/libtmux/control/manager.ex",
+        "has": [
+          "reconnect(state, ticket)"
+        ],
+        "within": "process_requests"
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "Exchange.call(endpoint.inbox, endpoint.epoch, deadline, {:reconnect, nil})"
+        ]
+      },
+      {
+        "at": "lib/libtmux/control.ex",
+        "has": [
+          "unwrap(reconnect("
+        ],
+        "in": "LibTmux.Control.reconnect!/2"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Observation.start_link/1",
+    "command": "attach-session",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/observation.ex",
+        "has": [
+          "\"attach-session\""
+        ],
+        "within": "connect"
+      },
+      {
+        "at": "lib/libtmux/observation.ex",
+        "has": [
+          "case connect(state, connect_timeout) do"
+        ],
+        "within": "init"
+      },
+      {
+        "at": "lib/libtmux/observation.ex",
+        "has": [
+          "GenServer.start(__MODULE__, {self(), opts}, gen_opts)"
+        ],
+        "in": "LibTmux.Observation.start_link/1"
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "symbol": "LibTmux.Observation.reconnect/2",
+    "command": "attach-session",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "lib/libtmux/observation.ex",
+        "has": [
+          "\"attach-session\""
+        ],
+        "within": "connect"
+      },
+      {
+        "at": "lib/libtmux/observation.ex",
+        "has": [
+          "case connect(disconnected, timeout) do"
+        ],
+        "within": "handle_call"
+      },
+      {
+        "at": "lib/libtmux/observation.ex",
+        "has": [
+          "GenServer.call(obs, {:reconnect, timeout}, timeout + @stop_timeout_ms + 3_000)"
+        ],
+        "in": "LibTmux.Observation.reconnect/2"
+      }
+    ]
+  }
+]

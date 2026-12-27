@@ -1,0 +1,447 @@
+{
+  "commands": [
+    "attach-session",
+    "bind-key",
+    "break-pane",
+    "capture-pane",
+    "choose-buffer",
+    "choose-client",
+    "choose-tree",
+    "clear-history",
+    "clear-prompt-history",
+    "clock-mode",
+    "command-prompt",
+    "confirm-before",
+    "copy-mode",
+    "customize-mode",
+    "delete-buffer",
+    "detach-client",
+    "display-menu",
+    "display-message",
+    "display-panes",
+    "display-popup",
+    "find-window",
+    "has-session",
+    "if-shell",
+    "join-pane",
+    "kill-pane",
+    "kill-server",
+    "kill-session",
+    "kill-window",
+    "last-pane",
+    "last-window",
+    "link-window",
+    "list-buffers",
+    "list-clients",
+    "list-commands",
+    "list-keys",
+    "list-panes",
+    "list-sessions",
+    "list-windows",
+    "load-buffer",
+    "lock-client",
+    "lock-server",
+    "lock-session",
+    "move-pane",
+    "move-window",
+    "new-pane",
+    "new-session",
+    "new-window",
+    "next-layout",
+    "next-window",
+    "paste-buffer",
+    "pipe-pane",
+    "previous-layout",
+    "previous-window",
+    "refresh-client",
+    "rename-session",
+    "rename-window",
+    "resize-pane",
+    "resize-window",
+    "respawn-pane",
+    "respawn-window",
+    "rotate-window",
+    "run-shell",
+    "save-buffer",
+    "select-layout",
+    "select-pane",
+    "select-window",
+    "send-keys",
+    "send-prefix",
+    "server-access",
+    "set-buffer",
+    "set-environment",
+    "set-hook",
+    "set-option",
+    "set-window-option",
+    "show-buffer",
+    "show-environment",
+    "show-hooks",
+    "show-messages",
+    "show-options",
+    "show-prompt-history",
+    "show-window-options",
+    "source-file",
+    "split-window",
+    "start-server",
+    "suspend-client",
+    "swap-pane",
+    "swap-window",
+    "switch-client",
+    "unbind-key",
+    "unlink-window",
+    "wait-for"
+  ],
+  "port": "elixir",
+  "repo": "libtmux/libtmux-elixir",
+  "revision": "25c22e6cacf86930fd13aedfd6d9f840efd027ad",
+  "schemaVersion": 1,
+  "symbols": {
+    "LibTmux.Capture.fetch/2": [
+      {
+        "command": "list-clients",
+        "evidence": [
+          "lib/libtmux/capture.ex:203",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-commands",
+        "evidence": [
+          "lib/libtmux/capture.ex:451",
+          "lib/libtmux/server/probe.ex:12",
+          "lib/libtmux/capture.ex:122",
+          "lib/libtmux/capture.ex:116"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-panes",
+        "evidence": [
+          "lib/libtmux/capture.ex:202",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116"
+        ],
+        "reviewed": true,
+        "scope": "server"
+      },
+      {
+        "command": "list-sessions",
+        "evidence": [
+          "lib/libtmux/capture.ex:175",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-windows",
+        "evidence": [
+          "lib/libtmux/capture.ex:189",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116"
+        ],
+        "reviewed": true,
+        "scope": "server"
+      }
+    ],
+    "LibTmux.Control.reconnect!/2": [
+      {
+        "command": "attach-session",
+        "evidence": [
+          "lib/libtmux/control/bootstrap.ex:18",
+          "lib/libtmux/control/start.ex:64",
+          "lib/libtmux/control/guardian.ex:95",
+          "lib/libtmux/control/manager.ex:302",
+          "lib/libtmux/control/manager.ex:706",
+          "lib/libtmux/control/manager.ex:707",
+          "lib/libtmux/control/manager.ex:662",
+          "lib/libtmux/control.ex:563",
+          "lib/libtmux/control.ex:576"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the connection is closed"
+      },
+      {
+        "command": "display-message",
+        "evidence": [
+          "lib/libtmux/control/bootstrap.ex:25",
+          "lib/libtmux/control/start.ex:64",
+          "lib/libtmux/control/guardian.ex:95",
+          "lib/libtmux/control/manager.ex:302",
+          "lib/libtmux/control/manager.ex:706",
+          "lib/libtmux/control/manager.ex:707",
+          "lib/libtmux/control/manager.ex:662",
+          "lib/libtmux/control.ex:563",
+          "lib/libtmux/control.ex:576"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the connection is closed"
+      }
+    ],
+    "LibTmux.Control.reconnect/2": [
+      {
+        "command": "attach-session",
+        "evidence": [
+          "lib/libtmux/control/bootstrap.ex:18",
+          "lib/libtmux/control/start.ex:64",
+          "lib/libtmux/control/guardian.ex:95",
+          "lib/libtmux/control/manager.ex:302",
+          "lib/libtmux/control/manager.ex:706",
+          "lib/libtmux/control/manager.ex:707",
+          "lib/libtmux/control/manager.ex:662",
+          "lib/libtmux/control.ex:563"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the connection is closed"
+      },
+      {
+        "command": "display-message",
+        "evidence": [
+          "lib/libtmux/control/bootstrap.ex:25",
+          "lib/libtmux/control/start.ex:64",
+          "lib/libtmux/control/guardian.ex:95",
+          "lib/libtmux/control/manager.ex:302",
+          "lib/libtmux/control/manager.ex:706",
+          "lib/libtmux/control/manager.ex:707",
+          "lib/libtmux/control/manager.ex:662",
+          "lib/libtmux/control.ex:563"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the connection is closed"
+      }
+    ],
+    "LibTmux.Control.start_link/1": [
+      {
+        "command": "attach-session",
+        "evidence": [
+          "lib/libtmux/control/bootstrap.ex:18",
+          "lib/libtmux/control/start.ex:64",
+          "lib/libtmux/control/start.ex:23",
+          "lib/libtmux/control.ex:141"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "display-message",
+        "evidence": [
+          "lib/libtmux/control/bootstrap.ex:25",
+          "lib/libtmux/control/start.ex:64",
+          "lib/libtmux/control/start.ex:23",
+          "lib/libtmux/control.ex:141"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.Control.submit!/3": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "lib/libtmux/control/request.ex:80",
+          "lib/libtmux/control/request.ex:52",
+          "lib/libtmux/control.ex:363",
+          "lib/libtmux/control.ex:286",
+          "lib/libtmux/control.ex:390"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the request reads a field"
+      },
+      {
+        "command": "set-option",
+        "evidence": [
+          "lib/libtmux/control/request.ex:90",
+          "lib/libtmux/control/request.ex:52",
+          "lib/libtmux/control.ex:363",
+          "lib/libtmux/control.ex:286",
+          "lib/libtmux/control.ex:390"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the request sets a user option"
+      }
+    ],
+    "LibTmux.Control.submit/3": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "lib/libtmux/control/request.ex:80",
+          "lib/libtmux/control/request.ex:52",
+          "lib/libtmux/control.ex:363",
+          "lib/libtmux/control.ex:286"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the request reads a field"
+      },
+      {
+        "command": "set-option",
+        "evidence": [
+          "lib/libtmux/control/request.ex:90",
+          "lib/libtmux/control/request.ex:52",
+          "lib/libtmux/control.ex:363",
+          "lib/libtmux/control.ex:286"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "the request sets a user option"
+      }
+    ],
+    "LibTmux.Observation.reconnect/2": [
+      {
+        "command": "attach-session",
+        "evidence": [
+          "lib/libtmux/observation.ex:707",
+          "lib/libtmux/observation.ex:566",
+          "lib/libtmux/observation.ex:254"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.Observation.start_link/1": [
+      {
+        "command": "attach-session",
+        "evidence": [
+          "lib/libtmux/observation.ex:707",
+          "lib/libtmux/observation.ex:462",
+          "lib/libtmux/observation.ex:163"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.Server.snapshot!/2": [
+      {
+        "command": "list-clients",
+        "evidence": [
+          "lib/libtmux/capture.ex:203",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787",
+          "lib/libtmux/server.ex:820"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-commands",
+        "evidence": [
+          "lib/libtmux/capture.ex:451",
+          "lib/libtmux/server/probe.ex:12",
+          "lib/libtmux/capture.ex:122",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787",
+          "lib/libtmux/server.ex:820"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-panes",
+        "evidence": [
+          "lib/libtmux/capture.ex:202",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787",
+          "lib/libtmux/server.ex:820"
+        ],
+        "reviewed": true,
+        "scope": "server"
+      },
+      {
+        "command": "list-sessions",
+        "evidence": [
+          "lib/libtmux/capture.ex:175",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787",
+          "lib/libtmux/server.ex:820"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-windows",
+        "evidence": [
+          "lib/libtmux/capture.ex:189",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787",
+          "lib/libtmux/server.ex:820"
+        ],
+        "reviewed": true,
+        "scope": "server"
+      }
+    ],
+    "LibTmux.Server.snapshot/2": [
+      {
+        "command": "list-clients",
+        "evidence": [
+          "lib/libtmux/capture.ex:203",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-commands",
+        "evidence": [
+          "lib/libtmux/capture.ex:451",
+          "lib/libtmux/server/probe.ex:12",
+          "lib/libtmux/capture.ex:122",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-panes",
+        "evidence": [
+          "lib/libtmux/capture.ex:202",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787"
+        ],
+        "reviewed": true,
+        "scope": "server"
+      },
+      {
+        "command": "list-sessions",
+        "evidence": [
+          "lib/libtmux/capture.ex:175",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "list-windows",
+        "evidence": [
+          "lib/libtmux/capture.ex:189",
+          "lib/libtmux/capture.ex:123",
+          "lib/libtmux/capture.ex:116",
+          "lib/libtmux/server.ex:787"
+        ],
+        "reviewed": true,
+        "scope": "server"
+      }
+    ]
+  }
+}
