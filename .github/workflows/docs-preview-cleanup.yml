@@ -3,7 +3,7 @@ name: docs-preview-cleanup
 # GitHub does not start this job on pull_request_target. A closed pull
 # request's run uses that pull request's copy of this workflow and the cleanup
 # script, so the boundary is the cleanup role: it can only list and delete
-# under en/elixir/pr-* and ja/elixir/pr-*.
+# under pr-elixir-*.
 on:
   pull_request:
     types: [closed]

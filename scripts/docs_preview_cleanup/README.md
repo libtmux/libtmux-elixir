@@ -3,8 +3,7 @@
 Deletes the documentation preview of a closed pull request. The
 `docs-preview-cleanup.yml` workflow runs it when a same-repository pull request
 closes, on that pull request's copy of the script. The boundary is the cleanup
-role, which can only list and delete under `en/elixir/pr-*` and
-`ja/elixir/pr-*`.
+role, which can only list and delete under `pr-elixir-*`.
 
 It has two actions:
 
@@ -15,7 +14,7 @@ It has two actions:
   cleanup role. The script writes `should_cleanup=false` first and exits 1 when
   the number is not a positive integer or the response is not the pull request
   asked for, with a state other than open or closed.
-- `delete` runs `aws s3 rm` on `s3://<bucket>/en/elixir/pr-<number>/` with
+- `delete` runs `aws s3 rm` on `s3://<bucket>/pr-elixir-<number>/` with
   `--recursive`, after the same number check.
 
 ```console
