@@ -35,7 +35,7 @@ jobs:
     concurrency:
       group: docs-build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    uses: libtmux/docs/.github/workflows/port-docs.yml@1010a994972b4cfe39be5ca33076357ed38e6ed7
+    uses: libtmux/docs/.github/workflows/port-docs.yml@83123f0af7c73dfe462ff688a87e9c613dc32501
     with:
       port: elixir
       publish-previews: true
@@ -55,7 +55,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1010a994972b4cfe39be5ca33076357ed38e6ed7
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@83123f0af7c73dfe462ff688a87e9c613dc32501
     with:
       path-prefix: ${{ matrix.tree }}
       artifact: docs-elixir-${{ matrix.version }}
