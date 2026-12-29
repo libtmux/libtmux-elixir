@@ -35,7 +35,9 @@ defmodule LibTmux.MixProject do
           "assets",
           "docs",
           "priv/tmux"
-        ]
+        ],
+        # What libtmux.org is built from; the package has no use for it.
+        exclude_patterns: [~r"^docs/(pages|data|overrides)/", ~r"^docs/libtmux-docs\.toml$"]
       ],
       deps: [{:ex_doc, "~> 0.40.5", only: :dev, runtime: false}],
       docs: &docs/0

@@ -1,0 +1,16 @@
+{
+  "objects": {
+    "server": "LibTmux.Server",
+    "session": "LibTmux.Session",
+    "window": "LibTmux.Window",
+    "pane": "LibTmux.Pane"
+  },
+  "capabilities": {
+    "objects": "LibTmux.Pane",
+    "queries": "LibTmux.Filter",
+    "errors": "LibTmux.Error",
+    "traversal": "LibTmux.Snapshot.panes/1",
+    "argv": "LibTmux.Command",
+    "control-mode": "LibTmux.Control"
+  }
+}

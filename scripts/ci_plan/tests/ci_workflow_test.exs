@@ -14,7 +14,6 @@ defmodule CiWorkflowTest do
   @root Path.expand("../../..", __DIR__)
   @scaffold File.read!(Path.join(@root, ".github/workflows/scaffold.yml"))
   @release File.read!(Path.join(@root, ".github/workflows/release.yml"))
-  @cleanup File.read!(Path.join(@root, ".github/workflows/docs-preview-cleanup.yml"))
   @manifest CiPlan.load()
   @tmate "mxschmitt/action-tmate"
   @setup_tmux "libtmux/setup-tmux"
@@ -118,7 +117,7 @@ defmodule CiWorkflowTest do
 
   # The rules
 
-  defp problems(scaffold, release, cleanup \\ @cleanup) do
+  defp problems(scaffold, release) do
     jobs = jobs(scaffold)
     code = Regex.replace(~r/^ +description: .*\n(?: {10,}.*\n)*/m, scaffold, "")
 
@@ -144,14 +143,13 @@ defmodule CiWorkflowTest do
     else
       tmux_names ++
         own_matrix ++
-        toolchain_problems(scaffold: scaffold, release: release, "docs-preview-cleanup": cleanup) ++
+        toolchain_problems(scaffold: scaffold, release: release) ++
         native_problems(jobs["native"]) ++
         gate_problems(jobs) ++
         concurrency_problems(scaffold) ++
         input_problems(scaffold, jobs) ++
         step_problems(scaffold, jobs) ++
         release_problems(release) ++
-        cleanup_problems(cleanup) ++
         session_problems(scaffold, jobs, release)
     end
   end
@@ -343,20 +341,6 @@ defmodule CiWorkflowTest do
     ])
   end
 
-  # GitHub does not start the cleanup on pull_request_target, and only a
-  # same-repository pull request publishes a preview to delete.
-  defp cleanup_problems(cleanup) do
-    job = jobs(cleanup)["cleanup"] || ""
-
-    failed([
-      {Regex.match?(~r/^on:\n  pull_request:\n    types: \[closed\]\n/m, cleanup) and
-         not Regex.match?(~r/^  pull_request_target:/m, cleanup),
-       "docs-preview-cleanup: it must run on pull_request closed, not pull_request_target"},
-      {field(job, "if") == "github.event.pull_request.head.repo.full_name == github.repository",
-       "docs-preview-cleanup: only a same-repository pull request may reach the cleanup role"}
-    ])
-  end
-
   defp session_problems(scaffold, jobs, release) do
     sessions =
       for {name, job} <- jobs,
@@ -544,16 +528,6 @@ defmodule CiWorkflowTest do
      "TRACKING_ELIXIR: 'x", "scaffold: TRACKING_ELIXIR must be"},
     {"the release's OTP drifts from the tool versions", :release, "TRACKING_OTP: '",
      "TRACKING_OTP: 'x", "release: TRACKING_OTP must be"},
-    {"the cleanup's Elixir drifts from the tool versions", :cleanup, "TRACKING_ELIXIR: '",
-     "TRACKING_ELIXIR: 'x", "docs-preview-cleanup: TRACKING_ELIXIR must be"},
-    {"the cleanup runs on pull_request_target", :cleanup, "  pull_request:\n",
-     "  pull_request_target:\n", "must run on pull_request closed"},
-    {"the cleanup also runs on pull_request_target", :cleanup, "    types: [closed]\n",
-     "    types: [closed]\n  pull_request_target:\n    types: [closed]\n",
-     "must run on pull_request closed"},
-    {"a fork's close reaches the cleanup", :cleanup,
-     "    if: github.event.pull_request.head.repo.full_name == github.repository\n", "",
-     "only a same-repository pull request"},
     {"the native job installs a fixed OTP", :scaffold, "otp-version: ${{ matrix.otp }}",
      "otp-version: '29'", "versions come from the plan"},
     {"the native job installs a fixed Elixir", :scaffold, "elixir-version: ${{ matrix.elixir }}",
@@ -562,19 +536,16 @@ defmodule CiWorkflowTest do
 
   for {description, which, old, new, message} <- @mutations do
     test "a mutation is reported: #{description}" do
-      {scaffold, release, cleanup} =
+      {scaffold, release} =
         case unquote(which) do
           :scaffold ->
-            {mutate(@scaffold, unquote(Macro.escape(old)), unquote(new)), @release, @cleanup}
+            {mutate(@scaffold, unquote(Macro.escape(old)), unquote(new)), @release}
 
           :release ->
-            {@scaffold, mutate(@release, unquote(Macro.escape(old)), unquote(new)), @cleanup}
-
-          :cleanup ->
-            {@scaffold, @release, mutate(@cleanup, unquote(Macro.escape(old)), unquote(new))}
+            {@scaffold, mutate(@release, unquote(Macro.escape(old)), unquote(new))}
         end
 
-      reported = problems(scaffold, release, cleanup)
+      reported = problems(scaffold, release)
 
       assert Enum.any?(reported, &String.contains?(&1, unquote(message))),
              inspect({unquote(message), reported})

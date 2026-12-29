@@ -1,0 +1,31 @@
+{
+  "lang": "elixir",
+  "sourceRepository": "libtmux/libtmux-elixir",
+  "sourceRevision": "25c22e6cacf86930fd13aedfd6d9f840efd027ad",
+  "sourceTree": "c579710fa7abad7e04fd2931ceff5247c6eb4718",
+  "program": "quickstart.exs",
+  "excerpt": {
+    "startLine": 1,
+    "endLine": 24,
+    "dedent": 0,
+    "importsEndLine": 0
+  },
+  "files": [
+    {
+      "name": "quickstart.exs",
+      "lang": "elixir",
+      "code": "Mix.install([{:libtmux, \"~> 0.2.2\"}])\n\nalias LibTmux.{Pane, Ref, Selection, Server, Session, Snapshot}\n\ntmux = System.find_executable(\"tmux\") || raise \"tmux is not on PATH\"\ncat = [command: {:argv, [\"/bin/cat\"]}]\n\nServer.with_owned([executable: tmux], fn server ->\n  Server.new_session!(server, \"demo\", cat)\n\n  snapshot = Server.snapshot!(server)\n  session = snapshot |> Snapshot.sessions() |> Selection.one!()\n  pane = snapshot |> Snapshot.panes() |> Selection.one!()\n  {:ok, session_ref} = Ref.from_observation(session)\n  {:ok, pane_ref} = Ref.from_observation(pane)\n\n  Pane.split!(server, pane_ref, cat)\n  Session.new_window!(server, session_ref, \"logs\", cat)\n\n  snapshot = Server.snapshot!(server)\n  windows = snapshot |> Snapshot.windows() |> Selection.size()\n  panes = snapshot |> Snapshot.panes() |> Selection.size()\n  IO.puts(\"#{session.name}: #{windows} windows, #{panes} panes\")\nend)\n"
+    }
+  ],
+  "prerequisites": "POSIX shell, tmux 3.3 or newer, Elixir 1.20.4 or newer, Erlang/OTP 29.1.2 or a newer 29.x release, access to hex.pm, and a C11 compiler on Linux.",
+  "commands": [
+    "elixir quickstart.exs"
+  ],
+  "expectedOutput": "demo: 2 windows, 3 panes\n",
+  "singleView": "Server.with_owned retires its private tmux server when the function returns or raises.",
+  "variants": {
+    "concise": "Mix.install([{:libtmux, \"~> 0.2.2\"}])\n\nalias LibTmux.{Pane, Ref, Selection, Server, Session, Snapshot}\n\ntmux = System.find_executable(\"tmux\") || raise \"tmux is not on PATH\"\ncat = [command: {:argv, [\"/bin/cat\"]}]\n\nServer.with_owned([executable: tmux], fn server ->\n  Server.new_session!(server, \"demo\", cat)\n\n  snapshot = Server.snapshot!(server)\n  session = snapshot |> Snapshot.sessions() |> Selection.one!()\n  pane = snapshot |> Snapshot.panes() |> Selection.one!()\n  {:ok, session_ref} = Ref.from_observation(session)\n  {:ok, pane_ref} = Ref.from_observation(pane)\n\n  Pane.split!(server, pane_ref, cat)\n  Session.new_window!(server, session_ref, \"logs\", cat)\n\n  snapshot = Server.snapshot!(server)\n  windows = snapshot |> Snapshot.windows() |> Selection.size()\n  panes = snapshot |> Snapshot.panes() |> Selection.size()\n  IO.puts(\"#{session.name}: #{windows} windows, #{panes} panes\")\nend)\n",
+    "errors": "Mix.install([{:libtmux, \"~> 0.2.2\"}])\n\nalias LibTmux.{Pane, Ref, Selection, Server, Session, Snapshot}\n\ntmux = System.find_executable(\"tmux\") || raise \"tmux is not on PATH\"\ncat = [command: {:argv, [\"/bin/cat\"]}]\n\nServer.with_owned([executable: tmux], fn server ->\n  Server.new_session!(server, \"demo\", cat)\n\n  snapshot = Server.snapshot!(server)\n  session = snapshot |> Snapshot.sessions() |> Selection.one!()\n  pane = snapshot |> Snapshot.panes() |> Selection.one!()\n  {:ok, session_ref} = Ref.from_observation(session)\n  {:ok, pane_ref} = Ref.from_observation(pane)\n\n  Pane.split!(server, pane_ref, cat)\n  Session.new_window!(server, session_ref, \"logs\", cat)\n\n  snapshot = Server.snapshot!(server)\n  windows = snapshot |> Snapshot.windows() |> Selection.size()\n  panes = snapshot |> Snapshot.panes() |> Selection.size()\n  IO.puts(\"#{session.name}: #{windows} windows, #{panes} panes\")\nend)\n",
+    "cleanup": "Mix.install([{:libtmux, \"~> 0.2.2\"}])\n\nalias LibTmux.{Pane, Ref, Selection, Server, Session, Snapshot}\n\ntmux = System.find_executable(\"tmux\") || raise \"tmux is not on PATH\"\ncat = [command: {:argv, [\"/bin/cat\"]}]\n\nServer.with_owned([executable: tmux], fn server ->\n  Server.new_session!(server, \"demo\", cat)\n\n  snapshot = Server.snapshot!(server)\n  session = snapshot |> Snapshot.sessions() |> Selection.one!()\n  pane = snapshot |> Snapshot.panes() |> Selection.one!()\n  {:ok, session_ref} = Ref.from_observation(session)\n  {:ok, pane_ref} = Ref.from_observation(pane)\n\n  Pane.split!(server, pane_ref, cat)\n  Session.new_window!(server, session_ref, \"logs\", cat)\n\n  snapshot = Server.snapshot!(server)\n  windows = snapshot |> Snapshot.windows() |> Selection.size()\n  panes = snapshot |> Snapshot.panes() |> Selection.size()\n  IO.puts(\"#{session.name}: #{windows} windows, #{panes} panes\")\nend)\n"
+  }
+}
