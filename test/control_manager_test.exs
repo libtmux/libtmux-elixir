@@ -920,7 +920,7 @@ defmodule LibTmux.ControlManagerTest do
   end
 
   defp bootstrap(view) do
-    assert_receive {:driver_open, guardian, handle}, 200
+    assert_receive {:driver_open, guardian, handle}
     assert_receive {:driver_command, ^guardian, ^handle, <<?O, _::binary>>}
     %{births: births, epoch: epoch} = endpoint(view)
     {:ok, %{roles: %{router: router}}} = Births.snapshot(births)
@@ -969,7 +969,7 @@ defmodule LibTmux.ControlManagerTest do
   defp retire(peer) do
     %{guardian: guardian, handle: handle} = peer
     monitor = Process.monitor(guardian)
-    assert_receive {:driver_command, ^guardian, ^handle, "Q"}, 200
+    assert_receive {:driver_command, ^guardian, ^handle, "Q"}
     send(guardian, {handle, {:data, <<?E, 1, 0::32>>}})
     assert_receive {:driver_command, ^guardian, ^handle, "T"}
     send(guardian, {handle, {:exit_status, 0}})
