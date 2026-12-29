@@ -1,0 +1,66 @@
+schema = 1
+
+[ports.elixir]
+defaultBranch = "main"
+projectName = "libtmux-elixir"
+logoLanguage = "elixir"
+shortName = "Ex"
+name = "Elixir"
+language = "Elixir"
+packageName = "libtmux"
+repo = "libtmux/libtmux-elixir"
+checkout = "~/work/libtmux/libtmux-elixir"
+worktree = "~/work/libtmux/libtmux-elixir-docs-site"
+tagGrammar = "semver"
+renderer = "astro"
+generator = "Elixir documentation chunks and typespecs"
+installNote = "Add the tuple to the deps list in mix.exs and run mix deps.get. Requires Elixir 1.20.4 or newer, Erlang/OTP 29.1.2 or a newer 29.x release, and tmux 3.3 or newer (the planned floor); Linux builds need a C11 compiler."
+
+[ports.elixir.productAvailability]
+workspace = "excluded"
+mcp = "excluded"
+
+[ports.elixir.docsDispatch]
+workflow = "docs.yml"
+
+[ports.elixir.source]
+path = "lib"
+ref = "main"
+
+[ports.elixir.ecosystemHost]
+name = "HexDocs"
+url = "https://libtmux.hexdocs.pm/"
+rationale = "ExDoc API reference and guides for published package versions on HexDocs."
+
+[[ports.elixir.installs]]
+label = "mix.exs"
+target = "mix.exs"
+lang = "elixir"
+filename = "mix.exs"
+code = "{:libtmux, \"~> {version}\"}"
+note = "Add the tuple to the deps list in mix.exs, then fetch it. Needs Elixir 1.20.4 or newer, Erlang/OTP 29.1.2 or a newer 29.x release, tmux 3.3 or newer (the planned floor), and a C11 compiler on Linux."
+
+[[ports.elixir.installs.additionalBlocks]]
+lang = "console"
+code = "mix deps.get"
+
+[ports.elixir.registry]
+name = "Hex"
+url = "https://hex.pm/packages/libtmux"
+icon = "hex"
+
+[ports.elixir.initProject]
+code = "mix new my_app"
+lang = "console"
+
+[ports.elixir.installForms.release]
+code = "{:libtmux, \"~> {version}\"}"
+lang = "elixir"
+
+[ports.elixir.installForms.prerelease]
+code = "{:libtmux, \"== {version}\"}"
+lang = "elixir"
+
+[ports.elixir.installForms.git]
+code = "{:libtmux, github: \"libtmux/libtmux-elixir\", tag: \"{tag}\"}"
+lang = "elixir"

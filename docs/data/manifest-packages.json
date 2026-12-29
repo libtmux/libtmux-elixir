@@ -1,0 +1,14 @@
+{
+  "repo": "libtmux/libtmux-elixir",
+  "revision": "25c22e6cacf86930fd13aedfd6d9f840efd027ad",
+  "distributions": [
+    {
+      "name": "libtmux",
+      "version": "0.2.2",
+      "manifest": "mix.exs",
+      "repo": "libtmux/libtmux-elixir",
+      "revision": "25c22e6cacf86930fd13aedfd6d9f840efd027ad"
+    }
+  ],
+  "units": []
+}

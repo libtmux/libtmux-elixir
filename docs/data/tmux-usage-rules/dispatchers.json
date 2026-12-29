@@ -1,0 +1,233 @@
+[
+  {
+    "port": "elixir",
+    "name": "read",
+    "why": "Runs the tmux command it is given through the one-shot transport.",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "defp read("
+        ],
+        "reaches": [
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "read_command(state, Command.new(command, arguments), source)"
+            ],
+            "calls": "read_command",
+            "within": "read"
+          },
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "Server.run("
+            ],
+            "calls": "run",
+            "within": "read_command"
+          },
+          {
+            "at": "lib/libtmux/server.ex",
+            "has": [
+              "OneShot.run("
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "run_worker(spec)"
+            ],
+            "calls": "run_worker",
+            "within": "run"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "execute("
+            ],
+            "calls": "execute",
+            "within": "run_worker"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "open(spec)"
+            ],
+            "calls": "open",
+            "within": "execute"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "send_port("
+            ],
+            "within": "open"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "name": "rows",
+    "why": "Reads the rows of the command it is given, through read.",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "defp rows("
+        ],
+        "reaches": [
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "read("
+            ],
+            "calls": "read",
+            "within": "rows"
+          },
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "read_command(state, Command.new(command, arguments), source)"
+            ],
+            "calls": "read_command",
+            "within": "read"
+          },
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "Server.run("
+            ],
+            "calls": "run",
+            "within": "read_command"
+          },
+          {
+            "at": "lib/libtmux/server.ex",
+            "has": [
+              "OneShot.run("
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "run_worker(spec)"
+            ],
+            "calls": "run_worker",
+            "within": "run"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "execute("
+            ],
+            "calls": "execute",
+            "within": "run_worker"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "open(spec)"
+            ],
+            "calls": "open",
+            "within": "execute"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "send_port("
+            ],
+            "within": "open"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "elixir",
+    "name": "list",
+    "why": "Reads the rows of the command it is given, through rows.",
+    "evidence": [
+      {
+        "at": "lib/libtmux/capture.ex",
+        "has": [
+          "defp list("
+        ],
+        "reaches": [
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "rows("
+            ],
+            "calls": "rows",
+            "within": "list"
+          },
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "read("
+            ],
+            "calls": "read",
+            "within": "rows"
+          },
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "read_command(state, Command.new(command, arguments), source)"
+            ],
+            "calls": "read_command",
+            "within": "read"
+          },
+          {
+            "at": "lib/libtmux/capture.ex",
+            "has": [
+              "Server.run("
+            ],
+            "calls": "run",
+            "within": "read_command"
+          },
+          {
+            "at": "lib/libtmux/server.ex",
+            "has": [
+              "OneShot.run("
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "run_worker(spec)"
+            ],
+            "calls": "run_worker",
+            "within": "run"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "execute("
+            ],
+            "calls": "execute",
+            "within": "run_worker"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "open(spec)"
+            ],
+            "calls": "open",
+            "within": "execute"
+          },
+          {
+            "at": "lib/libtmux/transport/oneshot.ex",
+            "has": [
+              "send_port("
+            ],
+            "within": "open"
+          }
+        ]
+      }
+    ]
+  }
+]
