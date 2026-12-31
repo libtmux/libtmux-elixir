@@ -399,6 +399,20 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a newline and bytes that are not UTF-8 reach the program unchanged" do
+      with_program_server(fn server, target ->
+        receipt = Path.join(Path.dirname(server.socket), "arguments")
+        arguments = ["line one\nline two", <<0xFF, 0xFE, ?a>>, "tab\there"]
+        source = ~S(out=$1; shift; printf '<%s>' "$@" > "$out")
+
+        assert {:ok, %{exit: {:status, 0}}} =
+                 Program.run(server, target, ["/bin/sh", "-c", source, "sh", receipt | arguments])
+
+        assert File.read!(receipt) == "<line one\nline two><\xFF\xFEa><tab\there>"
+        File.rm!(receipt)
+      end)
+    end
+
     test "a one-element argv reaches the program as one argument" do
       with_program_server(fn server, target ->
         program = Path.join(Path.dirname(server.socket), "one arg;")
