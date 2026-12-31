@@ -24,7 +24,8 @@ defmodule LibTmux.CapabilityManifestTest do
              "workarounds" => []
            }
 
-    assert Enum.map(manifest["capabilities"], & &1["id"]) == ~w(control-mode program-owned)
+    assert Enum.map(manifest["capabilities"], & &1["id"]) ==
+             ~w(control-mode program-argv program-owned)
 
     for entry <- manifest["capabilities"] do
       assert Enum.sort(Map.keys(entry)) ==
@@ -50,6 +51,7 @@ defmodule LibTmux.CapabilityManifestTest do
   end
 
   test "each gate admits the releases its claim names" do
+    assert admitted("program-argv") == ~w(3.8)
     assert admitted("program-owned") == ~w(3.8)
     assert admitted("control-mode") == ~w(3.7 3.7a 3.7b 3.7c 3.8)
     assert Qualification.since() == Capabilities.claim("control-mode")["since"]
@@ -66,6 +68,17 @@ defmodule LibTmux.CapabilityManifestTest do
       |> Enum.max()
 
     assert newest == release(claim["since"])
+  end
+
+  # The functions the argv claim lists are owned-program functions, so the
+  # claim cannot read as supported on a release that refuses them.
+  test "the argv claim needs the release of the functions it lists" do
+    argv = Capabilities.claim("program-argv")
+    owned = Capabilities.claim("program-owned")
+    assert argv["apis"] == ~w(LibTmux.Program.start/4 LibTmux.Program.run/4)
+    assert argv["apis"] -- owned["apis"] == []
+    assert argv["primitives"] -- owned["primitives"] == []
+    assert argv["since"] == owned["since"]
   end
 
   test "a control client attaches with the command its claim names" do

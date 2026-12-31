@@ -19,6 +19,8 @@ defmodule LibTmux.Program do
   @start_defaults [timeout: @open_ms, axis: :vertical, size: nil, cwd: nil, env: %{}]
   @run_defaults [cleanup_timeout: @cleanup_ms] ++ @start_defaults
   @claim "program-owned"
+  # Each claim that lists a function of this module.
+  @claims ~w(program-argv program-owned)
   @linux_socket 1
   @peer_credentials 17
   @credential_bytes 12
@@ -372,12 +374,16 @@ defmodule LibTmux.Program do
   # Capability discovery has already refused a release outside the registry.
   defp require_release(version) do
     with {:ok, observed} <- Capabilities.parse_release(version),
-         {:ok, first} <- Capabilities.parse_release(Capabilities.claim(@claim)["since"]),
-         true <- observed >= first do
+         true <- Enum.all?(@claims, &reached?(observed, &1)) do
       :ok
     else
       _ -> error(:unsupported_program_profile, :validation, :no_write)
     end
+  end
+
+  defp reached?(observed, claim) do
+    {:ok, first} = Capabilities.parse_release(Capabilities.claim(claim)["since"])
+    observed >= first
   end
 
   defp require_primitives(report) do

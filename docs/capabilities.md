@@ -112,7 +112,11 @@ the functions that return `LibTmux.Error` below it.
 | Claim | Functions | First release | Refusal below it |
 | --- | --- | --- | --- |
 | `control-mode` | `Control.start_link/1`, `with_connection/2`, `with_connection!/2` and `child_spec/1` on a [borrowed server](managed-control.md#borrowed-servers) | 3.7 | `unsupported_feature`, unless the build has a verified backport digest |
+| `program-argv` | `Program.start/4` and `run/4`, which take a literal argv | 3.8 | `unsupported_program_profile` |
 | `program-owned` | `Program.capabilities/3`, `start/4` and `run/4` | 3.8 | `unsupported_program_profile` |
+
+`program-argv` lists the owned-program functions alone. `Pane.split/3` and
+the other actions that take `command: {:argv, [...]}` check no release.
 
 The gates read the `claims` in `priv/tmux/capabilities.json`, and
 `mix run scripts/generate_capabilities.exs` writes the manifest from the same
