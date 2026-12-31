@@ -428,7 +428,10 @@ defmodule LibTmux.Capabilities do
     }
   end
 
-  defp fixed_release?(release) do
+  # The release gate of the borrowed-control claim, before any backport check.
+  @doc false
+  @spec fixed_release?(tuple()) :: boolean()
+  def fixed_release?(release) do
     {:ok, first_fixed} = release(Qualification.since())
     release >= first_fixed
   end

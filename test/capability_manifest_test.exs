@@ -50,10 +50,15 @@ defmodule LibTmux.CapabilityManifestTest do
     end
   end
 
-  test "each gate admits the releases its claim names" do
-    assert admitted("program-argv") == ~w(3.8)
-    assert admitted("program-owned") == ~w(3.8)
-    assert admitted("control-mode") == ~w(3.7 3.7a 3.7b 3.7c 3.8)
+  test "each gate admits the registry releases from its claim's first" do
+    program = admitted(&(Program.require_release(&1) == :ok))
+    assert program == ~w(3.8)
+    assert program == from("program-owned")
+    assert program == from("program-argv")
+
+    control = admitted(&Capabilities.fixed_release?(release(&1)))
+    assert control == ~w(3.7 3.7a 3.7b 3.7c 3.8)
+    assert control == from("control-mode")
     assert Qualification.since() == Capabilities.claim("control-mode")["since"]
   end
 
@@ -129,13 +134,14 @@ defmodule LibTmux.CapabilityManifestTest do
   defp commands(id),
     do: Enum.find(Capabilities.manifest()["capabilities"], &(&1["id"] == id))["commands"]
 
-  defp admitted(id) do
-    first = release(Capabilities.claim(id)["since"])
+  # The registry releases a gate passes, oldest first.
+  defp admitted(gate),
+    do: @registry["profiles"] |> Map.keys() |> Enum.filter(gate) |> Enum.sort_by(&release/1)
 
-    @registry["profiles"]
-    |> Map.keys()
-    |> Enum.filter(&(release(&1) >= first))
-    |> Enum.sort_by(&release/1)
+  # The registry releases from a claim's first, by the table alone.
+  defp from(id) do
+    first = release(Capabilities.claim(id)["since"])
+    admitted(&(release(&1) >= first))
   end
 
   defp release(version) do
