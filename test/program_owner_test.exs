@@ -4,6 +4,9 @@ defmodule LibTmux.ProgramOwnerTest do
   alias LibTmux.Deadline
   alias LibTmux.Program.Owner
 
+  # The release frame of a program with no environment override.
+  @no_environment <<"G", 0, 0::16>>
+
   test "the gate opens under the monitored socket owner and creator death closes it" do
     {listener, port} = listener()
     parent = self()
@@ -12,12 +15,15 @@ defmodule LibTmux.ProgramOwnerTest do
       spawn_monitor(fn ->
         {:ok, socket} = connect(port)
         send(parent, {:socket, socket})
-        Owner.attach(socket, self(), parent, Deadline.new(2_000))
+        Owner.attach(socket, self(), parent, ["A=1", "LONG=two\nlines"], Deadline.new(2_000))
       end)
 
     {:ok, peer} = :gen_tcp.accept(listener, 1_000)
     assert_receive {:socket, socket}
-    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    # `G`, two entries, 19 bytes, then each entry and its NUL.
+    assert {:ok, <<"G", 2, 19::16, "A=1", 0, "LONG=two\nlines", 0>>} =
+             :gen_tcp.recv(peer, 23, 1_000)
+
     assert {:connected, owner} = Port.info(socket, :connected)
     assert owner != creator
     owner_monitor = Process.monitor(owner)
@@ -37,7 +43,7 @@ defmodule LibTmux.ProgramOwnerTest do
       Task.async(fn ->
         {:ok, socket} = connect(port)
         send(parent, {:socket, socket})
-        result = Owner.attach(socket, self(), parent, Deadline.new(500))
+        result = Owner.attach(socket, self(), parent, [], Deadline.new(500))
 
         receive do
           :result -> result
@@ -46,7 +52,7 @@ defmodule LibTmux.ProgramOwnerTest do
 
     {:ok, peer} = :gen_tcp.accept(listener, 1_000)
     assert_receive {:socket, socket}
-    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert {:ok, @no_environment} = :gen_tcp.recv(peer, 4, 1_000)
     assert {:connected, owner} = Port.info(socket, :connected)
     owner_monitor = Process.monitor(owner)
 
@@ -63,11 +69,11 @@ defmodule LibTmux.ProgramOwnerTest do
     creator =
       Task.async(fn ->
         {:ok, socket} = connect(port)
-        Owner.attach(socket, self(), parent, Deadline.new(2_000))
+        Owner.attach(socket, self(), parent, [], Deadline.new(2_000))
       end)
 
     {:ok, peer} = :gen_tcp.accept(listener, 1_000)
-    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert {:ok, @no_environment} = :gen_tcp.recv(peer, 4, 1_000)
     assert :ok = :gen_tcp.send(peer, "X 11\n")
     assert {:error, {:launch_failed, 11}} = Task.await(creator)
     assert {:error, :closed} = :gen_tcp.recv(peer, 1, 1_000)
@@ -110,11 +116,11 @@ defmodule LibTmux.ProgramOwnerTest do
     creator =
       Task.async(fn ->
         {:ok, socket} = connect(port)
-        Owner.attach(socket, parent, parent, Deadline.new(2_000))
+        Owner.attach(socket, parent, parent, [], Deadline.new(2_000))
       end)
 
     {:ok, peer} = :gen_tcp.accept(listener, 1_000)
-    assert {:ok, "G"} = :gen_tcp.recv(peer, 1, 1_000)
+    assert {:ok, @no_environment} = :gen_tcp.recv(peer, 4, 1_000)
     assert :ok = :gen_tcp.send(peer, "S 123\n")
     assert {:ok, owner, 123} = Task.await(creator)
     {owner, peer}

@@ -12,6 +12,15 @@ Notable changes to `libtmux`.
   borrowed server (`control-mode`, 3.7), and is generated from the table the
   release gates read. (#216)
 
+### Fixed
+
+- `LibTmux.Program.start/4` and `run/4` send `env:` overrides to the launcher
+  on its private socket. They were launcher arguments, so the process list
+  showed their values to every local user and tmux kept them in
+  `#{pane_start_command}`. Sixteen overrides of the largest size now start a
+  program; they returned `invalid_program_argv`. A helper deployed through
+  `:native_helper` must come from this build, as before. (#278)
+
 ## libtmux 0.2.2 (2026-12-19)
 
 ### Fixed

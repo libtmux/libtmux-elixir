@@ -96,14 +96,19 @@ owned child.
 
 ## Pane program concept
 
-In `--program-pane PATH CWD COUNT [NAME=VALUE ...] EXECUTABLE [ARG ...]`
-mode, the helper is the tmux pane process. An empty directory keeps the
-inherited working directory. Up to 16 environment overrides and the
-absolute executable are already validated by the caller. The launcher
-connects to a private stream socket that carries bounded ASCII records.
+In `--program-pane PATH CWD EXECUTABLE [ARG ...]` mode, the helper is the
+tmux pane process. An empty directory keeps the inherited working directory.
+The absolute executable is already validated by the caller. The launcher
+connects to a private stream socket that carries bounded records. Each is
+ASCII except the environment block after `G`.
 
 - `R PID\n` reports the launcher PID. The owner compares the PID with
   Linux `SO_PEERCRED` credentials and the accepted pane before sending `G`.
+- `G` releases the launcher. One count byte, a two-byte big-endian length
+  and that many bytes of `NAME=VALUE` entries follow, each ended by a NUL.
+  The launcher accepts up to 16 entries in 18,464 bytes and waits 5 seconds
+  for the whole record. The environment overrides travel here, so no value
+  is in the launcher's arguments or in tmux's `#{pane_start_command}`.
 - `S PID\n` observes the child fork. A close-on-exec pipe distinguishes
   an exec failure from the program's own exit.
 - `Q` requests cancellation. A closed connection also requests retirement.

@@ -561,6 +561,47 @@ static int program_command(int fd, int timeout) {
     return -1;
 }
 
+/* The owner sends the environment overrides on the private socket, so no
+ * value enters a command line or the pane's start command. */
+#define PROGRAM_ENV_MAX 16
+#define PROGRAM_ENV_BYTES (PROGRAM_ENV_MAX * (128 + 1 + 1024 + 1))
+
+static int program_read(int fd, void *buffer, size_t size, int64_t deadline) {
+    size_t done = 0;
+    while (done < size) {
+        int64_t remaining = deadline - now_ms();
+        if (remaining <= 0) return -1;
+        struct pollfd input = {fd, POLLIN, 0};
+        int ready = poll(&input, 1, (int)remaining);
+        if (ready < 0 && errno != EINTR) return -1;
+        if (ready <= 0) continue;
+        ssize_t size_read = read(fd, (char *)buffer + done, size - done);
+        if (size_read == 0 || (size_read < 0 && errno != EINTR && errno != EAGAIN)) return -1;
+        if (size_read > 0) done += (size_t)size_read;
+    }
+    return 0;
+}
+
+/* `G`, a count, a big-endian byte length, then that many NAME=VALUE\0 entries. */
+static int program_release(int fd, char *block, char **env, size_t *count) {
+    int64_t deadline = now_ms() + 5000;
+    unsigned char header[4];
+    if (program_read(fd, header, sizeof header, deadline) == -1 || header[0] != 'G') return -1;
+    size_t size = ((size_t)header[2] << 8) | header[3];
+    *count = header[1];
+    if (*count > PROGRAM_ENV_MAX || size > PROGRAM_ENV_BYTES) return -1;
+    if (program_read(fd, block, size, deadline) == -1) return -1;
+    char *entry = block, *end = block + size;
+    for (size_t i = 0; i < *count; i++) {
+        char *stop = memchr(entry, '\0', (size_t)(end - entry));
+        char *equals = stop ? memchr(entry, '=', (size_t)(stop - entry)) : NULL;
+        if (equals == NULL || equals == entry) return -1;
+        env[i] = entry;
+        entry = stop + 1;
+    }
+    return entry == end ? 0 : -1;
+}
+
 static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
                          pid_t supervisor, int exec_error) {
     int error;
@@ -666,14 +707,17 @@ static int program_supervise(int fd, int launcher, const char *cwd,
     return 0;
 }
 
-static int program_pane(const char *path, const char *cwd, char **env,
-                        size_t env_count, char **argv) {
+static int program_pane(const char *path, const char *cwd, char **argv) {
+    static char block[PROGRAM_ENV_BYTES];
+    char *env[PROGRAM_ENV_MAX];
+    size_t env_count;
     signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
     if (set_subreaper() == -1) return 122;
     int fd = connect_unix(path, 0);
     if (fd == -1) return 122;
-    if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
+    if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 ||
+        program_release(fd, block, env, &env_count) == -1)
         return 122;
 
     /* Keep the application subreaper alive if tmux loses its pane process. */
@@ -709,13 +753,8 @@ int main(int argc, char **argv) {
             if (argc < 10) return control_failure("invalid borrowed control client arguments");
             return control_client(argv[2], argv[3], argv[4], argv + 5);
         }
-        if (argc >= 6 && strcmp(argv[1], "--program-pane") == 0) {
-            char *end;
-            unsigned long count = strtoul(argv[4], &end, 10);
-            if (end != argv[4] && *end == '\0' && count <= 16 &&
-                count < (unsigned long)argc - 5 && argv[5 + count][0] == '/')
-                return program_pane(argv[2], argv[3], argv + 5, count, argv + 5 + count);
-        }
+        if (argc >= 5 && strcmp(argv[1], "--program-pane") == 0 && argv[4][0] == '/')
+            return program_pane(argv[2], argv[3], argv + 4);
         if (argc == 3 && strcmp(argv[1], "--exec-one") == 0 && argv[2][0] &&
             strnlen(argv[2], 65536) < 65536)
             execvp(argv[2], argv + 2);

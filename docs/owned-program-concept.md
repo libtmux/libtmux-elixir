@@ -131,10 +131,12 @@ outcome.
 The pane launcher uses the native helper selected by the owned server.
 The worker receives an absolute executable, literal argv, an optional
 absolute working directory and up to 16 environment overrides. The
-controlling terminal remains the new pane. The caller can choose split
-axis and size. Startup observes the fork. A failed exec or directory change
-reports an errno independently from the application's own exit. Expiry after
-release can leave startup and cleanup unknown.
+overrides travel on the private connection. The launcher's command line
+and tmux's `#{pane_start_command}` hold the executable and its argv but
+no override. The controlling terminal remains the new pane. The caller
+can choose split axis and size. Startup observes the fork. A failed exec
+or directory change reports an errno independently from the application's
+own exit. Expiry after release can leave startup and cleanup unknown.
 
 `Program.await/2` preserves separate variants for a normal status and a
 terminating signal. Concurrent callers can wait on the same retained result

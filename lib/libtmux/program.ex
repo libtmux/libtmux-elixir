@@ -104,6 +104,12 @@ defmodule LibTmux.Program do
   @typedoc """
   Startup budget, split geometry, and absolute working directory or
   environment overrides. The environment otherwise comes from tmux.
+
+  `:env` takes up to 16 overrides. A name is 1 to 128 bytes of letters,
+  digits and `_` and does not start with a digit. A value is at most 1,024
+  bytes without NUL. The overrides reach the launcher on its private socket.
+  The argv is visible in the process list and in tmux's
+  `\#{pane_start_command}`; the overrides are in neither.
   """
   @type option ::
           {:timeout, 1..600_000}
@@ -306,7 +312,8 @@ defmodule LibTmux.Program do
   defp launch(server, target, argv, options, deadline) do
     generation = Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false)
 
-    with {:ok, arguments} <- launch_arguments(argv, options[:cwd], options[:env]),
+    with {:ok, arguments, environment} <-
+           launch_arguments(argv, options[:cwd], options[:env]),
          true <- is_binary(server.socket),
          true <- is_pid(server.daemon),
          # Keep the listener within the owned server's validated socket path length.
@@ -318,7 +325,8 @@ defmodule LibTmux.Program do
       cleanup_timeout = Keyword.get(options, :cleanup_timeout, @cleanup_ms)
 
       Lifetime.start(path, server.daemon, deadline, cleanup_timeout, fn lease ->
-        start_pane(server, target, command, generation, lease, deadline, cleanup_timeout)
+        launch = {command, environment, generation}
+        start_pane(server, target, launch, lease, deadline, cleanup_timeout)
       end)
     else
       false -> error(:not_owned, :validation, :no_write)
@@ -335,13 +343,12 @@ defmodule LibTmux.Program do
       not is_nil(cwd) and (not argument?(cwd) or not String.starts_with?(cwd, "/")) ->
         error(:invalid_program_directory, :validation, :no_write)
 
-      not is_map(env) or map_size(env) > 16 or
-        not Enum.all?(env, &environment?/1) or length(argv) + map_size(env) > 59 ->
+      not is_map(env) or map_size(env) > 16 or not Enum.all?(env, &environment?/1) ->
         error(:invalid_program_environment, :validation, :no_write)
 
       true ->
-        encoded = Enum.map(env, fn {key, value} -> key <> "=" <> value end)
-        {:ok, [cwd || "", Integer.to_string(map_size(env)) | encoded ++ argv]}
+        # The overrides go to the launcher on its private socket, not in argv.
+        {:ok, [cwd || "" | argv], Enum.map(env, fn {key, value} -> key <> "=" <> value end)}
     end
   end
 
@@ -406,7 +413,9 @@ defmodule LibTmux.Program do
     end)
   end
 
-  defp start_pane(server, target, command, generation, lease, deadline, cleanup_timeout) do
+  defp start_pane(server, target, launch, lease, deadline, cleanup_timeout) do
+    {command, environment, generation} = launch
+
     with {:ok, report} <- admit(server, target, deadline),
          daemon_witness = report.daemon_witness,
          {:ok, command} <- Pane.bind_split(target, daemon_witness, command),
@@ -416,7 +425,7 @@ defmodule LibTmux.Program do
          {:ok, pane, launcher} <- Pane.split(server, target, daemon_witness, command, deadline) do
       pending = startup(server, pane, launcher, generation, lease, daemon_witness)
       Lifetime.split(lease, pending)
-      open_pane(pending, listener, deadline, cleanup_timeout)
+      open_pane(pending, listener, environment, deadline, cleanup_timeout)
     end
   end
 
@@ -438,10 +447,10 @@ defmodule LibTmux.Program do
     }
   end
 
-  defp open_pane(pending, listener, deadline, cleanup_timeout) do
+  defp open_pane(pending, listener, environment, deadline, cleanup_timeout) do
     with {:ok, remaining} <- remaining(deadline, :accept),
          {:ok, socket} <- channel(:gen_tcp.accept(listener, remaining), :accept) do
-      case bind(pending, socket, deadline) do
+      case bind(pending, socket, environment, deadline) do
         {:ok, %__MODULE__{}} = result ->
           result
 
@@ -473,7 +482,7 @@ defmodule LibTmux.Program do
     {:error, %{cause | details: details}}
   end
 
-  defp bind(pending, socket, deadline) do
+  defp bind(pending, socket, environment, deadline) do
     {lifetime, _ticket} = pending.lease
     launcher = pending.launcher
 
@@ -482,8 +491,9 @@ defmodule LibTmux.Program do
          {:ok, ^launcher} <- launcher_pid(frame),
          :ok <- peer(socket, launcher),
          {:ok, _} <- setup(Pane.setup(pending, deadline), :retain_screen),
+         daemon = pending.server.daemon,
          {:ok, owner, child} <-
-           channel(Owner.attach(socket, lifetime, pending.server.daemon, deadline), :release) do
+           channel(Owner.attach(socket, lifetime, daemon, environment, deadline), :release) do
       {:ok,
        %__MODULE__{
          server: pending.server,

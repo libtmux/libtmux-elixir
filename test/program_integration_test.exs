@@ -375,6 +375,55 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "environment overrides reach the program and no command line" do
+      with_program_server(fn server, target ->
+        receipt = Path.join(Path.dirname(server.socket), "witness")
+        value = "s3cr3t $HOME ;\nsecond line"
+        source = ~S(printf '%s' "$WITNESS" > "$1.part" && mv "$1.part" "$1" && exec /bin/cat)
+        argv = ["/bin/sh", "-c", source, "witness", receipt]
+
+        {:ok, program} = Program.start(server, target, argv, env: %{"WITNESS" => value})
+        wait_for_file(receipt, Deadline.new(2_000))
+        assert File.read!(receipt) == value
+
+        # The launcher, its supervisor and the program are all listed here.
+        leaked =
+          for path <- Path.wildcard("/proc/[0-9]*/cmdline"),
+              {:ok, line} <- [File.read(path)],
+              line =~ "s3cr3t",
+              do: path
+
+        assert leaked == []
+        assert File.read!("/proc/#{program.launcher}/cmdline") =~ "witness"
+
+        started =
+          Command.new("display-message", ["-p", "-t", program.pane.id, ~S"#{pane_start_command}"])
+
+        assert {:ok, %{stdout: command}} = Server.run(server, started)
+        assert command =~ "witness"
+        refute command =~ "s3cr3t"
+
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 2_000)
+      end)
+    end
+
+    test "sixteen environment overrides of the largest size reach the program" do
+      with_program_server(fn server, target ->
+        env =
+          Map.new(
+            1..16,
+            &{String.pad_trailing("K#{&1}_", 128, "k"), String.duplicate("v", 1_024)}
+          )
+
+        source = ~S"""
+        test "$(/usr/bin/env | /bin/grep -c '^K[0-9]*_k*=v\{1024\}$')" = 16
+        """
+
+        assert {:ok, %{exit: {:status, 0}}} =
+                 Program.run(server, target, ["/bin/sh", "-c", source], env: env)
+      end)
+    end
+
     test "reports normal exit 143, termination by SIGTERM and exec failure separately" do
       with_program_server(fn server, target ->
         {:ok, exited} = Program.start(server, target, ["/bin/sh", "-c", "printf final; exit 143"])
