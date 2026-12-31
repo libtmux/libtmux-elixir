@@ -4,6 +4,8 @@ defmodule LibTmux.CapabilitiesManifest do
   # Members print in the order the shared contract lists them.
   @order ~w(schema port floor minimum capabilities workarounds id name summary since
             except releases handling error apis commands command flags)
+  @stale "capability manifest is stale: capabilities.json differs from the registry. " <>
+           "Run `mix run scripts/generate_capabilities.exs` and commit the result."
 
   def main(arguments) do
     path = Path.expand("../../capabilities.json", __DIR__)
@@ -11,7 +13,7 @@ defmodule LibTmux.CapabilitiesManifest do
 
     case arguments do
       [] -> File.write!(path, document)
-      ["--check"] -> if File.read!(path) != document, do: raise("capability manifest is stale")
+      ["--check"] -> if File.read!(path) != document, do: raise(@stale)
       _ -> raise ArgumentError, "expected no arguments or --check"
     end
   end

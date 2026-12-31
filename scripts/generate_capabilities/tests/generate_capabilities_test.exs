@@ -17,6 +17,7 @@ defmodule LibTmux.GenerateCapabilitiesTest do
 
     assert {message, 1} = ScriptTest.run("mix", ["run", entry, "--check"])
     assert message =~ "capability manifest is stale"
+    assert message =~ "Run `mix run scripts/generate_capabilities.exs`"
     assert {_, 0} = ScriptTest.run("mix", ["run", entry])
     assert File.read!(manifest) == published
     assert {_, 0} = ScriptTest.run("mix", ["run", entry, "--check"])
