@@ -208,5 +208,50 @@
         {"name": "capture-pane", "flags": ["-p", "-J", "-S", "-E", "-t"]}
       ]
     }
-  ]
+  ],
+  "claims": {
+    "capabilities": [
+      {
+        "id": "control-mode",
+        "name": "Control mode on a borrowed server",
+        "summary": "Attach a control client to a tmux server the library did not start. A build with a verified backport digest is accepted on an older release, and a server the library started is not checked.",
+        "since": "3.7",
+        "handling": "refuse",
+        "error": "LibTmux.Error",
+        "apis": [
+          "LibTmux.Control.start_link/1",
+          "LibTmux.Control.with_connection/2",
+          "LibTmux.Control.with_connection!/2",
+          "LibTmux.Control.child_spec/1"
+        ],
+        "commands": [
+          {"command": "attach-session", "flags": ["-E", "-t", "-f"]}
+        ]
+      },
+      {
+        "id": "program-owned",
+        "name": "Owned programs",
+        "summary": "Start a program from literal arguments in a new pane of a server the library started, read its exit status or signal and a bounded final screen, end it on request, and remove its pane.",
+        "since": "3.8",
+        "handling": "refuse",
+        "error": "LibTmux.Error",
+        "apis": [
+          "LibTmux.Program.capabilities/3",
+          "LibTmux.Program.start/4",
+          "LibTmux.Program.run/4"
+        ],
+        "primitives": [
+          "pane-split-with-id",
+          "pane-retain-on-exit",
+          "pane-identity-formats",
+          "pane-screen-capture",
+          "pane-literal-keys",
+          "pane-kill",
+          "pane-generation-fence",
+          "pane-rendered-history"
+        ]
+      }
+    ],
+    "workarounds": []
+  }
 }

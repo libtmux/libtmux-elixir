@@ -35,6 +35,8 @@ defmodule LibTmux.Capabilities do
   @minimum JSON.decode!(File.read!(@support_path))["tmux_minimum"]
   @entries Map.new(@registry["features"], &{&1["id"], &1})
   @profiles @registry["profiles"]
+  @claims @registry["claims"]
+  @capability_claims Map.new(@claims["capabilities"], &{&1["id"], &1})
   @pane_exit_since "3.6"
 
   @enforce_keys [:daemon_version, :server_instance, :source, :features]
@@ -465,6 +467,44 @@ defmodule LibTmux.Capabilities do
   @doc false
   @spec parse_release(String.t()) :: {:ok, tuple()} | :error
   def parse_release(version), do: release(version)
+
+  # The published claim a release gate reads its first release from.
+  @doc false
+  @spec claim(String.t()) :: map()
+  def claim(id), do: Map.fetch!(@capability_claims, id)
+
+  # The root `capabilities.json`, as `scripts/generate_capabilities.exs` writes it.
+  @doc false
+  @spec manifest() :: map()
+  def manifest do
+    %{
+      "schema" => "libtmux-capabilities/1",
+      "port" => "elixir",
+      "floor" => %{"minimum" => @minimum},
+      "capabilities" => Enum.map(@claims["capabilities"], &published/1),
+      "workarounds" => @claims["workarounds"]
+    }
+  end
+
+  # A claim names its commands, or the primitives whose commands it needs.
+  defp published(%{"primitives" => ids} = claim) do
+    commands =
+      for id <- ids, command <- Map.fetch!(@entries, id)["commands"], reduce: [] do
+        merged ->
+          %{"name" => name, "flags" => flags} = command
+          {_, seen} = List.keyfind(merged, name, 0, {name, []})
+          List.keystore(merged, name, 0, {name, Enum.uniq(seen ++ flags)})
+      end
+
+    claim
+    |> Map.delete("primitives")
+    |> Map.put(
+      "commands",
+      for({name, flags} <- commands, do: %{"command" => name, "flags" => flags})
+    )
+  end
+
+  defp published(claim), do: claim
 
   defp utempter_needed?(entry) do
     name = Path.basename(entry)

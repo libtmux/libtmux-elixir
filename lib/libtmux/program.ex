@@ -18,10 +18,7 @@ defmodule LibTmux.Program do
   @cleanup_ms 2_000
   @start_defaults [timeout: @open_ms, axis: :vertical, size: nil, cwd: nil, env: %{}]
   @run_defaults [cleanup_timeout: @cleanup_ms] ++ @start_defaults
-  @qualified_release "3.8"
-  @primitives ~w(pane-split-with-id pane-retain-on-exit pane-identity-formats
-                 pane-screen-capture pane-literal-keys pane-kill pane-generation-fence
-                 pane-rendered-history)
+  @claim "program-owned"
   @linux_socket 1
   @peer_credentials 17
   @credential_bytes 12
@@ -79,7 +76,7 @@ defmodule LibTmux.Program do
 
   @doc "Returns the native capability IDs required by the owned program launcher."
   @spec required_primitives() :: [String.t()]
-  def required_primitives, do: @primitives
+  def required_primitives, do: Capabilities.claim(@claim)["primitives"]
 
   @doc """
   Checks the owned daemon and an exact pane reference before launch.
@@ -372,13 +369,19 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp require_release(@qualified_release), do: :ok
-
-  defp require_release(_release),
-    do: error(:unsupported_program_profile, :validation, :no_write)
+  # Capability discovery has already refused a release outside the registry.
+  defp require_release(version) do
+    with {:ok, observed} <- Capabilities.parse_release(version),
+         {:ok, first} <- Capabilities.parse_release(Capabilities.claim(@claim)["since"]),
+         true <- observed >= first do
+      :ok
+    else
+      _ -> error(:unsupported_program_profile, :validation, :no_write)
+    end
+  end
 
   defp require_primitives(report) do
-    Enum.reduce_while(@primitives, :ok, fn id, :ok ->
+    Enum.reduce_while(required_primitives(), :ok, fn id, :ok ->
       with {:ok, %{commands: commands}} <- Capabilities.require(report, id),
            :ok <- require_commands(report, commands) do
         {:cont, :ok}

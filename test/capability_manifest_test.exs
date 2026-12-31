@@ -1,0 +1,102 @@
+defmodule LibTmux.CapabilityManifestTest do
+  use ExUnit.Case, async: true
+
+  alias LibTmux.{Capabilities, Program}
+  alias LibTmux.Control.{Bootstrap, Qualification}
+
+  @root Path.expand("..", __DIR__)
+  @registry JSON.decode!(File.read!(Path.join(@root, "priv/tmux/capabilities.json")))
+  @support JSON.decode!(File.read!(Path.join(@root, "priv/tmux/support.json")))
+
+  # Regenerate the manifest with `mix run scripts/generate_capabilities.exs`.
+  test "the published manifest is what the claims table produces" do
+    published = JSON.decode!(File.read!(Path.join(@root, "capabilities.json")))
+    assert published == Capabilities.manifest()
+  end
+
+  test "the manifest has the shared shape and names documented public APIs" do
+    manifest = Capabilities.manifest()
+
+    assert Map.drop(manifest, ["capabilities"]) == %{
+             "schema" => "libtmux-capabilities/1",
+             "port" => "elixir",
+             "floor" => %{"minimum" => @support["tmux_minimum"]},
+             "workarounds" => []
+           }
+
+    assert Enum.map(manifest["capabilities"], & &1["id"]) == ~w(control-mode program-owned)
+
+    for entry <- manifest["capabilities"] do
+      assert Enum.sort(Map.keys(entry)) ==
+               ~w(apis commands error handling id name since summary)
+
+      assert entry["id"] =~ ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
+      assert {:ok, _release} = Capabilities.parse_release(entry["since"])
+      assert entry["handling"] == "refuse"
+      error = Module.concat([entry["error"]])
+      assert Code.ensure_loaded?(error) and function_exported?(error, :exception, 1)
+      assert entry["apis"] != []
+
+      for api <- entry["apis"] do
+        assert documented?(api), "#{api} is not a documented public function"
+      end
+
+      for command <- entry["commands"] do
+        assert %{"command" => name, "flags" => flags} = command
+        assert name =~ ~r/\A[a-z]+(-[a-z]+)*\z/
+        assert flags != [] and Enum.all?(flags, &(&1 =~ ~r/\A-[A-Za-z]\z/))
+      end
+    end
+  end
+
+  test "each gate admits the releases its claim names" do
+    assert admitted("program-owned") == ~w(3.8)
+    assert admitted("control-mode") == ~w(3.7 3.7a 3.7b 3.7c 3.8)
+    assert Qualification.since() == Capabilities.claim("control-mode")["since"]
+  end
+
+  test "the program claim needs the newest release among its primitives" do
+    claim = Capabilities.claim("program-owned")
+    assert Program.required_primitives() == claim["primitives"]
+    primitives = Map.new(@registry["features"], &{&1["id"], &1})
+
+    newest =
+      claim["primitives"]
+      |> Enum.map(&release(primitives[&1]["since"]))
+      |> Enum.max()
+
+    assert newest == release(claim["since"])
+  end
+
+  test "a control client attaches with the command its claim names" do
+    assert [%{"command" => command, "flags" => flags}] =
+             Capabilities.claim("control-mode")["commands"]
+
+    arguments = Bootstrap.pinned_arguments("/tmp/socket", "$0")
+    assert Enum.all?([command | flags], &(&1 in arguments))
+  end
+
+  defp admitted(id) do
+    first = release(Capabilities.claim(id)["since"])
+
+    @registry["profiles"]
+    |> Map.keys()
+    |> Enum.filter(&(release(&1) >= first))
+    |> Enum.sort_by(&release/1)
+  end
+
+  defp release(version) do
+    {:ok, release} = Capabilities.parse_release(version)
+    release
+  end
+
+  defp documented?(api) do
+    [_, module, name, arity] = Regex.run(~r/\A(.+)\.([^.\/]+)\/(\d+)\z/, api)
+    {:docs_v1, _, _, _, _, _, docs} = Code.fetch_docs(Module.concat([module]))
+
+    Enum.any?(docs, fn {{kind, function, count}, _, _, doc, _} ->
+      kind == :function and Atom.to_string(function) == name and
+        Integer.to_string(count) == arity and is_map(doc)
+    end)
+  end
+end

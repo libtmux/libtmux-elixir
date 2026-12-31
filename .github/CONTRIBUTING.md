@@ -290,6 +290,16 @@ $ time mix run scripts/generate_schema.exs --check
 
 Regenerate it with `mix run scripts/generate_schema.exs` before the check.
 
+Check the published capability manifest after changing a claim, or a
+primitive a claim names, in `priv/tmux/capabilities.json`:
+
+```console
+$ time mix run scripts/generate_capabilities.exs --check
+```
+
+Regenerate the root `capabilities.json` with
+`mix run scripts/generate_capabilities.exs`. Do not edit it by hand.
+
 When updating native release coverage, run the
 [release map generator](https://github.com/libtmux/libtmux-elixir/blob/main/scripts/generate_release_map/README.md)
 against a local tmux checkout.

@@ -102,6 +102,22 @@ covers known releases from 3.3 through 3.8, including listed letter releases.
 Unknown patches, prereleases and future releases return `unsupported_version`
 with the observed release and minimum. See the [tested runtime combinations](implementation.md#packages-and-support).
 
+## Read the published claims
+
+The root `capabilities.json` lists the release gates behind public functions,
+in the form the libtmux documentation reads from every port. Each claim
+carries an ID the ports share, the first release that passes the gate, and
+the functions that return `LibTmux.Error` below it.
+
+| Claim | Functions | First release | Refusal below it |
+| --- | --- | --- | --- |
+| `control-mode` | `Control.start_link/1`, `with_connection/2`, `with_connection!/2` and `child_spec/1` on a [borrowed server](managed-control.md#borrowed-servers) | 3.7 | `unsupported_feature`, unless the build has a verified backport digest |
+| `program-owned` | `Program.capabilities/3`, `start/4` and `run/4` | 3.8 | `unsupported_program_profile` |
+
+The gates read the `claims` in `priv/tmux/capabilities.json`, and
+`mix run scripts/generate_capabilities.exs` writes the manifest from the same
+table. Change a claim there, then regenerate; do not edit the manifest.
+
 ## Read a daemon's advertised commands
 
 Pass `native_commands: true` to `Server.capabilities/2`. Then use

@@ -4,6 +4,14 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Publish `capabilities.json` at the repository root for the libtmux
+  documentation. It names the first tmux release behind `LibTmux.Program`
+  (`program-owned`, 3.8) and behind `LibTmux.Control` on a borrowed server
+  (`control-mode`, 3.7), and is generated from the table the release gates
+  read. (#216)
+
 ## libtmux 0.2.2 (2026-12-19)
 
 ### Fixed
