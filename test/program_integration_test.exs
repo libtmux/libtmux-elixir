@@ -37,6 +37,25 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a run reports exit 7 and a signal, and removes only its own pane" do
+      with_program_server(fn server, target ->
+        %{id: bystander} =
+          Server.new_session!(server, "bystander", command: {:argv, ["/bin/cat"]})
+
+        panes = pane_ids(server)
+
+        assert {:ok, %{exit: {:status, 7}, pane_cleanup: :removed}} =
+                 Program.run(server, target, ["/bin/sh", "-c", "exit 7"])
+
+        assert {:ok, %{exit: {:signal, 9}, pane_cleanup: :removed}} =
+                 Program.run(server, target, ["/bin/sh", "-c", ~S(kill -KILL "$$")])
+
+        assert pane_ids(server) == panes
+        sessions = server |> Server.snapshot!() |> Snapshot.sessions() |> Enum.map(& &1.id)
+        assert bystander in sessions
+      end)
+    end
+
     test "two application panes render the same screen and report distinct exits" do
       with_program_server(fn server, target ->
         source = ~S"""
@@ -841,13 +860,18 @@ defmodule LibTmux.ProgramIntegrationTest do
       assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
                Program.start(server, target, ["/usr/bin/true"])
 
-      assert [pane] = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.to_list()
-      assert pane.id == target.id
+      assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
+               Program.run(server, target, ["/usr/bin/true"])
+
+      assert pane_ids(server) == [target.id]
       assert File.ls!(directory) == entries
     end)
   end
 
   defp await(program), do: Program.await(program, 3_000)
+
+  defp pane_ids(server),
+    do: server |> Server.snapshot!() |> Snapshot.panes() |> Enum.map(& &1.id) |> Enum.sort()
 
   defp wait_for_pid(server, pane, deadline) do
     remaining = Deadline.remaining(deadline)
