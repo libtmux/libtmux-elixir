@@ -15,14 +15,6 @@ Notable changes to `libtmux`.
   `start/4` or `run/4` names the unmet claims, the observed and required
   releases and a remedy in its `details`, which were empty. (#278)
 
-### Changed
-
-- Document the limits of `LibTmux.Program` in its function and type docs and
-  in a table in the owned-program guide: the 5,000 ms default of `run/4`, the
-  120-second program lifetime and the signal it ends with, the 65,536-byte
-  text screen, and that the end of a program's output can be missing from the
-  screen while the exit stays exact. (#278)
-
 ### Fixed
 
 - `LibTmux.Program.start/4` and `run/4` send `env:` overrides to the launcher
@@ -34,7 +26,17 @@ Notable changes to `libtmux`.
 - `LibTmux.Program.start/4` and `run/4` return `invalid_program_argv` before
   the split when the argv does not fit one tmux client message, about 3,800
   bytes. An argv up to 16,000 bytes passed validation and then failed as
-  `command_error` or `invalid_command`. (#278)
+  `command_error` or `invalid_command`. Match `invalid_program_argv` where
+  code matched either kind for a long argv. (#278)
+
+### Documentation
+
+- Document the limits of `LibTmux.Program` in its function and type docs and
+  in a table in the owned-program guide: the 5,000 ms default of `run/4`, the
+  120-second program lifetime and the signal it ends with, the 65,536-byte
+  text screen, and that the end of a program's output can be missing from the
+  screen while the exit stays exact. `examples/run_application.exs` no longer
+  requires text on the screen and prints `exit=0 pane=removed`. (#278)
 
 ## libtmux 0.2.2 (2026-12-19)
 
