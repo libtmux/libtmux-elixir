@@ -361,6 +361,20 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a one-element argv reaches the program as one argument" do
+      with_program_server(fn server, target ->
+        program = Path.join(Path.dirname(server.socket), "one arg;")
+        File.write!(program, ~s(#!/bin/sh\nprintf '<%s><%s>' "${0##*/}" "$#"\n))
+        File.chmod!(program, 0o700)
+
+        assert {:ok, %{exit: {:status, 0}, screen: screen}} =
+                 Program.run(server, target, [program])
+
+        assert screen =~ "<one arg;><0>"
+        File.rm!(program)
+      end)
+    end
+
     test "reports normal exit 143, termination by SIGTERM and exec failure separately" do
       with_program_server(fn server, target ->
         {:ok, exited} = Program.start(server, target, ["/bin/sh", "-c", "printf final; exit 143"])
