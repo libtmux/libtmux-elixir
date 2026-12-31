@@ -233,7 +233,7 @@
       {
         "id": "program-argv",
         "name": "Literal program arguments",
-        "summary": "Start a program in a new pane from an absolute path and literal arguments that no shell reads, through the owned-program functions. `Pane.split/3` and the other actions that take `command: {:argv, [...]}` check no release and are not listed.",
+        "summary": "Start a program in a new pane from an absolute path and literal arguments that no shell reads, through the owned-program functions, on Linux. `Pane.split/3` and the other actions that take `command: {:argv, [...]}` check no release and are not listed.",
         "since": "3.8",
         "handling": "refuse",
         "error": "LibTmux.Error",
@@ -248,7 +248,7 @@
       {
         "id": "program-owned",
         "name": "Owned programs",
-        "summary": "Start a program from literal arguments in a new pane of a server the library started, read its exit status or signal and a bounded final screen, end it on request, and remove its pane.",
+        "summary": "On Linux, start a program from literal arguments in a new pane of a server the library started, read its exit status or signal and a bounded final screen, end it on request, and remove its pane.",
         "since": "3.8",
         "handling": "refuse",
         "error": "LibTmux.Error",
