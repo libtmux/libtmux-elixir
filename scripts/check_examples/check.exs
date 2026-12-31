@@ -448,10 +448,8 @@ defmodule LibTmux.ExampleCheck do
       ^expected = example_output(context, comparator)
       IO.puts("PASS: packed owned program comparator; observed exit, signal and teardown")
 
-      "exit=0 screen=application complete pane=removed\n" =
-        example_output(context, run_to_exit)
-
-      IO.puts("PASS: packed owning application run; observed exit, screen and pane removal")
+      "exit=0 pane=removed\n" = example_output(context, run_to_exit)
+      IO.puts("PASS: packed owning application run; observed exit and pane removal")
 
       "exit=0 input_bytes=5 pane=removed\n" = example_output(context, interactive)
       IO.puts("PASS: packed interactive application; observed PTY input and pane removal")

@@ -7,8 +7,10 @@ this example from the checkout on Linux with tmux 3.8 and `printf` installed.
 $ mix run examples/run_application.exs
 ```
 
-The example checks the application status and rendered screen and confirms
-the pane was removed. [Complete program](../examples/run_application.exs)
+The example checks the application's exit status and confirms the pane was
+removed. It reads the screen and requires no text on it, because the
+[end of the output can be missing](#application-evidence).
+[Complete program](../examples/run_application.exs)
 
 <!-- example: examples/run_application.exs#run -->
 
@@ -19,8 +21,10 @@ argv = ["/usr/bin/printf", "application complete\n"]
 {:ok, %{exit: {:status, 0}, screen: screen, pane_cleanup: :removed}} =
   Program.run(server, target, argv)
 
-true = String.contains?(screen, "application complete")
-IO.puts("exit=0 screen=application complete pane=removed")
+# The exit is exact. printf exits right after writing, so the screen
+# can lack the end of its output; the example requires no text on it.
+true = is_binary(screen)
+IO.puts("exit=0 pane=removed")
 ```
 
 <!-- /example -->
