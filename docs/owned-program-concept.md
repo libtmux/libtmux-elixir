@@ -188,7 +188,7 @@ completion owner triggers guarded pane cleanup. The scoped server teardown
 clears panes left after an unproved cleanup attempt.
 
 The screen is text: one line per visible row, wrapped rows joined, no
-escape sequences, and U+FFFD for a byte that is not UTF-8. A screen above
+escape sequences, and U+FFFD for bytes that are not UTF-8. A screen above
 the cap is an error in the result, never a shortened screen.
 
 The end of a program's output can be missing from the screen when the
@@ -204,7 +204,7 @@ should stay, for example reading its terminal, until
 | Limit | Value | Past it |
 | --- | --- | --- |
 | Programs starting, running or retained, per application | 16 | `program_capacity`, before a listener or a split |
-| argv | 59 entries, no NUL, and a split command within one 16,364-byte tmux client message: about 3,800 bytes of argv | `invalid_program_argv` |
+| argv | 59 entries, no NUL, and a split command within one 16,364-byte tmux client message: about 3,800 bytes of argv and `cwd:` | `invalid_program_argv` |
 | Environment overrides | 16, a name of 128 bytes, a value of 1,024 | `invalid_program_environment` |
 | `start/4` startup, and the whole `run/4` call | 5,000 ms by default | `program_timeout` while the program runs, `timeout` from a tmux command |
 | Pane removal after a failed start, and `run/4` cleanup | 2,000 ms by default | the error keeps the handle |

@@ -77,7 +77,7 @@ defmodule LibTmux.Program do
 
   `:screen` holds the pane's visible rows once the program has ended, one
   line per row, at most 65,536 bytes. Wrapped rows are joined. It has no
-  escape sequences, and U+FFFD stands for a byte that is not UTF-8. A
+  escape sequences, and U+FFFD stands for bytes that are not UTF-8. A
   larger screen is `{:error, error}`, never a shortened one, and
   `:history` is then `:unavailable`. The history rows are not returned;
   `:history` counts those tmux retains and has discarded.
@@ -153,8 +153,8 @@ defmodule LibTmux.Program do
 
   The argv has at most 59 entries, without NUL. The split command that
   carries it must fit one tmux client message of 16,364 bytes, where each
-  argv byte takes four: about 3,800 bytes of argv. A started program has
-  120 seconds to run; `t:result/0` describes how it ends then.
+  byte of argv and `:cwd` takes four: about 3,800 bytes for both. A started
+  program has 120 seconds to run; `t:result/0` describes how it ends then.
   """
   @spec start(Server.t(), Ref.t(), nonempty_list(binary()), [option()]) ::
           {:ok, t()} | {:error, Action.error()}
