@@ -15,6 +15,14 @@ Notable changes to `libtmux`.
   `start/4` or `run/4` names the unmet claims, the observed and required
   releases and a remedy in its `details`, which were empty. (#278)
 
+### Changed
+
+- Document the limits of `LibTmux.Program` in its function and type docs and
+  in a table in the owned-program guide: the 5,000 ms default of `run/4`, the
+  120-second program lifetime and the signal it ends with, the 65,536-byte
+  text screen, and that the end of a program's output can be missing from the
+  screen while the exit stays exact. (#278)
+
 ### Fixed
 
 - `LibTmux.Program.start/4` and `run/4` send `env:` overrides to the launcher

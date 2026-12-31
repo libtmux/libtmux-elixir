@@ -103,9 +103,10 @@ IO.puts("right signal=15 cleanup=retired")
 
 `LibTmux.Program.start/4` splits an exact pane on a private server started
 with `Server.with_owned/2` or `Server.start/1` and the default empty
-configuration. `Program.capabilities/2` checks the answering daemon's
-exact 3.8 release, named requirements, advertised command names and
-target reference before creating a socket or splitting.
+configuration. `Program.capabilities/3` checks that the answering daemon
+runs tmux 3.8 or a newer release the registry lists, then its named
+requirements, advertised command names and target reference, before
+creating a socket or splitting. 3.8 is the newest release listed.
 
 Each start reserves one of 16 supervised slots for the application.
 The slot covers startup, the running application and its retained pane.
@@ -181,6 +182,31 @@ redraw can replace text without adding a history row. The result keeps the
 child outcome when screen capture fails. Losing the creator or private
 completion owner triggers guarded pane cleanup. The scoped server teardown
 clears panes left after an unproved cleanup attempt.
+
+The screen is text: one line per visible row, wrapped rows joined, no
+escape sequences, and U+FFFD for a byte that is not UTF-8. A screen above
+the cap is an error in the result, never a shortened screen.
+
+The end of a program's output can be missing from the screen when the
+program exits right after writing it. tmux closes the pane's terminal once
+it has collected the pane's process and sees no bytes pending. The exit
+status and the signal stay exact. On tmux 3.8 on one Linux machine, 2 of
+300 runs of `seq 1 5000` lacked their last rows, and none of 300 runs of a
+six-byte `printf` did. A program whose last output matters should stay,
+for example reading its terminal, until `Pane.wait_for_text/4` has seen it.
+
+## Limits
+
+| Limit | Value | Past it |
+| --- | --- | --- |
+| Programs starting, running or retained, per application | 16 | `program_capacity`, before a listener or a split |
+| argv | 59 entries, no NUL, and a split command within one 16,364-byte tmux client message: about 3,800 bytes of argv | `invalid_program_argv` |
+| Environment overrides | 16, a name of 128 bytes, a value of 1,024 | `invalid_program_environment` |
+| `start/4` startup, and the whole `run/4` call | 5,000 ms by default | `program_timeout` while the program runs, `timeout` from a tmux command |
+| Pane removal after a failed start, and `run/4` cleanup | 2,000 ms by default | the error keeps the handle |
+| Cancellation | SIGTERM, then SIGKILL after 250 ms | |
+| Program lifetime | 120 seconds from its start | SIGTERM, then SIGKILL; the result is `{:signal, 15}` or `{:signal, 9}` |
+| Screen | 65,536 bytes | `resource_limit` in place of the screen; the exit is kept |
 
 ## Qualification limits
 

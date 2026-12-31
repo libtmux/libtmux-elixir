@@ -436,6 +436,87 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "argv and environment past their limits refuse before a pane exists" do
+      with_program_server(fn server, target ->
+        entries = ["/usr/bin/true" | List.duplicate("x", 59)]
+
+        for argv <- [entries, ["/usr/bin/true", <<0>>], ["relative"], []] do
+          assert {:error, %{kind: :invalid_program_argv, certainty: :no_write}} =
+                   Program.start(server, target, argv)
+        end
+
+        for env <- [
+              Map.new(1..17, &{"K#{&1}", ""}),
+              %{String.duplicate("K", 129) => ""},
+              %{"K" => String.duplicate("v", 1_025)},
+              %{"1K" => ""},
+              %{"K" => <<0>>}
+            ] do
+          assert {:error, %{kind: :invalid_program_environment, certainty: :no_write}} =
+                   Program.start(server, target, ["/usr/bin/true"], env: env)
+        end
+
+        assert {:ok, %{exit: {:status, 0}}} = Program.run(server, target, Enum.drop(entries, -1))
+        assert pane_ids(server) == [target.id]
+      end)
+    end
+
+    test "the final screen is joined rows of text without escape sequences" do
+      with_program_server(fn server, target ->
+        # The program stays until its output is on the screen, then exits 3.
+        source = ~S"""
+        /bin/stty -echo || exit 125
+        printf '\033[31mred\033[0m \346\227\245 a\377b\n%0300d\nready' 7
+        IFS= read -r _
+        exit 3
+        """
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+        assert {:ok, _} = Pane.wait_for_text(server, program.pane, "ready", timeout: 2_000)
+        assert {:ok, %{screen: current}} = Program.screen(program)
+        assert :ok = Program.send_keys(program, ["Enter"])
+        assert {:ok, %{exit: {:status, 3}, screen: screen}} = await(program)
+
+        assert [first, wrapped, "ready" | blank] = String.split(screen, "\n")
+        assert first == "red 日 a\uFFFDb"
+        assert wrapped == String.duplicate("0", 299) <> "7"
+        assert Enum.all?(blank, &(&1 == ""))
+        refute screen =~ "\e"
+        assert String.starts_with?(current, first <> "\n" <> wrapped <> "\nready")
+      end)
+    end
+
+    test "a screen above 65,536 bytes is an error beside the exit" do
+      with_program_server(fn server, target ->
+        resize = Command.new("resize-window", ["-t", target.id, "-x", "400", "-y", "400"])
+        assert {:ok, _} = Server.run(server, resize)
+        receipt = Path.join(Path.dirname(server.socket), "written")
+
+        # 199 rows of 399 digits, then stay until the test has seen them written.
+        source = ~S"""
+        /bin/stty -echo || exit 125
+        /usr/bin/seq -f '%0399.0f' 1 199
+        : > "$1"
+        IFS= read -r _
+        exit 3
+        """
+
+        argv = ["/bin/sh", "-c", source, "screen", receipt]
+        options = [axis: :horizontal, size: {:percent, 99}]
+        {:ok, program} = Program.start(server, target, argv, options)
+        wait_for_file(receipt, Deadline.new(5_000))
+
+        assert {:error, %{kind: :resource_limit, phase: :capture}} = Program.screen(program)
+        assert :ok = Program.send_keys(program, ["Enter"])
+
+        assert {:ok, %{exit: {:status, 3}, screen: {:error, error}, history: :unavailable}} =
+                 await(program)
+
+        assert %{kind: :resource_limit, phase: :capture} = error
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 2_000)
+      end)
+    end
+
     test "environment overrides reach the program and no command line" do
       with_program_server(fn server, target ->
         receipt = Path.join(Path.dirname(server.socket), "witness")

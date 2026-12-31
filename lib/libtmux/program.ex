@@ -67,7 +67,24 @@ defmodule LibTmux.Program do
             daemon_witness: Capabilities.daemon_witness()
           }
 
-  @typedoc "Observed application exit or exec failure, plus separate screen evidence."
+  @typedoc """
+  Observed application exit or exec failure, plus separate screen evidence.
+
+  `:exit` is the program's own wait status. The launcher ends a program
+  that is still running 120 seconds after it started, with SIGTERM and,
+  250 ms later, SIGKILL. That end reads as `{:signal, 15}` or
+  `{:signal, 9}`, the same as a signal from any other sender.
+
+  `:screen` holds the pane's visible rows once the program has ended, one
+  line per row, at most 65,536 bytes. Wrapped rows are joined. It has no
+  escape sequences, and U+FFFD stands for a byte that is not UTF-8. A
+  larger screen is `{:error, error}` with kind `:resource_limit`, never a
+  shortened one, and `:history` is then `:unavailable`. The history rows
+  are not returned; `:history` counts those tmux retains and has discarded.
+
+  The end of the output can be missing from `:screen` when the program
+  exits right after writing it. `:exit` stays exact.
+  """
   @type result :: %{
           optional(:pane_cleanup) => :removed,
           exit: {:status, 0..255} | {:signal, pos_integer()} | {:launch_failed, pos_integer()},
@@ -133,6 +150,11 @@ defmodule LibTmux.Program do
   failed startup has a separate 2,000 ms pane-removal budget.
   Starting, active and retained programs share 16 slots per application.
   Close a handle to free its slot after confirming pane removal.
+
+  The argv has at most 59 entries, without NUL. The split command that
+  carries it must fit one tmux client message of 16,364 bytes, where each
+  argv byte takes four: about 3,800 bytes of argv. A started program has
+  120 seconds to run; `t:result/0` describes how it ends then.
   """
   @spec start(Server.t(), Ref.t(), nonempty_list(binary()), [option()]) ::
           {:ok, t()} | {:error, Action.error()}
@@ -152,7 +174,9 @@ defmodule LibTmux.Program do
   @doc """
   Starts an owned application, waits for its result and removes its pane.
 
-  The timeout covers startup, the application wait and final screen capture.
+  The `:timeout` option defaults to 5,000 ms and covers startup, the
+  application wait and final screen capture. A program that runs longer
+  needs a larger one, up to the launcher's 120-second lifetime.
   The optional cleanup budget defaults to 2,000 ms and covers cancellation,
   verified application retirement and pane removal. A timed-out run keeps
   its primary error and includes the cleanup result in its details. If
@@ -276,6 +300,9 @@ defmodule LibTmux.Program do
   A timed-out wait sends no cancellation. Each caller reads the retained
   exit evidence and observes the rendered screen within its remaining
   budget. Capture can fail after the application's exit is known.
+
+  The launcher ends a program 120 seconds after it started, so a longer
+  timeout returns that end as a signal. See `t:result/0`.
   """
   @spec await(t(), 1..600_000) :: {:ok, result()} | {:error, Error.t()}
   def await(%__MODULE__{} = program, timeout) when timeout in 1..600_000 do
