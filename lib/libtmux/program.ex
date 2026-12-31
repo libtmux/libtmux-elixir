@@ -85,6 +85,11 @@ defmodule LibTmux.Program do
 
   The report is bound to the observed daemon incarnation. Admission
   requires tmux 3.8 and each entry in `required_primitives/0`.
+
+  Below that release this function, `start/4` and `run/4` return
+  `unsupported_program_profile` before a pane or socket exists. Its details
+  hold the unmet `:claims`, the `:observed` and `:required` releases and a
+  `:remedy`.
   """
   @spec capabilities(Server.t(), Ref.t(), 1..600_000) ::
           {:ok, Capabilities.t()} | {:error, Error.t()}
@@ -378,19 +383,42 @@ defmodule LibTmux.Program do
     end
   end
 
-  # Capability discovery has already refused a release outside the registry.
-  defp require_release(version) do
-    with {:ok, observed} <- Capabilities.parse_release(version),
-         true <- Enum.all?(@claims, &reached?(observed, &1)) do
-      :ok
-    else
-      _ -> error(:unsupported_program_profile, :validation, :no_write)
+  # The release gate of every function the program claims list. Capability
+  # discovery has already refused a release outside the registry.
+  @doc false
+  @spec require_release(String.t()) :: :ok | {:error, Error.t()}
+  def require_release(version) do
+    observed = Capabilities.parse_release(version)
+
+    case Enum.reject(@claims, &reached?(observed, first_release(&1))) do
+      [] ->
+        :ok
+
+      unmet ->
+        required =
+          unmet |> Enum.max_by(&first_release/1) |> then(&Capabilities.claim(&1)["since"])
+
+        {:error,
+         %Error{
+           kind: :unsupported_program_profile,
+           phase: :validation,
+           certainty: :no_write,
+           details: %{
+             claims: unmet,
+             observed: version,
+             required: required,
+             remedy: "Use tmux #{required}, or a newer release that capability discovery accepts."
+           }
+         }}
     end
   end
 
-  defp reached?(observed, claim) do
+  defp reached?({:ok, observed}, first), do: observed >= first
+  defp reached?(:error, _first), do: false
+
+  defp first_release(claim) do
     {:ok, first} = Capabilities.parse_release(Capabilities.claim(claim)["since"])
-    observed >= first
+    first
   end
 
   defp require_primitives(report) do

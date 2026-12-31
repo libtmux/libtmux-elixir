@@ -57,6 +57,21 @@ defmodule LibTmux.CapabilityManifestTest do
     assert Qualification.since() == Capabilities.claim("control-mode")["since"]
   end
 
+  test "the program gate names the unmet claims, both releases and a remedy" do
+    for observed <- ~w(3.3 3.7c) do
+      assert {:error, %LibTmux.Error{} = error} = Program.require_release(observed)
+      assert error.kind == :unsupported_program_profile
+      assert {error.phase, error.certainty} == {:validation, :no_write}
+
+      assert error.details == %{
+               claims: ~w(program-argv program-owned),
+               observed: observed,
+               required: "3.8",
+               remedy: "Use tmux 3.8, or a newer release that capability discovery accepts."
+             }
+    end
+  end
+
   test "the program claim needs the newest release among its primitives" do
     claim = Capabilities.claim("program-owned")
     assert Program.required_primitives() == claim["primitives"]

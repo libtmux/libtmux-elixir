@@ -955,14 +955,21 @@ defmodule LibTmux.ProgramIntegrationTest do
       directory = Path.dirname(server.socket)
       entries = File.ls!(directory)
 
-      assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
-               Program.capabilities(server, target)
+      {:ok, %{daemon_version: observed}} = Server.capabilities(server)
 
-      assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
-               Program.start(server, target, ["/usr/bin/true"])
+      for refusal <- [
+            Program.capabilities(server, target),
+            Program.start(server, target, ["/usr/bin/true"]),
+            Program.run(server, target, ["/usr/bin/true"])
+          ] do
+        assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write} = error} =
+                 refusal
 
-      assert {:error, %{kind: :unsupported_program_profile, certainty: :no_write}} =
-               Program.run(server, target, ["/usr/bin/true"])
+        assert %{observed: ^observed, required: "3.8", remedy: "Use tmux 3.8" <> _} =
+                 error.details
+
+        assert error.details.claims == ~w(program-argv program-owned)
+      end
 
       assert pane_ids(server) == [target.id]
       assert File.ls!(directory) == entries

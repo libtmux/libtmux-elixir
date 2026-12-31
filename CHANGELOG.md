@@ -11,6 +11,9 @@ Notable changes to `libtmux`.
   (`program-argv` and `program-owned`, 3.8) and behind `LibTmux.Control` on a
   borrowed server (`control-mode`, 3.7), and is generated from the table the
   release gates read. (#216)
+- An `unsupported_program_profile` error from `LibTmux.Program.capabilities/3`,
+  `start/4` or `run/4` names the unmet claims, the observed and required
+  releases and a remedy in its `details`, which were empty. (#278)
 
 ### Fixed
 
