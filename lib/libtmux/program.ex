@@ -78,9 +78,9 @@ defmodule LibTmux.Program do
   `:screen` holds the pane's visible rows once the program has ended, one
   line per row, at most 65,536 bytes. Wrapped rows are joined. It has no
   escape sequences, and U+FFFD stands for a byte that is not UTF-8. A
-  larger screen is `{:error, error}` with kind `:resource_limit`, never a
-  shortened one, and `:history` is then `:unavailable`. The history rows
-  are not returned; `:history` counts those tmux retains and has discarded.
+  larger screen is `{:error, error}`, never a shortened one, and
+  `:history` is then `:unavailable`. The history rows are not returned;
+  `:history` counts those tmux retains and has discarded.
 
   The end of the output can be missing from `:screen` when the program
   exits right after writing it. `:exit` stays exact.

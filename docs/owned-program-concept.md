@@ -192,12 +192,12 @@ escape sequences, and U+FFFD for a byte that is not UTF-8. A screen above
 the cap is an error in the result, never a shortened screen.
 
 The end of a program's output can be missing from the screen when the
-program exits right after writing it. tmux closes the pane's terminal once
-it has collected the pane's process and sees no bytes pending. The exit
-status and the signal stay exact. On tmux 3.8 on one Linux machine, 2 of
-300 runs of `seq 1 5000` lacked their last rows, and none of 300 runs of a
-six-byte `printf` did. A program whose last output matters should stay,
-for example reading its terminal, until `Pane.wait_for_text/4` has seen it.
+program exits right after writing it. The exit status and the signal stay
+exact. On tmux 3.8 on one Linux machine, the last line of `seq 1 5000` was
+missing from the screen in 2 of 300 runs, and a `printf` of under ten
+bytes was missing in none of 300. A program whose last output matters
+should stay, for example reading its terminal, until
+`Pane.wait_for_text/4` has seen it.
 
 ## Limits
 
@@ -210,7 +210,7 @@ for example reading its terminal, until `Pane.wait_for_text/4` has seen it.
 | Pane removal after a failed start, and `run/4` cleanup | 2,000 ms by default | the error keeps the handle |
 | Cancellation | SIGTERM, then SIGKILL after 250 ms | |
 | Program lifetime | 120 seconds from its start | SIGTERM, then SIGKILL; the result is `{:signal, 15}` or `{:signal, 9}` |
-| Screen | 65,536 bytes | `resource_limit` in place of the screen; the exit is kept |
+| Screen | 65,536 bytes | an error in place of the screen; the exit is kept |
 
 ## Qualification limits
 
