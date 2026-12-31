@@ -1,7 +1,7 @@
 defmodule LibTmux.CapabilityManifestTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Capabilities, Program}
+  alias LibTmux.{Action, Capabilities, Program, Ref}
   alias LibTmux.Control.{Bootstrap, Qualification}
 
   @root Path.expand("..", __DIR__)
@@ -81,6 +81,28 @@ defmodule LibTmux.CapabilityManifestTest do
     assert argv["since"] == owned["since"]
   end
 
+  test "a program split sends only the flags its claims publish" do
+    {:ok, target} = Ref.new(:pane, "%0", "instance")
+    command = {:argv, ["/bin/true", "argument"]}
+
+    for axis <- [:vertical, :horizontal], size <- [nil, {:cells, 10}, {:percent, 50}] do
+      {:ok, split} = Action.split_with_process(target, axis: axis, size: size, command: command)
+      assert split.name == "split-window"
+
+      sent =
+        split.args
+        |> Enum.take_while(&(&1 != "--"))
+        |> Enum.filter(&(&1 =~ ~r/\A-[A-Za-z]\z/))
+
+      for id <- ~w(program-argv program-owned) do
+        [published] =
+          for %{"command" => "split-window", "flags" => flags} <- commands(id), do: flags
+
+        assert {id, sent -- published} == {id, []}
+      end
+    end
+  end
+
   test "a control client attaches with the command its claim names" do
     assert [%{"command" => command, "flags" => flags}] =
              Capabilities.claim("control-mode")["commands"]
@@ -88,6 +110,9 @@ defmodule LibTmux.CapabilityManifestTest do
     arguments = Bootstrap.pinned_arguments("/tmp/socket", "$0")
     assert Enum.all?([command | flags], &(&1 in arguments))
   end
+
+  defp commands(id),
+    do: Enum.find(Capabilities.manifest()["capabilities"], &(&1["id"] == id))["commands"]
 
   defp admitted(id) do
     first = release(Capabilities.claim(id)["since"])

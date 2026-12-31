@@ -48,7 +48,9 @@
             "-t",
             "-P",
             "-F",
-            "-v"
+            "-v",
+            "-h",
+            "-l"
           ]
         }
       ]
@@ -67,13 +69,21 @@
       ],
       "commands": [
         {
+          "command": "list-commands",
+          "flags": [
+            "-F"
+          ]
+        },
+        {
           "command": "split-window",
           "flags": [
             "-d",
             "-t",
             "-P",
             "-F",
-            "-v"
+            "-v",
+            "-h",
+            "-l"
           ]
         },
         {

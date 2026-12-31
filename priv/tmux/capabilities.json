@@ -91,7 +91,9 @@
             "-t",
             "-P",
             "-F",
-            "-v"
+            "-v",
+            "-h",
+            "-l"
           ]
         }
       ]
@@ -254,6 +256,9 @@
           "LibTmux.Program.capabilities/3",
           "LibTmux.Program.start/4",
           "LibTmux.Program.run/4"
+        ],
+        "commands": [
+          {"command": "list-commands", "flags": ["-F"]}
         ],
         "primitives": [
           "pane-split-with-id",

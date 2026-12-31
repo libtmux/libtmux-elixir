@@ -322,6 +322,44 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a program sends only the commands and flags its claim publishes" do
+      {executable, log} = recording_tmux()
+
+      with_program_server(executable, fn server, target ->
+        File.write!(log, "")
+        assert {:ok, _report} = Program.capabilities(server, target)
+        options = [axis: :horizontal, size: {:cells, 20}]
+
+        assert {:ok, %{exit: {:status, 7}, pane_cleanup: :removed}} =
+                 Program.run(server, target, ["/bin/sh", "-c", "exit 7"], options)
+
+        {:ok, program} = Program.start(server, target, ["/bin/cat"], size: {:percent, 30})
+        assert :ok = Program.send_text(program, "pine")
+        assert :ok = Program.send_keys(program, ["Enter"])
+        assert {:ok, _screen} = Program.screen(program)
+        assert {:ok, %{exit: {:signal, 15}}} = Program.cancel(program, 2_000)
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 2_000)
+
+        sent = sent_commands(File.read!(log))
+
+        claim =
+          Enum.find(
+            LibTmux.Capabilities.manifest()["capabilities"],
+            &(&1["id"] == "program-owned")
+          )
+
+        published = Map.new(claim["commands"], &{&1["command"], &1["flags"]})
+
+        assert Enum.sort(Map.keys(sent)) == Enum.sort(Map.keys(published))
+
+        for {command, flags} <- sent do
+          assert {command, flags -- published[command]} == {command, []}
+        end
+
+        assert "-h" in sent["split-window"] and "-l" in sent["split-window"]
+      end)
+    end
+
     test "a changed daemon start witness refuses before the split" do
       executable = tmux_with_wrong_start_witness()
 
@@ -1179,6 +1217,60 @@ defmodule LibTmux.ProgramIntegrationTest do
       10_000 -> :ok
     end
   end
+
+  # A tmux that appends each client's arguments to a log before it runs.
+  defp recording_tmux do
+    root = TmuxPath.private_directory(System.tmp_dir!(), "program-tmux-recorder")
+    on_exit(fn -> File.rm_rf!(root) end)
+    log = Path.join(root, "sent")
+    executable = Path.join(root, "tmux-recorder")
+
+    File.write!(executable, """
+    #!/bin/sh
+    { for argument in "$@"; do printf '%s\\037' "$argument"; done; printf '\\036'; } >> '#{log}'
+    exec '#{TmuxPath.executable()}' "$@"
+    """)
+
+    File.chmod!(executable, 0o700)
+    {executable, log}
+  end
+
+  # Each command name with the flags sent for it, across the logged clients.
+  # A guarded action is the body of `if-shell`, as `Command.render/1` writes it.
+  defp sent_commands(log) do
+    for record <- String.split(log, <<0x1E>>, trim: true),
+        ["-N", "-u", "-S", _socket | command] = String.split(record, <<0x1F>>),
+        [name | arguments] <- nested_commands(command),
+        reduce: %{} do
+      sent ->
+        flags =
+          arguments
+          |> Enum.take_while(&(&1 != "--"))
+          |> Enum.filter(&(&1 =~ ~r/\A-[A-Za-z]\z/))
+
+        Map.update(sent, name, flags, &Enum.uniq(&1 ++ flags))
+    end
+  end
+
+  defp nested_commands(["if-shell", "-F", "-t", _pane, _condition, body, ""]) do
+    rendered =
+      for command <- String.split(body, " ; ") do
+        [name | arguments] = String.split(command, " ")
+
+        decoded =
+          for argument <- arguments do
+            for [_, byte] <- Regex.scan(~r/\\([0-7]{3})/, argument),
+                into: "",
+                do: <<String.to_integer(byte, 8)>>
+          end
+
+        [name | decoded]
+      end
+
+    [["if-shell", "-F", "-t"] | rendered]
+  end
+
+  defp nested_commands(command), do: [Enum.drop(command, -1)]
 
   defp tmux_wrapper(contents, definitions \\ []) do
     root = TmuxPath.private_directory(System.tmp_dir!(), "program-tmux-wrapper")

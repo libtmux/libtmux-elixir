@@ -486,15 +486,22 @@ defmodule LibTmux.Capabilities do
     }
   end
 
-  # A claim names its commands, or the primitives whose commands it needs.
+  # A claim names its commands, the primitives whose commands it needs, or
+  # both. Each command is published once, with every flag named for it.
   defp published(%{"primitives" => ids} = claim) do
-    commands =
-      for id <- ids, command <- Map.fetch!(@entries, id)["commands"], reduce: [] do
-        merged ->
-          %{"name" => name, "flags" => flags} = command
-          {_, seen} = List.keyfind(merged, name, 0, {name, []})
-          List.keystore(merged, name, 0, {name, Enum.uniq(seen ++ flags)})
+    own =
+      for command <- Map.get(claim, "commands", []), do: {command["command"], command["flags"]}
+
+    needed =
+      for id <- ids, command <- Map.fetch!(@entries, id)["commands"] do
+        {command["name"], command["flags"]}
       end
+
+    commands =
+      Enum.reduce(own ++ needed, [], fn {name, flags}, merged ->
+        {_, seen} = List.keyfind(merged, name, 0, {name, []})
+        List.keystore(merged, name, 0, {name, Enum.uniq(seen ++ flags)})
+      end)
 
     claim
     |> Map.delete("primitives")

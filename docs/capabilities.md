@@ -118,6 +118,12 @@ the functions that return `LibTmux.Error` below it.
 `program-argv` lists the owned-program functions alone. `Pane.split/3` and
 the other actions that take `command: {:argv, [...]}` check no release.
 
+Each claim's `commands` name what its functions send. `program-owned` names
+every tmux command and flag of an owned program, from the `list-commands`
+probe to `kill-pane`. `program-argv` names the `split-window` that carries
+the argv. A native test records a program's tmux clients and fails on a
+command or flag the claim leaves out.
+
 The gates read the `claims` in `priv/tmux/capabilities.json`, and
 `mix run scripts/generate_capabilities.exs` writes the manifest from the same
 table. Change a claim there, then regenerate; do not edit the manifest.
