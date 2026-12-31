@@ -435,7 +435,7 @@ defmodule LibTmux.ProgramIntegrationTest do
         assert {:ok, %{exit: {:status, 0}}} = Program.run(server, target, fits)
 
         # Each argv byte takes four in the split command, which tmux caps at 16,364.
-        # Every size around the cap either runs or refuses, and the cap is not lower.
+        # Every size tried around the cap runs or refuses before the split.
         largest = largest_argv(server, target, 3_000, 4_100)
         assert largest >= 3_600
 
@@ -1347,7 +1347,6 @@ defmodule LibTmux.ProgramIntegrationTest do
     end
   end
 
-  # A tmux that appends each client's arguments to a log before it runs.
   # Returns the longest single argument that runs. A size that passes the check
   # and then fails inside tmux matches neither clause.
   defp largest_argv(_server, _target, fits, refused) when refused - fits == 1, do: fits
@@ -1364,6 +1363,7 @@ defmodule LibTmux.ProgramIntegrationTest do
     end
   end
 
+  # A tmux that appends each client's arguments to a log before it runs.
   defp recording_tmux do
     root = TmuxPath.private_directory(System.tmp_dir!(), "program-tmux-recorder")
     on_exit(fn -> File.rm_rf!(root) end)
