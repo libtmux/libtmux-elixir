@@ -413,6 +413,29 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "an argv too large for one tmux command refuses before a split" do
+      {executable, log} = recording_tmux()
+
+      with_program_server(executable, fn server, target ->
+        fits = ["/usr/bin/true", String.duplicate("x", 3_000)]
+        assert {:ok, %{exit: {:status, 0}}} = Program.run(server, target, fits)
+
+        # Each argv byte takes four in the split command, which tmux caps at 16,364.
+        for bytes <- [4_100, 8_000, 15_900] do
+          File.write!(log, "")
+          argv = ["/usr/bin/true", String.duplicate("x", bytes)]
+
+          assert {:error, %{kind: :invalid_program_argv, certainty: :no_write} = error} =
+                   Program.run(server, target, argv)
+
+          assert error.phase == :validation
+          refute Map.has_key?(sent_commands(File.read!(log)), "split-window")
+        end
+
+        assert pane_ids(server) == [target.id]
+      end)
+    end
+
     test "environment overrides reach the program and no command line" do
       with_program_server(fn server, target ->
         receipt = Path.join(Path.dirname(server.socket), "witness")

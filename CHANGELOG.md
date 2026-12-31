@@ -23,6 +23,10 @@ Notable changes to `libtmux`.
   `#{pane_start_command}`. Sixteen overrides of the largest size now start a
   program; they returned `invalid_program_argv`. A helper deployed through
   `:native_helper` must come from this build, as before. (#278)
+- `LibTmux.Program.start/4` and `run/4` return `invalid_program_argv` before
+  the split when the argv does not fit one tmux client message, about 3,800
+  bytes. An argv up to 16,000 bytes passed validation and then failed as
+  `command_error` or `invalid_command`. (#278)
 
 ## libtmux 0.2.2 (2026-12-19)
 

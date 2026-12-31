@@ -9,6 +9,9 @@ defmodule LibTmux.Program.Pane do
   @absent "libtmux-program pane absent"
   @screen_limit 65_536
   @poll_ms 10
+  # A tmux client sends a command in one 16,384-byte message. Its header takes
+  # 16 bytes and the argument count 4; each argument costs its bytes and a NUL.
+  @client_command_bytes 16_364
 
   def split(server, target, daemon_witness, command, deadline) do
     state = %{server: server, daemon_witness: daemon_witness}
@@ -23,7 +26,12 @@ defmodule LibTmux.Program.Pane do
 
   def bind_split(target, daemon_witness, command) do
     condition = matches(daemon_witness, ~S(#{pane_id}), target.id)
-    {:ok, guarded_command(target, condition, [command], "")}
+    guarded = guarded_command(target, condition, [command], "")
+    packed = Enum.reduce(Command.argv(guarded), 0, &(byte_size(&1) + 1 + &2))
+
+    if packed > @client_command_bytes,
+      do: failure(:invalid_program_argv, :validation, :no_write),
+      else: {:ok, guarded}
   rescue
     ArgumentError -> failure(:invalid_program_argv, :validation, :no_write)
   end
