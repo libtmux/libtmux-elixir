@@ -121,7 +121,7 @@ The launcher retains the PTY while a separate subreaper watches the
 control socket, the parent pipe and terminal hangup. After retirement,
 the subreaper sends the actual child result. It also retires the adopted
 tree after a launcher exit. A surviving launcher can reap the tree after
-supervisor loss. The socket carries lifecycle events only.
+supervisor loss. The socket carries these records and no program output.
 The owner observes the retained rendering separately. The
 [concept guide](../docs/owned-program-concept.md) describes the tested profile
 and qualification gaps.
