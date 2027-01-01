@@ -1512,6 +1512,20 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a deadline during the cancellation leaves the handle in the error" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+        supervisor = supervisor(program)
+        assert {_, 0} = System.cmd("kill", ["-STOP", supervisor])
+
+        assert {:error, %{kind: :program_timeout, details: %{handle: ^program}}} =
+                 Program.close(program, 200)
+
+        assert {_, 0} = System.cmd("kill", ["-CONT", supervisor])
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+      end)
+    end
+
     test "close preserves removal evidence if the supervisor is suspended" do
       with_program_server(fn server, target ->
         {:ok, program} = Program.start(server, target, ["/bin/true"])

@@ -29,6 +29,8 @@ Notable changes to `libtmux`.
   `#{pane_current_command}` now names the program. `setsid` now forks and ends
   at once, as in any pane; use `setsid --wait`. A helper deployed through
   `:native_helper` must come from this build. (#278)
+- `LibTmux.Program.close/2` returns the handle when its deadline passes during
+  the cancellation, as it does for a later step. (#278)
 - `LibTmux.Program` compares the pane's terminal and start command before it
   reads, types into or removes a pane. A hook of yours that waits, such as
   `window-renamed` with a foreground `run-shell`, also delays the library's

@@ -253,6 +253,9 @@ defmodule LibTmux.Program do
       when details != %{} ->
         close_unproved(program, error, deadline)
 
+      {:error, %Error{kind: :program_timeout} = error} ->
+        {:error, %{error | details: Map.put(error.details, :handle, program)}}
+
       {:error, _} = error ->
         error
     end
