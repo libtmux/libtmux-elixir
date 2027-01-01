@@ -115,7 +115,9 @@ before creating a socket or splitting.
 
 Each start reserves one of 16 supervised slots for the application.
 The slot covers startup, the running application and its retained pane.
-Recoverable startup handles keep the slot until they are closed.
+Closing the program frees the slot, and so does the exit of the process
+that started it. Recoverable startup handles keep the slot until they are
+closed.
 Admission at capacity returns `:program_capacity` before creating a
 listener or submitting a split. An expired admission cannot start after
 the supervisor resumes.
@@ -177,6 +179,22 @@ and `send_keys/2` submit input to the accepted live pane. A native
 Input, capture and removal check that mark in the same tmux queue as the
 action. A replacement keeps its own screen and process. The program and
 its terminal settings determine how input is interpreted.
+
+Another client can respawn the pane with `respawn-pane -k` or empty it
+with `respawn-pane -k -E`. The launcher ignores the hangup but sees the
+lost terminal. It ends the program with SIGTERM, then SIGKILL after
+250 ms, so a program that ignores the hangup does not run on unnoticed.
+`Program.await/2` returns how the program ended, with an error in place of
+the screen. `Program.close/2` and `Program.run/4` return
+`:program_pane_unavailable` with that result and `pane_cleanup: :replaced`,
+leave the new pane alone and free the slot.
+
+The slot is freed only when the same daemon reports the pane without the
+program's mark. After a failed or cut reply, or a deadline, the program
+keeps its slot and the error keeps the handle. Close it again to retry. A
+startup handle has no such proof, because its pane may never have had the
+mark. If its pane is replaced, the slot stays taken until the process that
+started the program exits.
 
 The concept uses a silent retained pane for a separate rendered screen
 observation, capped at 64 KiB. `Program.screen/2` captures the current
