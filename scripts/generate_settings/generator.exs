@@ -15,7 +15,9 @@ defmodule LibTmux.Settings.Generator do
     {"3.3", "87fe00e8b44901240fc22d7120c1b31e4331f6f5"},
     {"3.3a", "0b355ae8114511e1ff6359272b164f1cdf718e80"},
     {"3.4", "9ae69c3795ab5ef6b4d760f6398cd9281151f632"},
-    {"3.8", "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53"}
+    {"3.8", "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53"},
+    {"3.8a", "f07aba2f99e150d262f28844c2ccd6a8a34fb809"},
+    {"3.8b", "b6643ae547bb042f925024e75b4e5d1ad7597419"}
   ]
 
   def run(checkout, mode) do
