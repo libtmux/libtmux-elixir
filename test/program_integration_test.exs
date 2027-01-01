@@ -445,7 +445,7 @@ defmodule LibTmux.ProgramIntegrationTest do
     test "a pane replaced during setup does not become the program's" do
       with_program_server(fn server, target ->
         marked = ~S(#{==:#{hook_argument_0},@libtmux_program_generation})
-        respawn = "respawn-pane -k 'echo theirs; exit 42'"
+        respawn = "respawn-pane -k 'echo theirs; exit 122'"
         hook = Command.render(Command.new("if-shell", ["-F", marked, respawn]))
 
         with_held_hooks(server, target, fn ->
@@ -453,7 +453,7 @@ defmodule LibTmux.ProgramIntegrationTest do
           tmux!(server, "set-hook", ["-g", "after-set-option", hook])
           {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
           tmux!(server, "set-hook", ["-gu", "after-set-option"])
-          wait_for_held_pane(server, program, "1:42", Deadline.new(10_000))
+          wait_for_held_pane(server, program, "1:122", Deadline.new(10_000))
 
           assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
           assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
@@ -650,9 +650,9 @@ defmodule LibTmux.ProgramIntegrationTest do
           if state == :exited, do: assert({:ok, %{exit: {:status, 3}}} = await(program))
 
           with_held_hooks(server, target, fn ->
-            respawn = ["-k", "-t", program.pane.id, "echo theirs; exit 42"]
+            respawn = ["-k", "-t", program.pane.id, "echo theirs; exit 122"]
             tmux!(server, "respawn-pane", respawn)
-            wait_for_held_pane(server, program, "1:42", Deadline.new(10_000))
+            wait_for_held_pane(server, program, "1:122", Deadline.new(10_000))
 
             assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
             assert {:ok, %{exit: exit, screen: {:error, error}}} = Program.await(program, 10_000)
@@ -1754,6 +1754,7 @@ defmodule LibTmux.ProgramIntegrationTest do
   end
 
   # The mark's option is still set, so tmux has not run the program's own hook.
+  # A launcher can exit 122 too, so that status does not give a replacement away.
   defp wait_for_held_pane(server, program, expected, deadline) do
     format = ~S(#{pane_dead}:#{pane_dead_status}:#{@libtmux_program_generation})
     wait_for_format(server, program.pane, format, "#{expected}:#{program.generation}", deadline)
