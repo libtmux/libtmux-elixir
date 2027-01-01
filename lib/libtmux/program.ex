@@ -150,8 +150,8 @@ defmodule LibTmux.Program do
   The default startup budget is 5,000 ms. After an acknowledged split,
   failed startup has a separate 2,000 ms pane-removal budget.
   Starting, active and retained programs share 16 slots per application.
-  Closing a handle frees its slot once tmux confirms that its pane is gone
-  or was replaced.
+  Closing a handle frees its slot once its pane is known to be gone or
+  replaced.
 
   The argv has at most 59 entries, without NUL. The split command that
   carries it must fit one tmux client message of 16,364 bytes, where each
@@ -224,8 +224,13 @@ defmodule LibTmux.Program do
   does the same when tmux shows that another client respawned or emptied the
   pane. That pane is left in place, and the error is
   `:program_pane_unavailable` with the application result and
-  `pane_cleanup: :replaced` in its details. Closing a consumed handle again
-  returns `:program_result_unproved`.
+  `pane_cleanup: :replaced` in its details. A pane ends with its tmux server,
+  so closing after the server has ended reports `pane_cleanup: :removed`.
+
+  If the exit was lost, the error is `:program_result_unproved`. Its details
+  hold `cleanup: :retired` when the launcher proved that the processes are
+  gone and a `:reason` otherwise, with the same `:pane_cleanup`. Closing a
+  consumed handle again returns this error with empty details.
 
   If neither can be proved, the program keeps its slot, and the error keeps
   the observed application result and the handle for recovery. Pass the
@@ -242,8 +247,11 @@ defmodule LibTmux.Program do
       {:ok, result} ->
         remove(program, result, deadline)
 
-      {:error, %Error{details: %{cleanup: :retired}} = error} ->
-        close_retired(program, error, deadline)
+      # The launcher is gone and the program's exit is lost with it. Without
+      # details the handle is consumed or its owner is gone.
+      {:error, %Error{kind: :program_result_unproved, details: details} = error}
+      when details != %{} ->
+        close_unproved(program, error, deadline)
 
       {:error, _} = error ->
         error
@@ -686,10 +694,10 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp close_retired(program, error, deadline) do
+  defp close_unproved(program, error, deadline) do
     _ = Pane.capture(program, deadline)
 
-    case remove(program, %{cleanup: :retired}, deadline) do
+    case remove(program, error.details, deadline) do
       {:ok, %{pane_cleanup: :removed}} ->
         {:error, %{error | details: Map.put(error.details, :pane_cleanup, :removed)}}
 

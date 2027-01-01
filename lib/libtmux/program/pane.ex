@@ -131,13 +131,14 @@ defmodule LibTmux.Program.Pane do
   end
 
   defp confirm_absence(program, deadline, error) do
-    # tmux 3.8 lets if-shell test a missing exact target. A replacement still
-    # has the same pane ID.
+    # A pane ends with its server. tmux 3.8 lets if-shell test a missing exact
+    # target. A replacement still has the same pane ID.
     pane_matches = ~S(#{==:#{pane_id},) <> program.pane.id <> "}"
 
-    if confirmed?(program, pane_matches, "0", @absent, deadline),
-      do: {:ok, ""},
-      else: error
+    if Capabilities.daemon_gone?(program.daemon_witness) or
+         confirmed?(program, pane_matches, "0", @absent, deadline),
+       do: {:ok, ""},
+       else: error
   end
 
   # Only a pane that had the mark can prove a replacement, so a startup handle

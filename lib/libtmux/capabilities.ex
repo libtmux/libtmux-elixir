@@ -282,6 +282,16 @@ defmodule LibTmux.Capabilities do
   def same_daemon?(%{pid: pid, instance: instance}),
     do: ProcessIdentity.read(pid) == {:ok, instance}
 
+  # A failed read proves nothing, so this is not the opposite of `same_daemon?/1`.
+  @doc false
+  @spec daemon_gone?(daemon_witness()) :: boolean()
+  def daemon_gone?(%{pid: pid, instance: instance}) do
+    case ProcessIdentity.read(pid) do
+      {:ok, current} -> current != instance
+      {:error, _} -> ProcessIdentity.gone?(pid)
+    end
+  end
+
   defp finish(version, context, deadline) do
     if Deadline.remaining(deadline) > 0,
       do: from_observation(version, context),

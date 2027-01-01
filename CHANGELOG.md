@@ -35,6 +35,9 @@ Notable changes to `libtmux`.
 - `LibTmux.Program.close/2` and `cancel/2` keep the exit of a program that
   ends at that moment. The cancellation could drop it, and `close/2` then
   returned `program_result_unproved` and kept the pane and the slot. (#278)
+- `LibTmux.Program.close/2` frees the slot when the exit was lost together with
+  the launcher, and when the tmux server has died. Both kept it until the
+  process that started the program exited. (#278)
 - `LibTmux.Program.screen/2`, `await/2` and `run/4` wait for tmux to record the
   end of the launcher. Between the closed terminal and that moment they
   returned `program_pane_unavailable` for the program's own pane. (#278)

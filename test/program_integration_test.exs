@@ -397,6 +397,50 @@ defmodule LibTmux.ProgramIntegrationTest do
       )
     end
 
+    test "losing the launcher and its supervisor frees the slot and keeps the exit unknown" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+        # One signal to their process group, so that neither can report the other.
+        assert {_, 0} = System.cmd("kill", ["-KILL", "--", "-#{program.launcher}"])
+
+        assert {:error, %{kind: :program_result_unproved, details: details}} =
+                 Program.close(program, 10_000)
+
+        assert details == %{reason: {:unknown_cleanup, :closed}, pane_cleanup: :removed}
+        refute_slot(program)
+        assert pane_ids(server) == [target.id]
+      end)
+    end
+
+    test "closing after the tmux server died frees the slot" do
+      for state <- [:running, :exited] do
+        with_program_server(fn server, target ->
+          argv = if state == :running, do: ["/bin/sleep", "60"], else: ["/bin/sh", "-c", "exit 3"]
+          {:ok, program} = Program.start(server, target, argv)
+          if state == :exited, do: assert({:ok, %{exit: {:status, 3}}} = await(program))
+          {lease, _ticket} = program.lease
+          daemon = Processes.identity!(program.daemon_witness.pid)
+          assert {_, 0} = System.cmd("kill", ["-KILL", Integer.to_string(elem(daemon, 0))])
+          assert :ok = Processes.await_exit([daemon], 5_000)
+
+          case {state, Program.close(program, 10_000)} do
+            {:exited, {:ok, result}} ->
+              assert %{exit: {:status, 3}, pane_cleanup: :removed} = result
+              assert {:error, %{kind: :stale_server}} = result.screen
+
+            # The launcher reports the exit unless it is killed with the server.
+            {:running, {:ok, result}} ->
+              assert %{exit: {:signal, _}, pane_cleanup: :removed} = result
+
+            {:running, {:error, error}} ->
+              assert %{kind: :program_result_unproved, details: %{pane_cleanup: :removed}} = error
+          end
+
+          refute Process.alive?(lease)
+        end)
+      end
+    end
+
     test "a pane that runs another command is refused before any hook has run" do
       with_program_server(fn server, target ->
         for state <- [:running, :exited] do
