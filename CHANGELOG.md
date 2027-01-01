@@ -21,6 +21,14 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
+- `LibTmux.Program.start/4` and `run/4` start the program as leader of the
+  pane's foreground process group, as tmux does. A program that signalled its
+  own group, such as a shell with `trap 'kill 0' EXIT`, also ended the
+  launcher, and its exit was lost. A command under `timeout` could not read the
+  terminal, and a program that stopped itself was not resumed.
+  `#{pane_current_command}` now names the program. `setsid` now forks and ends
+  at once, as in any pane; use `setsid --wait`. A helper deployed through
+  `:native_helper` must come from this build. (#278)
 - `LibTmux.Program` compares the pane's terminal and start command before it
   reads, types into or removes a pane. A hook of yours that waits, such as
   `window-renamed` with a foreground `run-shell`, also delays the library's

@@ -109,8 +109,9 @@ ASCII except the environment block after `G`.
   The launcher accepts up to 16 entries in 18,464 bytes and waits 5 seconds
   for the whole record. The environment overrides travel here, so no value
   is in the launcher's arguments or in tmux's `#{pane_start_command}`.
-- `S PID\n` observes the child fork. A close-on-exec pipe distinguishes
-  an exec failure from the program's own exit.
+- `S PID\n` reports the forked child once it leads the terminal's foreground
+  process group, so a key typed after it reaches the program. A close-on-exec
+  pipe distinguishes an exec failure from the program's own exit.
 - The owner closes its side for writing to cancel the program. A closed
   connection also requests retirement.
 - `E STATUS\n`, `K SIGNAL\n` or `X ERRNO\n` reports a normal exit, a
@@ -122,6 +123,12 @@ The launcher exits 0 after it has reported the result and 122 after a failure.
 It exits 121 when the pane is no longer the program's: a respawn without a
 command ran the launcher again and its socket is gone, or its terminal hung
 up. The owner reads that status from tmux.
+
+The program has its own process group, as the process of a plain pane does, so
+a signal to that group spares the launcher and the subreaper. The subreaper
+moves to its own session. That leaves the program's group orphaned, as in a
+plain pane, so the suspend key does not stop it. The subreaper resumes a
+program that another signal stopped, as tmux does for a pane's process.
 
 The launcher retains the PTY while a separate subreaper watches the
 control socket, the parent pipe and terminal hangup. After retirement,

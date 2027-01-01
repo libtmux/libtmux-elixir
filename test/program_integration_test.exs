@@ -458,8 +458,10 @@ defmodule LibTmux.ProgramIntegrationTest do
     test "losing the launcher and its supervisor frees the slot and keeps the exit unknown" do
       with_program_server(fn server, target ->
         {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
-        # One signal to their process group, so that neither can report the other.
-        assert {_, 0} = System.cmd("kill", ["-KILL", "--", "-#{program.launcher}"])
+        supervisor = supervisor(program)
+        # Stopped first, so that it cannot report the lost launcher.
+        assert {_, 0} = System.cmd("kill", ["-STOP", supervisor])
+        assert {_, 0} = System.cmd("kill", ["-KILL", "#{program.launcher}", supervisor])
 
         assert {:error, %{kind: :program_result_unproved, details: details}} =
                  Program.close(program, 10_000)
@@ -497,6 +499,54 @@ defmodule LibTmux.ProgramIntegrationTest do
           refute Process.alive?(lease)
         end)
       end
+    end
+
+    test "a program that signals its own process group ends as in a plain pane" do
+      with_program_server(fn server, target ->
+        for {source, exit} <- [
+              {"trap 'kill 0' EXIT; exit 9", {:signal, 15}},
+              {"trap : TERM; kill 0; exit 4", {:status, 4}},
+              {"kill -KILL 0", {:signal, 9}},
+              {"kill -STOP $$; exit 5", {:status, 5}}
+            ] do
+          argv = [
+            "/bin/sh",
+            "-c",
+            "/usr/bin/setsid /bin/sleep 60 & echo ready:$!; read x; " <> source
+          ]
+
+          {:ok, program} = Program.start(server, target, argv)
+          descendant = wait_for_pid(server, program.pane, Deadline.new(10_000))
+          tree = Enum.map([program.launcher, program.pid, descendant], &Processes.identity!/1)
+          assert :ok = Program.send_keys(program, ["Enter"])
+
+          assert {:ok, %{exit: ^exit, cleanup: :retired}} = Program.await(program, 10_000)
+          assert :ok = Processes.await_exit(tree, 2_000)
+          assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+        end
+      end)
+    end
+
+    # timeout gives its command the terminal only if it leads its own group.
+    test "a program owns the terminal it reads and the keys typed into it" do
+      with_program_server(fn server, target ->
+        read = ["/bin/sh", "-c", "trap 'exit 6' CONT; echo ready; read x; exit 3"]
+
+        for {argv, keys, exit} <- [
+              {["/usr/bin/timeout", "30" | read], ["Enter"], {:status, 3}},
+              {read, ["C-z", "Enter"], {:status, 3}},
+              {["/bin/sleep", "60"], ["C-c"], {:signal, 2}}
+            ] do
+          {:ok, program} = Program.start(server, target, argv)
+
+          if "Enter" in keys,
+            do: wait_for_screen(server, program.pane, "ready", Deadline.new(10_000))
+
+          assert :ok = Program.send_keys(program, keys)
+          assert {:ok, %{exit: ^exit}} = Program.await(program, 10_000)
+          assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+        end
+      end)
     end
 
     test "a pane that runs another command is refused before any hook has run" do
@@ -701,9 +751,7 @@ defmodule LibTmux.ProgramIntegrationTest do
         {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
         descendant = wait_for_pid(server, program.pane, Deadline.new(2_000))
 
-        [_, native_parent] =
-          Regex.run(~r/^PPid:\s+(\d+)$/m, File.read!("/proc/#{program.pid}/status"))
-
+        native_parent = supervisor(program)
         supervisor = String.to_integer(native_parent)
         ids = [program.pid, supervisor, descendant, program.launcher]
         tree = Enum.map(ids, &Processes.identity!/1)
@@ -1643,6 +1691,11 @@ defmodule LibTmux.ProgramIntegrationTest do
         Process.sleep(10)
         wait_for_pid(server, pane, deadline)
     end
+  end
+
+  defp supervisor(program) do
+    [_, pid] = Regex.run(~r/^PPid:\s+(\d+)$/m, File.read!("/proc/#{program.pid}/status"))
+    pid
   end
 
   defp faulting_tmux do

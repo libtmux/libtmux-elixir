@@ -604,11 +604,18 @@ static int program_release(int fd, char *block, char **env, size_t *count) {
 
 static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
                          pid_t supervisor, int exec_error) {
-    int error;
-    reset_child_signals();
-#if !defined(__linux__)
+    /* tmux starts a pane's process as leader of the foreground group. Do the
+     * same, so that a program that signals its group does not reach the
+     * launcher, and one that makes groups can pass the terminal on. Blocking
+     * SIGTTOU lets a background group take the terminal. */
+    int error = 0;
+    sigset_t background;
+    sigemptyset(&background); sigaddset(&background, SIGTTOU);
+    (void)sigprocmask(SIG_BLOCK, &background, NULL);
     if (setpgid(0, 0) == -1) goto failed;
-#endif
+    (void)tcsetpgrp(STDIN_FILENO, getpid());
+    reset_child_signals();
+    if (write(exec_error, &error, sizeof error) != sizeof error) goto failed;
     if (set_pdeathsig() == -1) goto failed;
     if (getppid() != supervisor) _exit(122);
     if (child_fds(exec_error) == -1) goto failed;
@@ -637,8 +644,14 @@ static int program_wait(pid_t child, int socket_fd, int launcher_fd, int *status
     int64_t lifetime = now_ms() + 120000, escalate = 0, abandon = 0;
     int command = 0;
     for (;;) {
-        pid_t reaped = waitpid(child, status, WNOHANG);
-        if (reaped == child) return 0;
+        pid_t reaped = waitpid(child, status, WNOHANG | WUNTRACED);
+        if (reaped == child) {
+            if (!WIFSTOPPED(*status)) return 0;
+            /* tmux resumes a stopped pane process, except after these two. */
+            if (WSTOPSIG(*status) != SIGTTIN && WSTOPSIG(*status) != SIGTTOU &&
+                kill(-child, SIGCONT) == -1)
+                (void)kill(child, SIGCONT);
+        }
         if (reaped < 0 && errno != EINTR) return -1;
         if (escalate == 0 && (command != 0 || now_ms() >= lifetime)) {
 #if defined(__linux__)
@@ -674,6 +687,14 @@ static int program_reap(void) {
     return -1;
 }
 
+/* The child writes 0 once it leads the foreground group, then the errno of a
+ * failure. A successful exec closes the pipe. */
+static ssize_t program_report(int fd, int *value) {
+    ssize_t size;
+    do { size = read(fd, value, sizeof *value); } while (size < 0 && errno == EINTR);
+    return size;
+}
+
 static int program_supervise(int fd, int launcher, const char *cwd,
                              char **env, size_t env_count, char **argv) {
     int report[2];
@@ -690,15 +711,18 @@ static int program_supervise(int fd, int launcher, const char *cwd,
         program_exec(argv, cwd, env, env_count, supervisor, report[1]);
     }
     close(report[1]);
+    /* With its parent in another session the program's group is orphaned, as in
+     * a plain pane. The terminal's suspend key then does not stop it. */
+    (void)setsid();
+    int exec_error = 0;
+    ssize_t size = program_report(report[0], &exec_error);
     (void)dprintf(fd, "S %ld\n", (long)child);
 
     int status;
     int waited = program_wait(child, fd, launcher, &status);
     int retired = program_reap();
     if (waited != 0 || retired != 0) return 122;
-    int exec_error;
-    ssize_t size;
-    do { size = read(report[0], &exec_error, sizeof exec_error); } while (size < 0 && errno == EINTR);
+    if (size == sizeof exec_error && exec_error == 0) size = program_report(report[0], &exec_error);
     if (size == sizeof exec_error) (void)dprintf(fd, "X %d\n", exec_error);
     else if (size != 0) return 122;
     else if (WIFEXITED(status)) (void)dprintf(fd, "E %d\n", WEXITSTATUS(status));

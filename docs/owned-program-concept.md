@@ -147,6 +147,13 @@ can choose split axis and size. Startup observes the fork. A failed exec
 or directory change reports an errno independently from the application's
 own exit. Expiry after release can leave startup and cleanup unknown.
 
+The program leads the terminal's foreground process group, as the process of
+any tmux pane does. A signal to its own group does not reach the launcher, a
+shell has job control, a command under `timeout` can read the terminal and
+`#{pane_current_command}` names the program. If the program is stopped, the
+supervisor resumes it, as tmux does. `setsid` forks when it leads a group and
+then ends at once, so use `setsid --wait`.
+
 `Program.await/2` preserves separate variants for a normal status and a
 terminating signal. Concurrent callers can wait on the same retained result
 with independent deadlines. Each caller uses its remaining budget for the
