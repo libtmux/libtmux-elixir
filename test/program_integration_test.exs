@@ -414,6 +414,25 @@ defmodule LibTmux.ProgramIntegrationTest do
       )
     end
 
+    @tag skip: if(@drops_terminal, do: "requires tmux 3.8", else: false)
+    test "a launcher that lost its supervisor and then its terminal shows the lost pane" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+        supervisor = supervisor(program)
+        assert {_, 0} = System.cmd("kill", ["-STOP", supervisor])
+        replace_from_hook(server, target, program.pane, ["-E"])
+        assert {_, 0} = System.cmd("kill", ["-KILL", supervisor])
+        wait_for_held_pane(server, program, "1:121", Deadline.new(10_000))
+
+        assert {:error, %{kind: :program_result_unproved, details: details}} =
+                 Program.close(program, 10_000)
+
+        assert details == %{cleanup: :retired, pane_cleanup: :replaced}
+        refute_slot(program)
+        assert program.pane.id in pane_ids(server)
+      end)
+    end
+
     # The user's hook replaces the pane right after setup stored the mark, and
     # the library's own hook waits.
     test "a pane replaced during setup does not become the program's" do
@@ -564,6 +583,39 @@ defmodule LibTmux.ProgramIntegrationTest do
           assert {:ok, %{exit: ^exit}} = Program.await(program, 10_000)
           assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
         end
+      end)
+    end
+
+    # tmux keeps the pane alive until the command of pipe-pane has read all.
+    test "closing waits for a pipe of the user and never cuts it" do
+      with_program_server(fn server, target ->
+        root = TmuxPath.private_directory(System.tmp_dir!(), "program-pipe")
+        on_exit(fn -> File.rm_rf!(root) end)
+        [gate, log] = Enum.map(["gate", "log"], &Path.join(root, &1))
+        assert {_, 0} = System.cmd("mkfifo", [gate])
+
+        {:ok, program} =
+          Program.start(server, target, ["/bin/sh", "-c", "read x; seq 1 20000; exit 7"])
+
+        pipe = "cat #{gate}; cat > #{log}.part; mv #{log}.part #{log}"
+        tmux!(server, "pipe-pane", ["-t", program.pane.id, pipe])
+        launcher = Processes.identity!(program.launcher)
+        assert :ok = Program.send_keys(program, ["Enter"])
+        assert :ok = Processes.await_exit([launcher], 10_000)
+
+        assert {:error, %{details: %{handle: ^program, application: %{exit: {:status, 7}}}}} =
+                 Program.close(program, 1_000)
+
+        assert program.pane.id in pane_ids(server)
+        File.write!(gate, "")
+
+        assert {:ok, %{exit: {:status, 7}, pane_cleanup: :removed}} =
+                 Program.close(program, 10_000)
+
+        wait_for_file(log, Deadline.new(10_000))
+        rows = log |> File.read!() |> String.split(~r/\r?\n/, trim: true)
+        assert List.last(rows) == "20000"
+        assert length(rows) >= 20_000
       end)
     end
 
