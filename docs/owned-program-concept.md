@@ -206,7 +206,7 @@ The pane's exit status tells them apart:
 
 - A respawn without a command runs the launcher again. It finds its socket
   gone and exits 121. If the pane is emptied before that, it shows status 1 or
-  signal 1. The program's own launcher leaves none of these.
+  signal 1. A launcher leaves none of these in the program's own pane.
 - A pane emptied on tmux 3.8 has no exit status if the program had ended.
   Otherwise it gets the 121 of a launcher that lost its terminal.
 
