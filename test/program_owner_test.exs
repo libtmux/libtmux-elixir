@@ -3,6 +3,7 @@ defmodule LibTmux.ProgramOwnerTest do
 
   alias LibTmux.Deadline
   alias LibTmux.Program.Owner
+  alias LibTmux.Test.TmuxPath
 
   # The release frame of a program with no environment override.
   @no_environment <<"G", 0, 0::16>>
@@ -109,13 +110,32 @@ defmodule LibTmux.ProgramOwnerTest do
     assert {:error, {:unknown_cleanup, :closed}} = GenServer.call(owner, :join)
   end
 
-  defp running_owner do
-    {listener, port} = listener()
+  # Only a local socket refuses a send as soon as its peer has closed.
+  test "cancelling a program that has just ended keeps its exit" do
+    directory = TmuxPath.private_directory(System.tmp_dir!(), "program-owner")
+    on_exit(fn -> File.rm_rf!(directory) end)
+
+    for run <- 1..300 do
+      address = {:local, Path.join(directory, "#{run}")}
+      {owner, peer} = running_owner(address, 0)
+      assert {:pending, completion} = GenServer.call(owner, :join)
+      assert :ok = :gen_tcp.send(peer, "E 3\n")
+      assert :ok = :gen_tcp.close(peer)
+      assert :ok = GenServer.call(owner, :cancel)
+      assert :ok = Owner.wait_for_completion(completion, Deadline.new(1_000))
+      assert {:ok, {:status, 3}} = GenServer.call(owner, :result), "run #{run} lost the exit"
+      assert :ok = GenServer.stop(owner)
+    end
+  end
+
+  defp running_owner(address \\ {127, 0, 0, 1}, port \\ nil) do
+    {listener, listening} = listener(address)
+    port = port || listening
     parent = self()
 
     creator =
       Task.async(fn ->
-        {:ok, socket} = connect(port)
+        {:ok, socket} = connect(port, address)
         Owner.attach(socket, parent, parent, [], Deadline.new(2_000))
       end)
 
@@ -126,13 +146,13 @@ defmodule LibTmux.ProgramOwnerTest do
     {owner, peer}
   end
 
-  defp listener do
-    {:ok, listener} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
+  defp listener(address \\ {127, 0, 0, 1}) do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, ip: address, active: false])
     {:ok, port} = :inet.port(listener)
     {listener, port}
   end
 
-  defp connect(port) do
-    :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, packet: :line, active: false], 1_000)
+  defp connect(port, address \\ {127, 0, 0, 1}) do
+    :gen_tcp.connect(address, port, [:binary, packet: :line, active: false], 1_000)
   end
 end

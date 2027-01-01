@@ -27,6 +27,9 @@ Notable changes to `libtmux`.
   own hook. If another client had respawned the pane with a command that had
   already ended, `screen/2` and `await/2` returned that command's text, and
   `close/2` and `run/4` removed its pane. The exit was the program's own. (#278)
+- `LibTmux.Program.close/2` and `cancel/2` keep the exit of a program that
+  ends at that moment. The cancellation could drop it, and `close/2` then
+  returned `program_result_unproved` and kept the pane and the slot. (#278)
 - `LibTmux.Program.send_text/2`, `send_keys/2`, `screen/2`, `await/2` and
   `close/2` act right after they check the pane. An `after-display-message`
   hook of yours ran in between. If another client replaced the pane during

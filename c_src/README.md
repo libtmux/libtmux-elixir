@@ -111,7 +111,8 @@ ASCII except the environment block after `G`.
   is in the launcher's arguments or in tmux's `#{pane_start_command}`.
 - `S PID\n` observes the child fork. A close-on-exec pipe distinguishes
   an exec failure from the program's own exit.
-- `Q` requests cancellation. A closed connection also requests retirement.
+- The owner closes its side for writing to cancel the program. A closed
+  connection also requests retirement.
 - `E STATUS\n`, `K SIGNAL\n` or `X ERRNO\n` reports a normal exit, a
   terminating signal or launch failure.
 - `J\n` proves tree retirement after supervisor loss. The application

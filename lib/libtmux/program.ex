@@ -329,12 +329,8 @@ defmodule LibTmux.Program do
   end
 
   defp cancel_deadline(program, deadline) do
-    case owner_call(program, {:cancel, deadline}, deadline, :cancel) do
-      :ok -> collect(program, deadline, :cancel)
-      {:error, %Error{}} = error -> error
-      {:error, :timeout} -> error(:program_timeout, :cancel)
-      {:error, reason} -> channel({:error, reason}, :cancel)
-    end
+    with :ok <- owner_call(program, :cancel, deadline, :cancel),
+         do: collect(program, deadline, :cancel)
   end
 
   defp validate_options(options, defaults) do

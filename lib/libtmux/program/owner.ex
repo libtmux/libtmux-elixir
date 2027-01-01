@@ -10,8 +10,7 @@ defmodule LibTmux.Program.Owner do
     :release_from,
     :deadline,
     :completion,
-    result: :provisional,
-    cancelled: false
+    result: :provisional
   ]
 
   def attach(socket, lifetime, daemon, environment, deadline) do
@@ -78,19 +77,12 @@ defmodule LibTmux.Program.Owner do
 
   def handle_call(:join, _from, state), do: {:reply, state.result, state}
 
-  def handle_call({:cancel, deadline}, _from, %{result: :running, cancelled: false} = state) do
-    with {:ok, remaining} <- remaining(deadline),
-         :ok <- :inet.setopts(state.socket, send_timeout: min(remaining, 50)),
-         {:ok, _remaining} <- remaining(deadline),
-         :ok <- :gen_tcp.send(state.socket, "Q") do
-      {:reply, :ok, %{state | cancelled: true}}
-    else
-      {:error, :closed} -> {:reply, :ok, state}
-      {:error, _reason} = error -> {:reply, error, state}
-    end
+  # Closing the write side asks the launcher to end the program. Sending to a
+  # launcher that has just exited would close the socket and drop its exit line.
+  def handle_call(:cancel, _from, state) do
+    if state.result == :running, do: :gen_tcp.shutdown(state.socket, :write)
+    {:reply, :ok, state}
   end
-
-  def handle_call({:cancel, _deadline}, _from, state), do: {:reply, :ok, state}
 
   @impl true
   def handle_info({:tcp, socket, frame}, %{socket: socket, result: :releasing} = state) do
