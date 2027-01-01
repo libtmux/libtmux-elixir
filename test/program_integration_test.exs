@@ -357,22 +357,13 @@ defmodule LibTmux.ProgramIntegrationTest do
             {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
             if state == :exited, do: assert({:ok, %{exit: {:status, 3}}} = await(program))
             id = program.pane.id
-            respawn = Command.new("respawn-pane", ["-k"] ++ @flags ++ ["-t", id])
-            tmux!(server, "set-hook", ["-g", "window-renamed", Command.render(respawn)])
-            tmux!(server, "rename-window", ["-t", target.id, "renamed-#{state}"])
-            tmux!(server, "set-hook", ["-gu", "window-renamed"])
+            replace_from_hook(server, target, program.pane, @flags)
             # The launcher of the new pane finds no socket and ends.
             if @flags == [],
               do: wait_for_held_pane(server, program, "1:121", Deadline.new(10_000))
 
-            option = ["-p", "-t", id, "@libtmux_program_origin"]
             emptied = tmux!(server, "display-message", ["-p", "-t", id, ~S(#{pane_tty})]) == "\n"
-
-            # The new terminal often has the name of the old one. Make it so.
-            if not emptied do
-              value = ~S(#{pane_tty} #{pane_start_command})
-              tmux!(server, "set-option", ["-F" | option] ++ [value])
-            end
+            if not emptied, do: keep_origin(server, program.pane)
 
             assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
             assert {:ok, %{exit: exit, screen: {:error, error}}} = Program.await(program, 10_000)
@@ -395,6 +386,32 @@ defmodule LibTmux.ProgramIntegrationTest do
           end
         end)
       end
+    end
+
+    # tmux 3.8 keeps an emptied pane's terminal name and exit status.
+    @tag skip: if(@drops_terminal, do: "requires tmux 3.8", else: false)
+    test "a pane respawned and then emptied by hooks of the user is refused" do
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", "echo mine; exit 3"])
+          assert {:ok, %{exit: {:status, 3}}} = await(program)
+          replace_from_hook(server, target, program.pane, [])
+          launched = ~S(#{&&:#{pane_pid},#{==:#{pane_dead},0}})
+          wait_for_format(server, program.pane, launched, "1", Deadline.new(10_000))
+          keep_origin(server, program.pane)
+          replace_from_hook(server, target, program.pane, ["-E"])
+          ended = ~S(#{pane_dead}:#{pane_dead_signal}:#{@libtmux_program_generation})
+          expected = "1:1:#{program.generation}"
+          wait_for_format(server, program.pane, ended, expected, Deadline.new(10_000))
+
+          assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
+          assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
+          refute_slot(program)
+          assert program.pane.id in pane_ids(server)
+        end,
+        native_helper: slow_start_helper()
+      )
     end
 
     # The user's hook replaces the pane right after setup stored the mark, and
@@ -441,7 +458,8 @@ defmodule LibTmux.ProgramIntegrationTest do
           argv = ["/bin/sh", "-c", "echo mine; exit 3"]
           {:ok, program} = Program.start(server, target, argv)
 
-          wait_for_closed_terminal(server, program.pane, Deadline.new(10_000))
+          # tmux prints no process ID once it has closed its side of the terminal.
+          wait_for_format(server, program.pane, ~S(#{pane_pid}), "", Deadline.new(10_000))
           assert {:ok, %{screen: "mine\n" <> _}} = Program.screen(program, 10_000)
           assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
           {:ok, program} = Program.start(server, target, argv)
@@ -1612,6 +1630,20 @@ defmodule LibTmux.ProgramIntegrationTest do
     tmux!(server, "respawn-pane", ["-k"] ++ flags ++ ["-t", pane.id] ++ command)
   end
 
+  # tmux runs no hook for a respawn that a hook makes.
+  defp replace_from_hook(server, target, pane, flags) do
+    respawn = Command.new("respawn-pane", ["-k"] ++ flags ++ ["-t", pane.id])
+    tmux!(server, "set-hook", ["-g", "window-renamed", Command.render(respawn)])
+    tmux!(server, "rename-window", ["-t", target.id, "renamed#{System.unique_integer()}"])
+    tmux!(server, "set-hook", ["-gu", "window-renamed"])
+  end
+
+  # A new terminal often has the name of the old one. Make it so.
+  defp keep_origin(server, pane) do
+    value = ~S(#{pane_tty} #{pane_start_command})
+    tmux!(server, "set-option", ["-pF", "-t", pane.id, "@libtmux_program_origin", value])
+  end
+
   defp tmux!(server, command, arguments) do
     assert {:ok, %{stdout: output}} = Server.run(server, Command.new(command, arguments))
     output
@@ -1635,21 +1667,16 @@ defmodule LibTmux.ProgramIntegrationTest do
   # The mark's option is still set, so tmux has not run the program's own hook.
   defp wait_for_held_pane(server, program, expected, deadline) do
     format = ~S(#{pane_dead}:#{pane_dead_status}:#{@libtmux_program_generation})
-    state = tmux!(server, "display-message", ["-p", "-t", program.pane.id, format])
-
-    if state != "#{expected}:#{program.generation}\n" do
-      assert Deadline.remaining(deadline) > 0, "the pane shows #{inspect(state)}"
-      Process.sleep(10)
-      wait_for_held_pane(server, program, expected, deadline)
-    end
+    wait_for_format(server, program.pane, format, "#{expected}:#{program.generation}", deadline)
   end
 
-  # tmux prints no process ID once it has closed its side of the terminal.
-  defp wait_for_closed_terminal(server, pane, deadline) do
-    if tmux!(server, "display-message", ["-p", "-t", pane.id, ~S(#{pane_pid})]) != "\n" do
-      assert Deadline.remaining(deadline) > 0
+  defp wait_for_format(server, pane, format, expected, deadline) do
+    state = tmux!(server, "display-message", ["-p", "-t", pane.id, format])
+
+    if state != expected <> "\n" do
+      assert Deadline.remaining(deadline) > 0, "the pane shows #{inspect(state)}"
       Process.sleep(10)
-      wait_for_closed_terminal(server, pane, deadline)
+      wait_for_format(server, pane, format, expected, deadline)
     end
   end
 
@@ -1820,13 +1847,7 @@ defmodule LibTmux.ProgramIntegrationTest do
 
   # The launcher closes the terminal and exits a second later.
   defp slow_exit_helper do
-    root = TmuxPath.private_directory(System.tmp_dir!(), "program-slow-exit")
-    on_exit(fn -> File.rm_rf!(root) end)
-    source = File.read!(Path.join(__DIR__, "../c_src/owned_io.c"))
-    call = "return program_pane(argv[2], argv[3], argv + 4);"
-    assert [before, rest] = String.split(source, call)
-
-    slow = """
+    helper("""
     {
                 int status = program_pane(argv[2], argv[3], argv + 4);
                 close(0);
@@ -1835,11 +1856,28 @@ defmodule LibTmux.ProgramIntegrationTest do
                 (void)poll(NULL, 0, 1000);
                 return status;
             }
-    """
+    """)
+  end
 
+  # A launcher that runs again waits before it ignores the hangup.
+  defp slow_start_helper do
+    helper("""
+    {
+                if (access(argv[2], F_OK) == -1) pause();
+                return program_pane(argv[2], argv[3], argv + 4);
+            }
+    """)
+  end
+
+  defp helper(pane) do
+    root = TmuxPath.private_directory(System.tmp_dir!(), "program-helper")
+    on_exit(fn -> File.rm_rf!(root) end)
+    source = File.read!(Path.join(__DIR__, "../c_src/owned_io.c"))
+    call = "return program_pane(argv[2], argv[3], argv + 4);"
+    assert [before, rest] = String.split(source, call)
     input = Path.join(root, "owned_io.c")
     helper = Path.join(root, "libtmux_io")
-    File.write!(input, before <> slow <> rest)
+    File.write!(input, before <> pane <> rest)
     compiler = System.get_env("CC", "cc")
     assert {_, 0} = System.cmd(compiler, ["-std=c11", "-O2", "-o", helper, input])
     helper

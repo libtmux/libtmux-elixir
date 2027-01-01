@@ -205,7 +205,8 @@ Two replacements can leave the terminal and the start command as they were.
 The pane's exit status tells them apart:
 
 - A respawn without a command runs the launcher again. It finds its socket
-  gone and exits 121.
+  gone and exits 121. If the pane is emptied before that, the hangup can end
+  it with signal 1.
 - A pane emptied on tmux 3.8 has no exit status if the program had ended.
   Otherwise it gets the 121 of a launcher that lost its terminal.
 
