@@ -431,6 +431,22 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "closing removes only the program's pane after a hook moves others beside it" do
+      with_program_server(fn server, target ->
+        tmux!(server, "new-session", ["-d", "-s", "keep", "sleep 60"])
+        tmux!(server, "split-window", ["-d", "-t", "keep:", "sleep 60"])
+        theirs = pane_ids(server)
+
+        for hook <- ["join-pane -d -s keep:0.1", "swap-pane -d -s keep:0.0"] do
+          tmux!(server, "set-hook", ["-g", "after-split-window", hook])
+          {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+          assert pane_ids(server) == Enum.sort([program.pane.id | theirs])
+          assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+          assert pane_ids(server) == theirs
+        end
+      end)
+    end
+
     test "replacing the pane ends a program that ignores the hangup" do
       with_program_server(fn server, target ->
         source =
