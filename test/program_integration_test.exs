@@ -393,27 +393,32 @@ defmodule LibTmux.ProgramIntegrationTest do
     # tmux 3.8 keeps an emptied pane's terminal name and exit status.
     @tag skip: if(@keeps_terminal, do: false, else: "requires tmux 3.8")
     test "a pane respawned and then emptied by hooks of the user is refused" do
-      with_program_server(
-        TmuxPath.executable(),
-        fn server, target ->
-          {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", "echo mine; exit 3"])
-          assert {:ok, %{exit: {:status, 3}}} = await(program)
-          replace_from_hook(server, target, program.pane, [])
-          launched = ~S(#{&&:#{pane_pid},#{==:#{pane_dead},0}})
-          wait_for_format(server, program.pane, launched, "1", Deadline.new(10_000))
-          keep_origin(server, program.pane)
-          replace_from_hook(server, target, program.pane, ["-E"])
-          ended = ~S(#{pane_dead}:#{pane_dead_signal}:#{@libtmux_program_generation})
-          expected = "1:1:#{program.generation}"
-          wait_for_format(server, program.pane, ended, expected, Deadline.new(10_000))
+      # A hangup ends the second launcher, or tmux exits 1 before it starts.
+      for {hangup, ended} <- [{"SIG_DFL", ":1"}, {"_exit", "1:"}] do
+        with_program_server(
+          TmuxPath.executable(),
+          fn server, target ->
+            {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", "echo mine; exit 3"])
+            assert {:ok, %{exit: {:status, 3}}} = await(program)
+            replace_from_hook(server, target, program.pane, [])
+            wait_for_screen(server, program.pane, "again", Deadline.new(10_000))
+            keep_origin(server, program.pane)
+            replace_from_hook(server, target, program.pane, ["-E"])
+            state = ~S(#{pane_dead_status}:#{pane_dead_signal}:#{@libtmux_program_generation})
+            expected = "#{ended}:#{program.generation}"
+            wait_for_format(server, program.pane, state, expected, Deadline.new(10_000))
 
-          assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
-          assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
-          refute_slot(program)
-          assert program.pane.id in pane_ids(server)
-        end,
-        native_helper: slow_start_helper()
-      )
+            assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
+
+            assert {:error, %{details: %{pane_cleanup: :replaced}}} =
+                     Program.close(program, 10_000)
+
+            refute_slot(program)
+            assert program.pane.id in pane_ids(server)
+          end,
+          native_helper: slow_start_helper(hangup)
+        )
+      end
     end
 
     @tag skip: if(@keeps_terminal, do: false, else: "requires tmux 3.8")
@@ -1943,11 +1948,15 @@ defmodule LibTmux.ProgramIntegrationTest do
     """)
   end
 
-  # A launcher that runs again waits before it ignores the hangup.
-  defp slow_start_helper do
+  # A launcher that runs again waits for the hangup.
+  defp slow_start_helper(hangup) do
     helper("""
     {
-                if (access(argv[2], F_OK) == -1) pause();
+                if (access(argv[2], F_OK) == -1) {
+                    signal(SIGHUP, #{hangup});
+                    (void)dprintf(STDOUT_FILENO, "again\\n");
+                    pause();
+                }
                 return program_pane(argv[2], argv[3], argv + 4);
             }
     """)

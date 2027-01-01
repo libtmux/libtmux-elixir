@@ -9,10 +9,11 @@ defmodule LibTmux.Program.Pane do
   @origin_option "@libtmux_program_origin"
   @origin ~S(#{pane_tty} #{pane_start_command})
   @same_origin "\#{==:#{@origin},\#{#{@origin_option}}}"
-  # `PROGRAM_PANE_LOST` in `c_src/owned_io.c`: the launcher ran again in a
-  # respawned pane, or it lost its terminal. Signal 1 ends a launcher only
-  # before it ignores the hangup, so that one ran again too.
-  @kept ~S(#{&&:#{!=:#{pane_dead_status},121},#{!=:#{pane_dead_signal},1}})
+  # The launcher exits 0 or 122 in the program's pane, and a hangup does not end
+  # it. In a respawned pane it exits 121 (`PROGRAM_PANE_LOST` in
+  # `c_src/owned_io.c`). If that pane is emptied first, signal 1 ends it, or
+  # tmux exits 1 before it starts.
+  @kept ~S"#{&&:#{m/r:^(0|122)?$,#{pane_dead_status}},#{!=:#{pane_dead_signal},1}}"
   # The generation while the pane is still the program's, otherwise nothing. tmux
   # compares the values as text and never expands a format inside them.
   @mark "\#{?\#{&&:#{@same_origin},#{@kept}},\#{#{@generation_option}},}"
