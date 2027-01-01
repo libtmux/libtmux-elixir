@@ -321,6 +321,24 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "replacing the pane ends a program that ignores the hangup" do
+      with_program_server(fn server, target ->
+        source =
+          ~S(trap '' HUP INT TERM; /usr/bin/setsid /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
+
+        for flags <- [[], ["-E"]] do
+          {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+          descendant = wait_for_pid(server, program.pane, Deadline.new(10_000))
+          tree = Enum.map([program.launcher, program.pid, descendant], &Processes.identity!/1)
+          replace_pane(server, program.pane, flags)
+
+          assert {:ok, %{exit: {:signal, 9}, cleanup: :retired}} = Program.await(program, 10_000)
+          assert :ok = Processes.await_exit(tree, 2_000)
+          assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
+        end
+      end)
+    end
+
     test "losing the native pane launcher retires a resistant worker and descendant" do
       with_program_server(fn server, target ->
         source = ~S(trap '' HUP INT TERM; /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
