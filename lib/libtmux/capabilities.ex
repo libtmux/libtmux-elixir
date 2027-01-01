@@ -4,9 +4,11 @@ defmodule LibTmux.Capabilities do
 
   Obtain a report with `LibTmux.Server.capabilities/2` or
   `LibTmux.Control.capabilities/2`. Decisions describe native tmux primitives;
-  they do not advertise an implemented Elixir Program API. Unknown releases
-  refuse discovery. For unknown feature IDs, `status/2` and `require/2` return
-  an explicit error; `supports?/2` returns `false`.
+  they do not advertise an implemented Elixir Program API. A release outside
+  the [known releases](capabilities.html#known-releases) refuses discovery, so
+  a new tmux release needs a library update. For unknown feature IDs,
+  `status/2` and `require/2` return an explicit error; `supports?/2` returns
+  `false`.
 
   Reports are captured data. Pure checks perform no I/O and grant no mutation
   authority. Editing a report cannot change the registry or another report.

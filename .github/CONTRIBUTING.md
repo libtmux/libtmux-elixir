@@ -301,9 +301,15 @@ $ time mix run scripts/generate_capabilities.exs --check
 Regenerate the root `capabilities.json` with
 `mix run scripts/generate_capabilities.exs`. Do not edit it by hand.
 
-When updating native release coverage, run the
-[release map generator](https://github.com/libtmux/libtmux-elixir/blob/main/scripts/generate_release_map/README.md)
-against a local tmux checkout.
+Discovery refuses a tmux release until the library lists it. To add one:
+
+1. Add its tag to the
+   [release map generator](https://github.com/libtmux/libtmux-elixir/blob/main/scripts/generate_release_map/README.md)
+   and run the generator against a local tmux checkout.
+2. Add its commit to `profiles` in `priv/tmux/capabilities.json` and to the
+   revisions in `scripts/generate_settings/generator.exs`, then regenerate the
+   catalogues as shown below.
+3. Add it to the [known releases](../docs/capabilities.md#known-releases).
 
 Check the option and hook catalogues against a local checkout of tmux
 containing the release commits named in `LibTmux.Settings.sources/0`.

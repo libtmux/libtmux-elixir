@@ -1,7 +1,8 @@
 # Owned programs in tmux panes
 
 Use `Program.run/4` when the caller owns the application's lifetime. Run
-this example from the checkout on Linux with tmux 3.8 and `printf` installed.
+this example from the checkout on Linux with `printf` and tmux 3.8 or a newer
+[known release](capabilities.md#known-releases) installed.
 
 ```console
 $ mix run examples/run_application.exs
@@ -67,8 +68,8 @@ then cancel and join that worker.
 
 Run the example from a checkout of this concept. Use Linux, the
 repository's Elixir and OTP toolchain, a C11 compiler and Linux headers,
-tmux 3.8, and the `sha256sum` and `mkfifo` commands. Fetch the checkout's
-development dependencies with `mix deps.get`. Put tmux 3.8 on `PATH`.
+tmux 3.8 or a newer known release on `PATH`, and the `sha256sum` and `mkfifo`
+commands. Fetch the checkout's development dependencies with `mix deps.get`.
 
 ```console
 $ mix run examples/compare_program_files.exs
@@ -108,9 +109,9 @@ IO.puts("right signal=15 cleanup=retired")
 `LibTmux.Program.start/4` splits an exact pane on a private server started
 with `Server.with_owned/2` or `Server.start/1` and the default empty
 configuration. `Program.capabilities/3` checks that the answering daemon
-runs tmux 3.8 or a newer release the registry lists, then its named
-requirements, advertised command names and target reference, before
-creating a socket or splitting. 3.8 is the newest release listed.
+runs tmux 3.8 or a newer [known release](capabilities.md#known-releases),
+then its named requirements, advertised command names and target reference,
+before creating a socket or splitting.
 
 Each start reserves one of 16 supervised slots for the application.
 The slot covers startup, the running application and its retained pane.
@@ -234,5 +235,5 @@ subreaper and Linux process state.
 The application has the caller's filesystem and network access.
 
 Program checks the [connected daemon's capabilities](capabilities.md) and
-requires tmux 3.8 for this release. For a lookup against upstream source,
-use the [release map](api-examples.md#choose-a-native-release).
+requires tmux 3.8 or a newer known release. For a lookup against upstream
+source, use the [release map](api-examples.md#choose-a-native-release).

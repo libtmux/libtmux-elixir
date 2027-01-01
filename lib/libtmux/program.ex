@@ -2,8 +2,8 @@ defmodule LibTmux.Program do
   @moduledoc """
   Concept for running an owned application in a new tmux pane.
 
-  This Linux probe uses a private server with tmux 3.8, a gated launcher and a
-  private completion channel. It retains the application's wait status or
+  This Linux probe uses a private server on tmux 3.8 or newer, a gated launcher
+  and a private completion channel. It retains the application's wait status or
   terminating signal. A bounded final screen comes from the retained pane.
 
   Use the application and its pane within the scope of the owned server.
@@ -101,9 +101,10 @@ defmodule LibTmux.Program do
   Checks the owned daemon and an exact pane reference before launch.
 
   The report is bound to the observed daemon incarnation. Admission
-  requires tmux 3.8 and each entry in `required_primitives/0`.
+  requires each entry in `required_primitives/0` and tmux 3.8 or a newer
+  [known release](capabilities.html#known-releases).
 
-  Below that release this function, `start/4` and `run/4` return
+  Below 3.8 this function, `start/4` and `run/4` return
   `unsupported_program_profile` before a pane or socket exists. Its details
   hold the unmet `:claims`, the `:observed` and `:required` releases and a
   `:remedy`.

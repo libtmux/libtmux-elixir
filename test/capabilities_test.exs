@@ -36,6 +36,14 @@ defmodule LibTmux.CapabilitiesTest do
     assert @profiles == pins
   end
 
+  test "the capabilities guide lists every release the registry knows" do
+    guide = File.read!(Path.expand("../docs/capabilities.md", __DIR__))
+    [_, rest] = String.split(guide, "### Known releases\n")
+    [section | _] = String.split(rest, "\n## ")
+    listed = ~r/\d+\.\d+[a-z]?/ |> Regex.scan(section) |> List.flatten()
+    assert Enum.sort(listed) == Enum.sort(Map.keys(@profiles))
+  end
+
   @tag :capability_release
   test "the owned pane prerequisites are individually discoverable" do
     assert {:ok, report} = LibTmux.Capabilities.from_observation("3.3", @context)

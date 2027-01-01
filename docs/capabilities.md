@@ -97,10 +97,21 @@ supported range. An older tmux can already provide the primitive.
 | `pane-generation-fence` | Invalidate a per-pane marker on respawn and guard a same-queue action | 3.8 |
 | `pane-rendered-history` | Observe retained and discarded rows around rendered capture | 3.8 |
 
-Each decision links to the pinned tmux source for that primitive. The registry
-covers known releases from 3.3 through 3.8, including listed letter releases.
-Unknown patches, prereleases and future releases return `unsupported_version`
-with the observed release and minimum. See the [tested runtime combinations](implementation.md#packages-and-support).
+Each decision links to the pinned tmux source for that primitive.
+
+### Known releases
+
+This version of the library knows tmux 3.3, 3.3a, 3.4, 3.5, 3.5a, 3.6, 3.6a,
+3.6b, 3.7, 3.7a, 3.7b, 3.7c, 3.8, 3.8a and 3.8b. Any other release returns
+`unsupported_version` with the observed release and minimum, and so do
+`Program` and a borrowed `Control` start on it. That includes patches,
+prereleases and releases newer than the list: a new tmux release needs a
+library update that adds it. Check the list before upgrading the tmux server.
+`Option` and `Hook` actions accept the shorter list that
+`LibTmux.Settings.sources/0` returns, and refuse others with
+`unsupported_release`.
+
+See the [tested runtime combinations](implementation.md#packages-and-support).
 
 ## Read the published claims
 

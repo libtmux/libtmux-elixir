@@ -7,8 +7,8 @@ live observation (`LibTmux.Observation`), supervised tracking
 (`LibTmux.Tracker`), and create/split/rename/input/capture actions.
 Batch/Group/Plan remain planned. The
 [owned program concept](owned-program-concept.md) runs applications on an
-exclusive Linux tmux 3.8 daemon. See [design](design.md) for the observation
-and execution model.
+exclusive Linux daemon of tmux 3.8 or newer. See [design](design.md) for the
+observation and execution model.
 
 ## Packages and support
 
@@ -77,7 +77,7 @@ qualification. Neither call inspects or repairs those prerequisites. See
 | `Operation` | Bounded admission and retained inspection, one caller settlement, one final node classification and separate wire retirement. |
 | `Observation` | Explicit registration before action, bounded retention/demand and cursor/gap semantics. Capture is separate screen state. |
 | `Tracker` | Optional owner of the same Snapshot graph. Retained reads expose status and never refresh or wait for readiness. |
-| `Program` | Private tmux 3.8 pane, literal argv, gated application release, guarded input and capture, direct exit evidence and owned cancellation. |
+| `Program` | Private pane on tmux 3.8 or newer, literal argv, gated application release, guarded input and capture, direct exit evidence and owned cancellation. |
 
 Future server/session/window/pane/client operations extend managed settings
 and formats. The current domain surface covers detached session/window creation
