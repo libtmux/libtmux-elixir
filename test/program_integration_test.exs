@@ -18,6 +18,8 @@ defmodule LibTmux.ProgramIntegrationTest do
   @drops_terminal @supported and
                     System.cmd(TmuxPath.executable(), ["-V"]) != {"tmux 3.8\n", 0}
 
+  @keeps_terminal @supported and not @drops_terminal
+
   describe "on tmux 3.8 or newer" do
     @describetag skip: if(@supported, do: false, else: "requires tmux 3.8 or newer")
 
@@ -389,7 +391,7 @@ defmodule LibTmux.ProgramIntegrationTest do
     end
 
     # tmux 3.8 keeps an emptied pane's terminal name and exit status.
-    @tag skip: if(@drops_terminal, do: "requires tmux 3.8", else: false)
+    @tag skip: if(@keeps_terminal, do: false, else: "requires tmux 3.8")
     test "a pane respawned and then emptied by hooks of the user is refused" do
       with_program_server(
         TmuxPath.executable(),
@@ -414,7 +416,7 @@ defmodule LibTmux.ProgramIntegrationTest do
       )
     end
 
-    @tag skip: if(@drops_terminal, do: "requires tmux 3.8", else: false)
+    @tag skip: if(@keeps_terminal, do: false, else: "requires tmux 3.8")
     test "a launcher that lost its supervisor and then its terminal shows the lost pane" do
       with_program_server(fn server, target ->
         {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
