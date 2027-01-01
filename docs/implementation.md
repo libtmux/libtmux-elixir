@@ -39,8 +39,8 @@ child exited. Keep an absent status distinct from an exit code of zero.
 
 [The support manifest](../priv/tmux/support.json) records the reference
 cells and the tmux releases to build. Required Linux cells are tmux 3.3, 3.3a,
-3.4 and 3.8 on Elixir 1.20.4/OTP 29.1.2, plus the resolved development
-pair. A push and a pull request run the oldest and newest, 3.3 and 3.8, and
+3.4, 3.8 and 3.8b on Elixir 1.20.4/OTP 29.1.2, plus the resolved development
+pair. A push and a pull request run the oldest and newest, 3.3 and 3.8b, and
 a release runs them all. Add versions when an introduced feature or regression needs its own
 evidence. macOS remains optional. Missing required prerequisites fail a
 required cell; they cannot become successful skips.

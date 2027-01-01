@@ -438,7 +438,7 @@ defmodule LibTmux.ExampleCheck do
     true = Enum.all?([comparator, run_to_exit, interactive], &File.regular?/1)
     {version, 0} = System.cmd(context.executable, ["-V"])
 
-    if version == "tmux 3.8\n" do
+    if from_3_8?(version) do
       digest =
         :sha256
         |> :crypto.hash("one complete file\n")
@@ -454,8 +454,16 @@ defmodule LibTmux.ExampleCheck do
       "exit=0 input_bytes=5 pane=removed\n" = example_output(context, interactive)
       IO.puts("PASS: packed interactive application; observed PTY input and pane removal")
     else
-      IO.puts("SKIP: packed owned program examples require tmux 3.8; sources are present")
+      IO.puts(
+        "SKIP: packed owned program examples require tmux 3.8 or newer; sources are present"
+      )
     end
+  end
+
+  # Owned programs and `wait-for -E` both start at tmux 3.8.
+  defp from_3_8?(version) do
+    [major, minor] = Regex.run(~r/(\d+)\.(\d+)/, version, capture: :all_but_first)
+    {String.to_integer(major), String.to_integer(minor)} >= {3, 8}
   end
 
   defp cases(context, script, example) do
@@ -761,7 +769,7 @@ defmodule LibTmux.ExampleCheck do
          "event_wait" => decision,
          "same_instance" => true
        }) do
-    expected = if version == "3.8", do: "available", else: "refused"
+    expected = if from_3_8?(version), do: "available", else: "refused"
     true = decision == expected
     :ok
   end

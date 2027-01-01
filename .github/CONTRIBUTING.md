@@ -52,7 +52,7 @@ when the plan, the core checks and every native cell succeed; no macOS job is
 required.
 
 A push and a pull request plan only the oldest and newest listed tmux release
-(3.3 and 3.8). A release and a dispatch with `scope=full` plan every listed
+(3.3 and 3.8b). A release and a dispatch with `scope=full` plan every listed
 release. See "Running CI against any tmux" below for the rest of the dispatch
 inputs.
 
@@ -88,10 +88,11 @@ tmux = [
   { version = "3.3a", bundle_libevent = true },
   { version = "3.4", bundle_libevent = true },
   { version = "3.8-source", base = "3.8", bundle_libevent = true },
+  { version = "3.8b", bundle_libevent = true },
 ]
 ```
 
-Install the four builds from that directory.
+Install the five builds from that directory.
 
 ```console
 $ mise install

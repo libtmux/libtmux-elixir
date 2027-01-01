@@ -67,15 +67,15 @@ defmodule CiDocsTest do
       {:readme, String.replace(flat(readme), "tmux 3.3 or newer", "tmux 3.3a or newer"),
        "README does not state the manifest's tmux minimum"},
       {:implementation,
-       String.replace(flat(implementation), "3.3, 3.3a, 3.4 and 3.8 on", "3.3 and 3.8 on"),
+       String.replace(flat(implementation), "3.3, 3.3a, 3.4, 3.8 and 3.8b on", "3.3 and 3.8b on"),
        "implementation notes do not list"},
       {:implementation,
        String.replace(
          flat(implementation),
-         "3.3 and 3.8, and a release",
+         "3.3 and 3.8b, and a release",
          "3.3 and 3.4, and a release"
        ), "implementation notes do not name the edges"},
-      {:contributing, String.replace(flat(contributing), "(3.3 and 3.8)", "(3.3a and 3.8)"),
+      {:contributing, String.replace(flat(contributing), "(3.3 and 3.8b)", "(3.3a and 3.8b)"),
        "contributor guide does not name the edges"}
     ]
 
