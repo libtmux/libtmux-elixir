@@ -6,6 +6,10 @@ Notable changes to `libtmux`.
 
 ### Added
 
+- Accept tmux 3.8a and 3.8b. On both, capability discovery, `LibTmux.Program`
+  and a borrowed `LibTmux.Control` start returned `unsupported_version`, and
+  `LibTmux.Option` and `LibTmux.Hook` returned `unsupported_release`.
+  `LibTmux.ReleaseMap` and `LibTmux.Settings` list both releases. (#278)
 - Publish `capabilities.json` at the repository root for the libtmux
   documentation. It names the first tmux release behind `LibTmux.Program`
   (`program-argv` and `program-owned`, 3.8) and behind `LibTmux.Control` on a

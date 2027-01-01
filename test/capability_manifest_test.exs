@@ -52,12 +52,12 @@ defmodule LibTmux.CapabilityManifestTest do
 
   test "each gate admits the registry releases from its claim's first" do
     program = admitted(&(Program.require_release(&1) == :ok))
-    assert program == ~w(3.8)
+    assert program == ~w(3.8 3.8a 3.8b)
     assert program == from("program-owned")
     assert program == from("program-argv")
 
     control = admitted(&Capabilities.fixed_release?(release(&1)))
-    assert control == ~w(3.7 3.7a 3.7b 3.7c 3.8)
+    assert control == ~w(3.7 3.7a 3.7b 3.7c 3.8 3.8a 3.8b)
     assert control == from("control-mode")
     assert Qualification.since() == Capabilities.claim("control-mode")["since"]
   end

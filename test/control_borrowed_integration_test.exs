@@ -62,7 +62,7 @@ defmodule LibTmux.ControlBorrowedIntegrationTest do
     assert report.daemon_version == version
 
     # Check the production decision against the upstream builds in the matrix.
-    if version not in ~w(3.7 3.7a 3.7b 3.7c 3.8) do
+    if version not in ~w(3.7 3.7a 3.7b 3.7c 3.8 3.8a 3.8b) do
       assert OwnedTmux.borrowed_control_skip(server) =~ "requires a verified backport"
       refute File.exists?(trace), "unqualified control reached the recording client"
 

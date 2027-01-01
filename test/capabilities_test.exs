@@ -1,24 +1,39 @@
 defmodule LibTmux.CapabilitiesTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Control, Error, Server}
+  alias LibTmux.{Control, Error, ReleaseMap, Server}
 
   @registry LibTmux.Capabilities
+  @profiles JSON.decode!(File.read!(Path.expand("../priv/tmux/capabilities.json", __DIR__)))[
+              "profiles"
+            ]
   @context %{server_instance: "test-observation", source: :one_shot, epoch: nil}
 
   test "named native prerequisites have source-backed decisions" do
     assert Code.ensure_loaded?(@registry), "the named capability registry is missing"
 
-    assert {:ok, report} = apply(@registry, :from_observation, ["3.8", @context])
+    for version <- ~w(3.8 3.8a 3.8b) do
+      assert {:ok, report} = apply(@registry, :from_observation, [version, @context])
 
-    for id <- ~w(event-wait event-wait-claim format-argument-quote capture-trim-blank-cells) do
-      assert {:ok, decision} = apply(@registry, :status, [report, id])
-      assert decision.supported
-      assert decision.scope == :tmux_primitive
-      assert decision.handling == :refuse
-      assert decision.source =~ "https://github.com/tmux/tmux/blob/"
-      assert {:ok, ^decision} = apply(@registry, :require, [report, id])
+      for id <- ~w(event-wait event-wait-claim format-argument-quote capture-trim-blank-cells) do
+        assert {:ok, decision} = apply(@registry, :status, [report, id])
+        assert decision.supported
+        assert decision.scope == :tmux_primitive
+        assert decision.handling == :refuse
+        assert decision.source =~ "https://github.com/tmux/tmux/blob/"
+        assert {:ok, ^decision} = apply(@registry, :require, [report, id])
+      end
     end
+  end
+
+  test "the registry and the release map pin the same releases and commits" do
+    pins =
+      for release <- ReleaseMap.releases(), into: %{} do
+        {:ok, %{commit: commit}} = ReleaseMap.lookup(release, {:command, "list-commands"})
+        {release, commit}
+      end
+
+    assert @profiles == pins
   end
 
   @tag :capability_release
@@ -59,7 +74,7 @@ defmodule LibTmux.CapabilitiesTest do
                apply(@registry, :require, [report, "event-wait"])
     end
 
-    for version <- ~w(3.8a 3.8-rc2 next-3.9 4.0 3.3b) do
+    for version <- ~w(3.8-rc2 next-3.9 4.0 3.3b) do
       assert {:error,
               %Error{kind: :unsupported_version, details: %{observed: ^version, minimum: "3.3"}}} =
                apply(@registry, :from_observation, [version, @context])

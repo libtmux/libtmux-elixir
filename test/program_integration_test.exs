@@ -6,13 +6,16 @@ defmodule LibTmux.ProgramIntegrationTest do
 
   @moduletag :integration
 
-  @supported (case TmuxPath.available() do
-                nil -> false
-                executable -> System.cmd(executable, ["-V"]) == {"tmux 3.8\n", 0}
+  # The release alone decides, so a newer tmux the registry lacks fails here.
+  @supported (with executable when is_binary(executable) <- TmuxPath.available(),
+                   {"tmux " <> version, 0} <- System.cmd(executable, ["-V"]) do
+                Program.require_release(String.trim(version)) == :ok
+              else
+                _ -> false
               end)
 
-  describe "on tmux 3.8" do
-    @describetag skip: if(@supported, do: false, else: "requires tmux 3.8")
+  describe "on tmux 3.8 or newer" do
+    @describetag skip: if(@supported, do: false, else: "requires tmux 3.8 or newer")
 
     test "owning run returns the exit and removes its pane" do
       with_program_server(fn server, target ->
@@ -296,7 +299,8 @@ defmodule LibTmux.ProgramIntegrationTest do
         entries = File.ls!(directory)
 
         assert {:ok, report} = Program.capabilities(server, target)
-        assert report.daemon_version == "3.8"
+        {"tmux " <> version, 0} = System.cmd(TmuxPath.executable(), ["-V"])
+        assert report.daemon_version == String.trim(version)
         assert report.server_instance == target.server_instance
         assert length(Program.required_primitives()) == 8
         assert {:ok, %{name: "if-shell"}} = LibTmux.Capabilities.command(report, "if-shell")
@@ -1071,7 +1075,7 @@ defmodule LibTmux.ProgramIntegrationTest do
     end
   end
 
-  @tag skip: if(@supported, do: "requires a release other than 3.8", else: false)
+  @tag skip: if(@supported, do: "requires a release below 3.8", else: false)
   test "unsupported release refuses before creating an application pane or socket" do
     with_program_server(fn server, target ->
       directory = Path.dirname(server.socket)

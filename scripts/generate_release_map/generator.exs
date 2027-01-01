@@ -1,7 +1,7 @@
 defmodule LibTmux.ReleaseMap.Generator do
   @moduledoc false
 
-  @versions ~w(3.3 3.3a 3.4 3.5 3.5a 3.6 3.6a 3.6b 3.7 3.7a 3.7b 3.7c 3.8)
+  @versions ~w(3.3 3.3a 3.4 3.5 3.5a 3.6 3.6a 3.6b 3.7 3.7a 3.7b 3.7c 3.8 3.8a 3.8b)
   @commands ~r/const struct cmd_entry (\w+)\s*=\s*\{(.*?)\n\};/s
   @static_formats ~r/\{\s*"([\w]+)"\s*,\s*FORMAT_TABLE_\w+,\s*(\w+)/
   @format_calls ~r/\bformat_add(?:_tv|_cb)?\s*\(\s*[^,]+,\s*"([\w]+)"/
