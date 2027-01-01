@@ -204,6 +204,42 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    # From tmux 3.8a an emptied pane reads as neither dead nor exited, so only
+    # the launcher can report how the program ended.
+    test "emptying the pane keeps the program's exit and leaves the pane in place" do
+      with_program_server(fn server, target ->
+        for state <- [:running, :exited] do
+          argv = if state == :running, do: ["/bin/sleep", "60"], else: ["/bin/sh", "-c", "exit 7"]
+          {:ok, program} = Program.start(server, target, argv)
+          if state == :exited, do: assert({:ok, %{exit: {:status, 7}}} = await(program))
+
+          empty = Command.new("respawn-pane", ["-k", "-E", "-t", program.pane.id])
+          assert {:ok, _} = Server.run(server, empty)
+          snapshot = Server.snapshot!(server)
+          assert {:ok, %{pid: nil}} = Snapshot.fetch(snapshot, :pane, program.pane.id)
+
+          started = System.monotonic_time(:millisecond)
+          assert {:ok, %{exit: exit, screen: {:error, error}}} = Program.await(program, 10_000)
+          assert System.monotonic_time(:millisecond) - started < 5_000
+          assert error.kind == :program_pane_unavailable
+
+          case state do
+            :running -> assert {:signal, _} = exit
+            :exited -> assert exit == {:status, 7}
+          end
+
+          panes = pane_ids(server)
+          assert program.pane.id in panes
+
+          assert {:error, %{kind: :program_pane_unavailable, certainty: :no_write}} =
+                   Program.close(program, 10_000)
+
+          assert System.monotonic_time(:millisecond) - started < 5_000
+          assert pane_ids(server) == panes
+        end
+      end)
+    end
+
     test "losing the native pane launcher retires a resistant worker and descendant" do
       with_program_server(fn server, target ->
         source = ~S(trap '' HUP INT TERM; /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
