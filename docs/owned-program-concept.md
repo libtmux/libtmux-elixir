@@ -174,9 +174,10 @@ If slot retirement times out after pane removal, the error still includes
 the confirmed removal and any application outcome.
 
 Application stdin, stdout and stderr use the pane's PTY. `send_text/2`
-and `send_keys/2` submit input to the accepted live pane. A native
-`pane-created` hook invalidates a pane-local generation mark on respawn.
-Input, capture and removal check that mark in the same tmux queue as the
+and `send_keys/2` submit input to the accepted live pane. Startup marks the
+pane and records its terminal and its start command. The mark counts only
+while tmux shows both unchanged. Input, capture and removal check it in the
+same tmux queue as the action, with nothing between the check and the
 action. A replacement keeps its own screen and process. The program and
 its terminal settings determine how input is interpreted.
 
@@ -188,6 +189,18 @@ lost terminal. It ends the program with SIGTERM, then SIGKILL after
 the screen. `Program.close/2` and `Program.run/4` return
 `:program_pane_unavailable` with that result and `pane_cleanup: :replaced`,
 leave the new pane alone and free the slot.
+
+A respawn with another command shows at once, and so does an emptied pane
+from tmux 3.8a. Two replacements can leave the terminal and the start
+command as they were: a respawn without a command, which runs the launcher
+again, and an emptied pane on tmux 3.8. A native `pane-created` hook on the
+pane clears the mark for them. It takes the place of a global
+`pane-created` hook of yours on that pane.
+
+tmux runs event hooks in turn. While one of yours waits, for example for a
+foreground `run-shell`, those two replacements can pass for the program's
+pane. Then the screen is the replacement's, and closing the program removes
+the replacement. The exit is always the program's own.
 
 The slot is freed only when the same daemon reports the pane without the
 program's mark. After a failed or cut reply, or a deadline, the program
