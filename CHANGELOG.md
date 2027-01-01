@@ -27,9 +27,17 @@ Notable changes to `libtmux`.
   own hook. If another client had respawned the pane with a command that had
   already ended, `screen/2` and `await/2` returned that command's text, and
   `close/2` and `run/4` removed its pane. The exit was the program's own. (#278)
+- `LibTmux.Program` reads from the pane's exit status that it was respawned
+  without a command, or emptied on tmux 3.8. A hook of yours that respawns
+  panes, such as `pane-died` with `respawn-pane`, made `run/4` return `:ok`
+  with an empty screen, because tmux runs no `pane-created` hook then. A
+  helper deployed through `:native_helper` must come from this build. (#278)
 - `LibTmux.Program.close/2` and `cancel/2` keep the exit of a program that
   ends at that moment. The cancellation could drop it, and `close/2` then
   returned `program_result_unproved` and kept the pane and the slot. (#278)
+- `LibTmux.Program.screen/2`, `await/2` and `run/4` wait for tmux to record the
+  end of the launcher. Between the closed terminal and that moment they
+  returned `program_pane_unavailable` for the program's own pane. (#278)
 - `LibTmux.Program.send_text/2`, `send_keys/2`, `screen/2`, `await/2` and
   `close/2` act right after they check the pane. An `after-display-message`
   hook of yours ran in between. If another client replaced the pane during

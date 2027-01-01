@@ -118,6 +118,11 @@ ASCII except the environment block after `G`.
 - `J\n` proves tree retirement after supervisor loss. The application
   wait status is unknown. `U\n` leaves cleanup unproved.
 
+The launcher exits 0 after it has reported the result and 122 after a failure.
+It exits 121 when the pane is no longer the program's: a respawn without a
+command ran the launcher again and its socket is gone, or its terminal hung
+up. The owner reads that status from tmux.
+
 The launcher retains the PTY while a separate subreaper watches the
 control socket, the parent pipe and terminal hangup. After retirement,
 the subreaper sends the actual child result. It also retires the adopted

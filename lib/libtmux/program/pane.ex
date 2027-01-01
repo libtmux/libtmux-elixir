@@ -8,9 +8,13 @@ defmodule LibTmux.Program.Pane do
   # emptied from tmux 3.8a has no terminal, both before any hook runs.
   @origin_option "@libtmux_program_origin"
   @origin ~S(#{pane_tty} #{pane_start_command})
-  # The generation while the pane still has its origin, otherwise nothing. tmux
-  # compares the two values as text and never expands a format inside them.
-  @mark "\#{?\#{==:#{@origin},\#{#{@origin_option}}},\#{#{@generation_option}},}"
+  @same_origin "\#{==:#{@origin},\#{#{@origin_option}}}"
+  # `PROGRAM_PANE_LOST` in `c_src/owned_io.c`: the launcher ran again in a
+  # respawned pane, or it lost its terminal.
+  @kept ~S(#{!=:#{pane_dead_status},121})
+  # The generation while the pane is still the program's, otherwise nothing. tmux
+  # compares the values as text and never expands a format inside them.
+  @mark "\#{?\#{&&:#{@same_origin},#{@kept}},\#{#{@generation_option}},}"
   @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead}:) <> @mark
   @accepted "libtmux-program "
   @absent "libtmux-program pane absent"
@@ -136,11 +140,23 @@ defmodule LibTmux.Program.Pane do
       else: error
   end
 
-  # Setup marks the pane and a replacement loses the mark. Only a pane that had
-  # the mark can prove a replacement, so a startup handle does not qualify.
+  # Only a pane that had the mark can prove a replacement, so a startup handle
+  # does not qualify.
   defp replaced?(program, deadline) do
-    unmarked = ~S(#{pane_id}:#{!=:) <> @mark <> "," <> program.generation <> "}"
-    confirmed?(program, unmarked, "#{program.pane.id}:1", @replaced, deadline)
+    state = ~S(#{pane_id}:) <> ours(program)
+    confirmed?(program, state, "#{program.pane.id}:0", @replaced, deadline)
+  end
+
+  # Setup marks the pane, and most replacements lose the mark. The others lose
+  # the exit status. tmux stores it in the step that reaps the launcher, so a
+  # pane without one is another client's once the launcher is gone. Look for
+  # the launcher before asking tmux.
+  defp ours(%{generation: generation, launcher: launcher}) do
+    marked = ~S(#{==:) <> @mark <> "," <> generation <> "}"
+
+    if ProcessIdentity.gone?(launcher),
+      do: ~S(#{&&:) <> marked <> ~S(,#{!=:#{pane_dead_status}#{pane_dead_signal},}}),
+      else: marked
   end
 
   # Neither command in this probe runs an after hook. Only the whole receipt
@@ -168,16 +184,16 @@ defmodule LibTmux.Program.Pane do
   end
 
   def capture(program, deadline) do
-    %{pane: pane, launcher: launcher, generation: generation} = program
-    witness = Command.new("display-message", ["-p", "-t", pane.id, @pane_state])
-    running = "#{pane.id}:#{launcher}:0:#{generation}\n"
-    retired = "#{pane.id}::1:#{generation}\n"
+    state = ~S(#{pane_dead}:) <> ours(program)
+    witness = Command.new("display-message", ["-p", "-t", program.pane.id, state])
 
     case native(program, witness, deadline) do
-      {:ok, %{stdout: ^retired}} ->
+      {:ok, %{stdout: "1:1\n"}} ->
         screen(program, dead(program), deadline)
 
-      {:ok, %{stdout: ^running}} ->
+      # The launcher is about to exit, or tmux has yet to read its last output
+      # or its status.
+      {:ok, %{stdout: "0:1\n"}} ->
         Process.sleep(min(@poll_ms, Deadline.remaining(deadline)))
         capture(program, deadline)
 
@@ -190,8 +206,10 @@ defmodule LibTmux.Program.Pane do
   end
 
   def capture_current(program, deadline) do
-    condition = either(live(program, program.generation), dead(program))
-    screen(program, condition, deadline)
+    case screen(program, live(program, program.generation), deadline) do
+      {:error, %Error{kind: :program_pane_unavailable}} -> capture(program, deadline)
+      outcome -> outcome
+    end
   end
 
   defp screen(%{pane: pane, generation: generation} = program, condition, deadline) do

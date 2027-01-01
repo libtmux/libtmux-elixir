@@ -707,6 +707,17 @@ static int program_supervise(int fd, int launcher, const char *cwd,
     return 0;
 }
 
+/* tmux shows this status for a pane that is not the program's any more. A
+ * respawn without a command runs the launcher again after its socket is gone.
+ * tmux 3.8 keeps the status of the old launcher for a pane emptied with
+ * `respawn-pane -k -E`, which took the terminal away. */
+#define PROGRAM_PANE_LOST 121
+
+static int program_exit(int status) {
+    struct pollfd terminal = {STDIN_FILENO, 0, 0};
+    return poll(&terminal, 1, 0) > 0 ? PROGRAM_PANE_LOST : status;
+}
+
 static int program_pane(const char *path, const char *cwd, char **argv) {
     static char block[PROGRAM_ENV_BYTES];
     char *env[PROGRAM_ENV_MAX];
@@ -715,7 +726,7 @@ static int program_pane(const char *path, const char *cwd, char **argv) {
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
     if (set_subreaper() == -1) return 122;
     int fd = connect_unix(path, 0);
-    if (fd == -1) return 122;
+    if (fd == -1) return PROGRAM_PANE_LOST;
     if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 ||
         program_release(fd, block, env, &env_count) == -1)
         return 122;
@@ -739,11 +750,12 @@ static int program_pane(const char *path, const char *cwd, char **argv) {
     pid_t result;
     do { result = waitpid(supervisor, &status, 0); } while (result == -1 && errno == EINTR);
     close(lifetime[1]);
-    if (result == supervisor && WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+    if (result == supervisor && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+        return program_exit(0);
 
     /* A lost supervisor can leave an exit status unknown even after its tree is gone. */
     (void)dprintf(fd, program_reap() == 0 ? "J\n" : "U\n");
-    return 122;
+    return program_exit(122);
 }
 
 int main(int argc, char **argv) {

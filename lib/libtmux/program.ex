@@ -507,6 +507,9 @@ defmodule LibTmux.Program do
   defp open_pane(pending, listener, environment, deadline, cleanup_timeout) do
     with {:ok, remaining} <- remaining(deadline, :accept),
          {:ok, socket} <- channel(:gen_tcp.accept(listener, remaining), :accept) do
+      # A launcher that runs again in a respawned pane must find no listener.
+      :gen_tcp.close(listener)
+
       case bind(pending, socket, environment, deadline) do
         {:ok, %__MODULE__{}} = result ->
           result
