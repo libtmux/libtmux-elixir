@@ -319,6 +319,30 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a reply without the receipt is no removal, and the program keeps its slot" do
+      {executable, fault} = uncertain_tmux()
+
+      with_program_server(executable, fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+        {lease, _ticket} = program.lease
+
+        for {reply, kind} <- [noise: :invalid_reply, refused: :program_pane_unavailable] do
+          File.write!(fault, Atom.to_string(reply))
+
+          assert {:error, %{kind: ^kind, details: %{handle: ^program} = details}} =
+                   Program.close(program, 10_000)
+
+          refute Map.has_key?(details, :pane_cleanup)
+          assert Process.alive?(lease)
+          assert program.pane.id in pane_ids(server)
+        end
+
+        File.rm!(fault)
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+        refute_slot(program)
+      end)
+    end
+
     # tmux runs no hook for a respawn that a hook makes, so the mark's option
     # stays set.
     for {name, flags} <- [{"respawned without a command", []}, {"emptied", ["-E"]}] do
@@ -371,6 +395,40 @@ defmodule LibTmux.ProgramIntegrationTest do
           end
         end)
       end
+    end
+
+    # The user's hook replaces the pane right after setup stored the mark, and
+    # the library's own hook waits.
+    test "a pane replaced during setup does not become the program's" do
+      with_program_server(fn server, target ->
+        marked = ~S(#{==:#{hook_argument_0},@libtmux_program_generation})
+        respawn = "respawn-pane -k 'echo theirs; exit 42'"
+        hook = Command.render(Command.new("if-shell", ["-F", marked, respawn]))
+
+        with_held_hooks(server, target, fn ->
+          tmux!(server, "set-option", ["-g", "remain-on-exit", "on"])
+          tmux!(server, "set-hook", ["-g", "after-set-option", hook])
+          {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+          tmux!(server, "set-hook", ["-gu", "after-set-option"])
+          wait_for_held_pane(server, program, "1:42", Deadline.new(10_000))
+
+          assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
+          assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
+          assert Pane.capture!(server, program.pane) =~ "theirs"
+        end)
+      end)
+    end
+
+    test "a pane replaced right after the capture lends nothing to the program's screen" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", "echo mine; exit 3"])
+        assert {:ok, %{screen: "mine\n" <> _}} = await(program)
+        respawn = "respawn-pane -k -t #{program.pane.id} 'echo theirs; exec cat'"
+        tmux!(server, "set-hook", ["-g", "after-capture-pane", respawn])
+        assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
+        tmux!(server, "set-hook", ["-gu", "after-capture-pane"])
+        assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
+      end)
     end
 
     # tmux can see the closed terminal before it reaps the launcher.
@@ -1693,6 +1751,10 @@ defmodule LibTmux.ProgramIntegrationTest do
             if (guard && strcmp(reply, "cut") == 0) return cut(argv);
             if (guard && strcmp(reply, "failed") == 0) return 7;
             if (guard && strcmp(reply, "late") == 0) return sleep(5) != 0;
+            if (argc > 1 && strstr(argv[argc - 1], "kill-pane") != NULL) {
+                if (strcmp(reply, "noise") == 0) return puts("noise") < 0;
+                if (strcmp(reply, "refused") == 0) return 0;
+            }
             execv(TMUX_PATH, argv);
             return 127;
         }
