@@ -125,8 +125,9 @@ the supervisor resumes.
 The startup task owns a private Unix listener in the server directory. It
 monitors the creator and daemon while a separate worker submits the split.
 The launcher connects to that listener. The owner verifies Unix peer
-credentials before releasing the application. Losing the creator closes
-and unlinks the listener even when startup has no pane receipt.
+credentials before releasing the application. The listener closes as soon as
+it has accepted the launcher. Losing the creator closes and unlinks the
+listener even when startup has no pane receipt.
 When startup has acknowledged the split, the task attempts bounded removal
 of that generation. Without the receipt, the exact pane is unknown.
 Startup shares one deadline across those steps. After an acknowledged
@@ -159,6 +160,9 @@ After supervisor loss, a surviving launcher can prove tree retirement
 without an application status. `Program.close/2` can remove that pane
 while preserving the missing-status error.
 `cleanup: :retired` records this application-tree evidence.
+If the launcher is lost as well, the error names a `reason` instead. Closing
+still removes the pane and frees the slot, but processes that the program
+started can then outlive it.
 Launcher exit and pane removal have separate evidence.
 Cancellation can race a natural exit. A cancellation timeout can mean
 the launcher is still terminating the application. Await the retained
@@ -190,24 +194,28 @@ the screen. `Program.close/2` and `Program.run/4` return
 `:program_pane_unavailable` with that result and `pane_cleanup: :replaced`,
 leave the new pane alone and free the slot.
 
-A respawn with another command shows at once, and so does an emptied pane
-from tmux 3.8a. Two replacements can leave the terminal and the start
-command as they were: a respawn without a command, which runs the launcher
-again, and an emptied pane on tmux 3.8. A native `pane-created` hook on the
-pane clears the mark for them. It takes the place of a global
-`pane-created` hook of yours on that pane.
+Two replacements can leave the terminal and the start command as they were.
+The pane's exit status tells them apart:
 
-tmux runs event hooks in turn. While one of yours waits, for example for a
-foreground `run-shell`, those two replacements can pass for the program's
-pane. Then the screen is the replacement's, and closing the program removes
-the replacement. The exit is always the program's own.
+- A respawn without a command runs the launcher again. It finds its socket
+  gone and exits 121.
+- A pane emptied on tmux 3.8 has no exit status if the program had ended.
+  Otherwise it gets the 121 of a launcher that lost its terminal.
 
-The slot is freed only when the same daemon reports the pane without the
-program's mark. After a failed or cut reply, or a deadline, the program
-keeps its slot and the error keeps the handle. Close it again to retry. A
-startup handle has no such proof, because its pane may never have had the
-mark. If its pane is replaced, the slot stays taken until the process that
-started the program exits.
+A native `pane-created` hook on the pane also clears the mark. It takes the
+place of a global `pane-created` hook of yours on that pane. tmux runs it
+late while an event hook of yours waits, and never for a respawn that an
+event hook makes. Only then, and only on tmux 3.8, one replacement still
+passes for the program's pane: a pane emptied in the instant between the
+launcher's exit and tmux recording it. The screen is then the replacement's
+and closing removes it. The exit is always the program's own.
+
+Closing frees the slot when tmux shows that the pane is gone or is no longer
+the program's, or when the tmux server itself has ended. After a failed or
+cut reply, or a deadline, the program keeps its slot and the error keeps the
+handle. Close it again to retry. A startup handle cannot show that its pane
+was replaced, because the pane may never have had the mark. The slot then
+stays taken until the process that started the program exits.
 
 The concept uses a silent retained pane for a separate rendered screen
 observation, capped at 64 KiB. `Program.screen/2` captures the current
