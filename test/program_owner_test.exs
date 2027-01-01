@@ -121,7 +121,7 @@ defmodule LibTmux.ProgramOwnerTest do
       assert {:pending, completion} = GenServer.call(owner, :join)
       assert :ok = :gen_tcp.send(peer, "E 3\n")
       assert :ok = :gen_tcp.close(peer)
-      assert :ok = GenServer.call(owner, :cancel)
+      assert :ok = GenServer.call(owner, {:cancel, Deadline.new(1_000)})
       assert :ok = Owner.wait_for_completion(completion, Deadline.new(1_000))
       assert {:ok, {:status, 3}} = GenServer.call(owner, :result), "run #{run} lost the exit"
       assert :ok = GenServer.stop(owner)

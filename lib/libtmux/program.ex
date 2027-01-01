@@ -337,7 +337,7 @@ defmodule LibTmux.Program do
   end
 
   defp cancel_deadline(program, deadline) do
-    with :ok <- owner_call(program, :cancel, deadline, :cancel),
+    with :ok <- owner_call(program, {:cancel, deadline}, deadline, :cancel),
          do: collect(program, deadline, :cancel)
   end
 

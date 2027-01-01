@@ -79,8 +79,11 @@ defmodule LibTmux.Program.Owner do
 
   # Closing the write side asks the launcher to end the program. Sending to a
   # launcher that has just exited would close the socket and drop its exit line.
-  def handle_call(:cancel, _from, state) do
-    if state.result == :running, do: :gen_tcp.shutdown(state.socket, :write)
+  # A request that waited past its deadline has no caller left and does nothing.
+  def handle_call({:cancel, deadline}, _from, state) do
+    if state.result == :running and Deadline.remaining(deadline) > 0,
+      do: :gen_tcp.shutdown(state.socket, :write)
+
     {:reply, :ok, state}
   end
 
