@@ -4,7 +4,14 @@ defmodule LibTmux.Program.Pane do
   alias LibTmux.{Action, Capabilities, Command, Deadline, Error, ProcessIdentity, Server}
 
   @generation_option "@libtmux_program_generation"
-  @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead}:#{@libtmux_program_generation})
+  # What the pane ran at setup. A respawn changes the start command and a pane
+  # emptied from tmux 3.8a has no terminal, both before any hook runs.
+  @origin_option "@libtmux_program_origin"
+  @origin ~S(#{pane_tty} #{pane_start_command})
+  # The generation while the pane still has its origin, otherwise nothing. tmux
+  # compares the two values as text and never expands a format inside them.
+  @mark "\#{?\#{==:#{@origin},\#{#{@origin_option}}},\#{#{@generation_option}},}"
+  @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead}:) <> @mark
   @accepted "libtmux-program "
   @absent "libtmux-program pane absent"
   @replaced "libtmux-program pane replaced"
@@ -43,6 +50,7 @@ defmodule LibTmux.Program.Pane do
     hook = Command.new("set-hook", ["-p", "-t", id, "pane-created", Command.render(clear)])
 
     commands = [
+      Command.new("set-option", ["-p", "-F", "-t", id, @origin_option, @origin]),
       hook,
       Command.new("set-option", ["-p", "-t", id, @generation_option, pending.generation]),
       Command.new("set-option", ["-p", "-t", id, "remain-on-exit", "on"]),
@@ -120,10 +128,10 @@ defmodule LibTmux.Program.Pane do
       else: error
   end
 
-  # Setup marks the pane and a respawn clears the mark. Only a pane that had
+  # Setup marks the pane and a replacement loses the mark. Only a pane that had
   # the mark can prove a replacement, so a startup handle does not qualify.
   defp replaced?(program, deadline) do
-    unmarked = ~S(#{pane_id}:#{!=:#{@libtmux_program_generation},) <> program.generation <> "}"
+    unmarked = ~S(#{pane_id}:#{!=:) <> @mark <> "," <> program.generation <> "}"
     confirmed?(program, unmarked, "#{program.pane.id}:1", @replaced, deadline)
   end
 

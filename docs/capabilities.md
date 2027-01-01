@@ -94,7 +94,7 @@ supported range. An older tmux can already provide the primitive.
 | `pane-screen-capture` | Capture a pane's rendered screen | 3.3 |
 | `pane-literal-keys` | Send literal text or named keys to a pane | 3.3 |
 | `pane-kill` | Remove an exact pane | 3.3 |
-| `pane-generation-fence` | Invalidate a per-pane marker on respawn and guard a same-queue action | 3.8 |
+| `pane-generation-fence` | Mark a pane with its terminal and start command, clear the mark on respawn and guard a same-queue action | 3.8 |
 | `pane-rendered-history` | Observe retained and discarded rows around rendered capture | 3.8 |
 
 Each decision links to the pinned tmux source for that primitive.

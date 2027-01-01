@@ -14,6 +14,10 @@ defmodule LibTmux.ProgramIntegrationTest do
                 _ -> false
               end)
 
+  # From tmux 3.8a an emptied pane has no terminal.
+  @drops_terminal @supported and
+                    System.cmd(TmuxPath.executable(), ["-V"]) != {"tmux 3.8\n", 0}
+
   describe "on tmux 3.8 or newer" do
     @describetag skip: if(@supported, do: false, else: "requires tmux 3.8 or newer")
 
@@ -253,8 +257,7 @@ defmodule LibTmux.ProgramIntegrationTest do
             assert {:error, %{kind: :program_pane_unavailable}} = Program.close(program, 10_000)
             assert pane_ids(server) == panes
             assert program.pane.id in panes
-            kill = Command.new("kill-pane", ["-t", program.pane.id])
-            assert {:ok, _} = Server.run(server, kill)
+            tmux!(server, "kill-pane", ["-t", program.pane.id])
           end
 
           assert {:ok, %{exit: {:status, 7}, pane_cleanup: :removed}} =
@@ -301,16 +304,16 @@ defmodule LibTmux.ProgramIntegrationTest do
         end
 
         File.rm!(fault)
-        mark = ["-p", "-t", program.pane.id, "@libtmux_program_generation"]
-        set = Command.new("set-option", mark ++ [program.generation])
-        assert {:ok, _} = Server.run(server, set)
+        option = ["-p", "-t", program.pane.id]
+        origin = ~S(#{pane_tty} #{pane_start_command})
+        tmux!(server, "set-option", ["-F" | option] ++ ["@libtmux_program_origin", origin])
+        tmux!(server, "set-option", option ++ ["@libtmux_program_generation", program.generation])
 
         assert {:error, %{kind: :program_pane_unavailable, details: %{handle: ^program}}} =
                  Program.close(program, 10_000)
 
         assert Process.alive?(lease)
-        unset = Command.new("set-option", ["-u" | mark])
-        assert {:ok, _} = Server.run(server, unset)
+        tmux!(server, "set-option", ["-u" | option] ++ ["@libtmux_program_generation"])
 
         assert {:error, %{kind: :program_pane_unavailable, details: %{pane_cleanup: :replaced}}} =
                  Program.close(program, 10_000)
@@ -318,6 +321,67 @@ defmodule LibTmux.ProgramIntegrationTest do
         refute_slot(program)
         assert {:error, %{kind: :program_result_unproved}} = Program.close(program, 10_000)
         assert program.pane.id in pane_ids(server)
+      end)
+    end
+
+    test "a pane that runs another command is refused before any hook has run" do
+      with_program_server(fn server, target ->
+        for state <- [:running, :exited] do
+          source = if state == :running, do: "echo mine; exec sleep 60", else: "echo mine; exit 3"
+          {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+          if state == :exited, do: assert({:ok, %{exit: {:status, 3}}} = await(program))
+
+          with_held_hooks(server, target, fn ->
+            respawn = ["-k", "-t", program.pane.id, "echo theirs; exit 42"]
+            tmux!(server, "respawn-pane", respawn)
+            wait_for_held_pane(server, program, "1:42", Deadline.new(10_000))
+
+            assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
+            assert {:ok, %{exit: exit, screen: {:error, error}}} = Program.await(program, 10_000)
+            assert error.kind == :program_pane_unavailable
+
+            case state do
+              :running -> assert {:signal, _} = exit
+              :exited -> assert exit == {:status, 3}
+            end
+
+            assert {:error, %{details: %{pane_cleanup: :replaced}}} =
+                     Program.close(program, 10_000)
+
+            assert {:ok, %{value: screen}} = Pane.capture(server, program.pane)
+            assert screen =~ "theirs"
+          end)
+
+          tmux!(server, "kill-pane", ["-t", program.pane.id])
+        end
+      end)
+    end
+
+    @tag skip: if(@drops_terminal, do: false, else: "requires tmux 3.8a or newer")
+    test "an emptied pane is refused before any hook has run" do
+      with_program_server(fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+
+        with_held_hooks(server, target, fn ->
+          replace_pane(server, program.pane, ["-E"])
+          wait_for_held_pane(server, program, "0:", Deadline.new(10_000))
+          assert {:ok, %{exit: {:signal, _}}} = Program.await(program, 10_000)
+          assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
+          assert program.pane.id in pane_ids(server)
+        end)
+      end)
+    end
+
+    test "arguments that read as a tmux format do not hide the program's pane" do
+      with_program_server(fn server, target ->
+        for argument <- ["\#{pane_id}", "\#{", "\#,}", "},a", "%H %%", "\#(exit 1)"] do
+          argv = ["/bin/sh", "-c", ~S(printf %s "$1"; exit 7), "sh", argument]
+
+          assert {:ok, %{exit: {:status, 7}, screen: screen, pane_cleanup: :removed}} =
+                   Program.run(server, target, argv)
+
+          assert String.trim(screen) == argument
+        end
       end)
     end
 
@@ -1244,8 +1308,39 @@ defmodule LibTmux.ProgramIntegrationTest do
 
   defp replace_pane(server, pane, flags) do
     command = if flags == [], do: ["/bin/sleep", "60"], else: []
-    respawn = Command.new("respawn-pane", ["-k"] ++ flags ++ ["-t", pane.id] ++ command)
-    assert {:ok, _} = Server.run(server, respawn)
+    tmux!(server, "respawn-pane", ["-k"] ++ flags ++ ["-t", pane.id] ++ command)
+  end
+
+  defp tmux!(server, command, arguments) do
+    assert {:ok, %{stdout: output}} = Server.run(server, Command.new(command, arguments))
+    output
+  end
+
+  # Runs the function while a hook of the user keeps every later hook waiting.
+  defp with_held_hooks(server, target, fun) do
+    wait = Enum.join([TmuxPath.executable(), "-S", server.socket, "wait-for", "hold"], " ")
+    hook = Command.render(Command.new("run-shell", [wait]))
+    tmux!(server, "set-hook", ["-g", "window-renamed", hook])
+    tmux!(server, "rename-window", ["-t", target.id, "held"])
+    tmux!(server, "set-hook", ["-gu", "window-renamed"])
+
+    try do
+      fun.()
+    after
+      tmux!(server, "wait-for", ["-S", "hold"])
+    end
+  end
+
+  # The mark's option is still set, so tmux has not run the program's own hook.
+  defp wait_for_held_pane(server, program, expected, deadline) do
+    format = ~S(#{pane_dead}:#{pane_dead_status}:#{@libtmux_program_generation})
+    state = tmux!(server, "display-message", ["-p", "-t", program.pane.id, format])
+
+    if state != "#{expected}:#{program.generation}\n" do
+      assert Deadline.remaining(deadline) > 0, "the pane shows #{inspect(state)}"
+      Process.sleep(10)
+      wait_for_held_pane(server, program, expected, deadline)
+    end
   end
 
   defp refute_slot(program) do

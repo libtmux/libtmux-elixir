@@ -21,6 +21,12 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
+- `LibTmux.Program` compares the pane's terminal and start command before it
+  reads, types into or removes a pane. A hook of yours that waits, such as
+  `window-renamed` with a foreground `run-shell`, also delays the library's
+  own hook. If another client had respawned the pane with a command that had
+  already ended, `screen/2` and `await/2` returned that command's text, and
+  `close/2` and `run/4` removed its pane. The exit was the program's own. (#278)
 - `LibTmux.Program.close/2` and `run/4` free the program's slot when another
   client respawned or emptied its pane. The slot stayed taken until the
   process that started the program exited, so after 16 such programs every

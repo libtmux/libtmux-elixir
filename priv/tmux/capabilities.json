@@ -192,11 +192,11 @@
       "scope": "tmux_primitive",
       "since": "3.8",
       "handling": "refuse",
-      "summary": "Invalidate a pane marker when native pane-created announces a respawn, and guard a pane command in the same queue.",
+      "summary": "Mark a pane with the terminal and start command it has, clear the mark when native pane-created announces a respawn, and guard a pane command in the same queue.",
       "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/spawn.c",
       "commands": [
         {"name": "set-hook", "flags": ["-p", "-t"]},
-        {"name": "set-option", "flags": ["-p", "-u", "-t"]},
+        {"name": "set-option", "flags": ["-p", "-u", "-F", "-t"]},
         {"name": "if-shell", "flags": ["-F", "-t"]}
       ]
     },
