@@ -225,6 +225,13 @@ handle. Close it again to retry. A startup handle cannot show that its pane
 was replaced, because the pane may never have had the mark. The slot then
 stays taken until the process that started the program exits.
 
+tmux marks a pane dead only after the command of a `pipe-pane` of yours has
+taken all its output. `await/2`, `run/4` and `close/2` wait for that within
+their deadline, so closing does not cut your log. After the deadline,
+`await/2` returns the exit with an error in place of the screen. `run/4` and
+`close/2` return an error with the exit and the handle, and the pane stays.
+Close it again once the command has caught up.
+
 The concept uses a silent retained pane for a separate rendered screen
 observation, capped at 64 KiB. `Program.screen/2` captures the current
 rendering. `Program.await/2` waits for tmux to mark the pane dead before
