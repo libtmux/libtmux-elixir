@@ -372,6 +372,52 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    # The hook replaces the pane right after the command that prints a receipt.
+    test "a hook of the user cannot replace the pane between the check and the action" do
+      with_program_server(fn server, target ->
+        bare = ~S(#{==:#{hook_argument_0},libtmux-program })
+        counters = ~S(#{m:*history_size*,#{hook_argument_0}})
+
+        for {action, receipt} <- [input: bare, screen: counters, close: bare] do
+          argv =
+            if action == :input, do: ["/bin/cat"], else: ["/bin/sh", "-c", "echo mine; exit 3"]
+
+          {:ok, program} = Program.start(server, target, argv)
+          if action != :input, do: assert({:ok, _} = await(program))
+          id = program.pane.id
+          theirs = "respawn-pane -k -t #{id} 'echo theirs; exec cat' ; set-option -g @replaced 1"
+          hook = Command.render(Command.new("if-shell", ["-F", receipt, theirs]))
+          tmux!(server, "set-option", ["-g", "@replaced", "0"])
+          tmux!(server, "set-hook", ["-g", "after-display-message", hook])
+
+          case action do
+            :input -> assert :ok = Program.send_text(program, "secret\n")
+            :screen -> assert {:ok, %{screen: "mine\n" <> _}} = Program.screen(program, 10_000)
+            :close -> assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+          end
+
+          tmux!(server, "set-hook", ["-gu", "after-display-message"])
+          replaced = tmux!(server, "show-options", ["-gv", "@replaced"])
+
+          if action == :close do
+            assert replaced == "0\n"
+            refute id in pane_ids(server)
+          else
+            assert replaced == "1\n"
+            tmux!(server, "send-keys", ["-t", id, "typed by them", "Enter"])
+
+            refute wait_for_screen(server, program.pane, "typed by them", Deadline.new(10_000)) =~
+                     "secret"
+
+            assert {:error, %{details: %{pane_cleanup: :replaced}}} =
+                     Program.close(program, 10_000)
+
+            tmux!(server, "kill-pane", ["-t", id])
+          end
+        end
+      end)
+    end
+
     test "arguments that read as a tmux format do not hide the program's pane" do
       with_program_server(fn server, target ->
         for argument <- ["\#{pane_id}", "\#{", "\#,}", "},a", "%H %%", "\#(exit 1)"] do

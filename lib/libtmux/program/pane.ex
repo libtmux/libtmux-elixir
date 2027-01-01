@@ -24,17 +24,25 @@ defmodule LibTmux.Program.Pane do
   def split(server, target, daemon_witness, command, deadline) do
     state = %{server: server, daemon_witness: daemon_witness}
 
-    with {:ok, <<"\n", output::binary>>} <- response(state, command, deadline, :split, 256) do
-      Action.decode_split_process(output, target.server_instance)
-    else
-      {:error, _} = error -> error
-      _ -> failure(:invalid_reply, :split, :acknowledged)
+    case response(state, command, deadline, :split, 256) do
+      {:ok, <<@accepted, "\n", output::binary>>} ->
+        Action.decode_split_process(output, target.server_instance)
+
+      {:ok, <<@accepted, _::binary>>} ->
+        failure(:invalid_reply, :split, :acknowledged)
+
+      {:ok, _} ->
+        failure(:invalid_reply, :split, :observed)
+
+      {:error, _} = error ->
+        error
     end
   end
 
   def bind_split(target, daemon_witness, command) do
     condition = matches(daemon_witness, ~S(#{pane_id}), target.id)
-    guarded = guarded_command(target, condition, [command], "")
+    # A respawn keeps the target's ID, so a gap before the split does no harm.
+    guarded = guarded_command(target, condition, [receipt(), command])
     packed = Enum.reduce(Command.argv(guarded), 0, &(byte_size(&1) + 1 + &2))
 
     if packed > @client_command_bytes,
@@ -57,7 +65,7 @@ defmodule LibTmux.Program.Pane do
       Command.new("set-option", ["-p", "-t", id, "remain-on-exit-format", ""])
     ]
 
-    guard(pending, live(pending, ""), commands, "", deadline, :retain_screen)
+    guard(pending, live(pending, ""), commands, deadline, :retain_screen)
   end
 
   def remove_startup(pending, deadline) do
@@ -112,7 +120,7 @@ defmodule LibTmux.Program.Pane do
   defp remove(program, condition, deadline) do
     command = Command.new("kill-pane", ["-t", program.pane.id])
 
-    case guard(program, condition, [command], "", deadline, :pane_cleanup) do
+    case guard(program, condition, [command], deadline, :pane_cleanup) do
       {:error, _} = error -> confirm_absence(program, deadline, error)
       removed -> removed
     end
@@ -154,7 +162,7 @@ defmodule LibTmux.Program.Pane do
     with {:ok, command} <-
            Action.command(kind, pane, value, [], pane.server_instance, :one_shot),
          {:ok, _} <-
-           guard(program, live(program, generation), [command], "", deadline, :input) do
+           guard(program, live(program, generation), [command], deadline, :input) do
       :ok
     end
   end
@@ -186,27 +194,28 @@ defmodule LibTmux.Program.Pane do
     screen(program, condition, deadline)
   end
 
-  defp screen(%{pane: pane} = program, condition, deadline) do
+  defp screen(%{pane: pane, generation: generation} = program, condition, deadline) do
     options = [join_lines: true, max_bytes: @screen_limit]
+    counters = ~S(#{history_size}:#{history_collected}:) <> @mark
+    receipt = Command.new("display-message", ["-p", "-t", pane.id, @accepted <> counters])
+    limit = @screen_limit + 128
 
     with {:ok, command} <-
            Action.command(:capture, pane, nil, options, pane.server_instance, :one_shot),
-         {:ok, output} <-
-           guard(
-             program,
-             condition,
-             [command],
-             ~S(#{history_size}:#{history_collected}),
-             deadline,
-             :capture,
-             @screen_limit + 64
+         guarded = guarded_command(pane, condition, [command, receipt]),
+         {:ok, output} <- response(program, guarded, deadline, :capture, limit),
+         # The last line is the receipt. A program can print one like it before.
+         [_, screen, retained, discarded, mark] <-
+           Regex.run(
+             ~r/\A(.*)#{@accepted}([0-9]{1,20}):([0-9]{1,20}):([\w-]*)\n\z/s,
+             output
            ),
-         [history, screen] <- :binary.split(output, "\n"),
-         [_, retained, discarded] <-
-           Regex.run(~r/\A([0-9]{1,20}):([0-9]{1,20})\z/, history),
          true <- byte_size(screen) <= @screen_limit do
-      {:ok, screen,
-       %{retained: String.to_integer(retained), discarded: String.to_integer(discarded)}}
+      if mark == generation,
+        do:
+          {:ok, screen,
+           %{retained: String.to_integer(retained), discarded: String.to_integer(discarded)}},
+        else: failure(:program_pane_unavailable, :capture, :observed)
     else
       {:error, _} = error -> error
       _ -> failure(:program_screen_unavailable, :capture, :observed)
@@ -225,22 +234,31 @@ defmodule LibTmux.Program.Pane do
     ~S(#{==:#{pid}:#{start_time}:) <> state <> ",#{witness.pid}:#{witness.started}:#{expected}}"
   end
 
-  defp guard(program, condition, commands, metadata, deadline, phase, limit \\ 256) do
-    command = guarded_command(program.pane, condition, commands, metadata)
-    response(program, command, deadline, phase, limit)
+  defp guard(program, condition, commands, deadline, phase) do
+    command = guarded_command(program.pane, condition, commands ++ [receipt()])
+
+    with {:ok, output} <- response(program, command, deadline, phase, 256) do
+      if @accepted in String.split(output, "\n"),
+        do: {:ok, output},
+        else: failure(:invalid_reply, phase, :observed)
+    end
   end
 
-  defp guarded_command(pane, condition, commands, metadata) do
-    receipt = Command.new("display-message", ["-p", "-t", pane.id, @accepted <> metadata])
-    body = Enum.map_join([receipt | commands], " ; ", &Command.render/1)
+  # Put the action first. if-shell runs no after hook, so nothing comes between
+  # the condition and the action. A hook of the user can hold the client after
+  # each later command while another client replaces the pane.
+  defp guarded_command(pane, condition, commands) do
+    body = Enum.map_join(commands, " ; ", &Command.render/1)
     Command.new("if-shell", ["-F", "-t", pane.id, condition, body])
   end
 
+  # It names no target, because the pane can be gone by then.
+  defp receipt, do: Command.new("display-message", ["-p", @accepted])
+
   defp response(program, command, deadline, phase, limit) do
     case native(program, command, deadline, limit) do
-      {:ok, %{stdout: @accepted <> result}} -> {:ok, result}
       {:ok, %{stdout: ""}} -> failure(:program_pane_unavailable, phase, :no_write)
-      {:ok, _} -> failure(:invalid_reply, phase, :observed)
+      {:ok, %{stdout: output}} -> {:ok, output}
       {:error, _} = error -> error
     end
   end
