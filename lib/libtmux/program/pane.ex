@@ -7,6 +7,7 @@ defmodule LibTmux.Program.Pane do
   @pane_state ~S(#{pane_id}:#{pane_pid}:#{pane_dead}:#{@libtmux_program_generation})
   @accepted "libtmux-program "
   @absent "libtmux-program pane absent"
+  @replaced "libtmux-program pane replaced"
   @screen_limit 65_536
   @poll_ms 10
   # A tmux client sends a command in one 16,384-byte message. Its header takes
@@ -87,8 +88,17 @@ defmodule LibTmux.Program.Pane do
     end
   end
 
+  # The caller has the program's exit. A replaced pane then holds nothing of it.
   def remove_retired(program, deadline) do
-    remove(program, dead(program), deadline)
+    case remove(program, dead(program), deadline) do
+      {:error, %Error{kind: :program_pane_unavailable} = error} ->
+        if replaced?(program, deadline),
+          do: {:error, %{error | details: %{pane_cleanup: :replaced}}},
+          else: {:error, error}
+
+      outcome ->
+        outcome
+    end
   end
 
   defp remove(program, condition, deadline) do
@@ -100,20 +110,34 @@ defmodule LibTmux.Program.Pane do
     end
   end
 
-  defp confirm_absence(%{pane: pane, daemon_witness: witness} = program, deadline, error) do
+  defp confirm_absence(program, deadline, error) do
     # tmux 3.8 lets if-shell test a missing exact target. A replacement still
-    # has the same pane ID. Neither command in this probe runs an after hook.
-    pane_matches = ~S(#{==:#{pane_id},) <> pane.id <> "}"
-    condition = matches(witness, pane_matches, "0")
-    receipt = Server.probe_command({:literal, @absent})
-    command = Command.new("if-shell", ["-F", "-t", pane.id, condition, Command.render(receipt)])
+    # has the same pane ID.
+    pane_matches = ~S(#{==:#{pane_id},) <> program.pane.id <> "}"
 
-    with {:ok, %{stdout: @absent <> "\n", stderr: ""}} <- native(program, command, deadline),
-         true <- Capabilities.same_daemon?(witness) do
-      {:ok, ""}
-    else
-      _ -> error
-    end
+    if confirmed?(program, pane_matches, "0", @absent, deadline),
+      do: {:ok, ""},
+      else: error
+  end
+
+  # Setup marks the pane and a respawn clears the mark. Only a pane that had
+  # the mark can prove a replacement, so a startup handle does not qualify.
+  defp replaced?(program, deadline) do
+    unmarked = ~S(#{pane_id}:#{!=:#{@libtmux_program_generation},) <> program.generation <> "}"
+    confirmed?(program, unmarked, "#{program.pane.id}:1", @replaced, deadline)
+  end
+
+  # Neither command in this probe runs an after hook. Only the whole receipt
+  # from the same daemon confirms the state.
+  defp confirmed?(program, state, expected, receipt, deadline) do
+    %{pane: pane, daemon_witness: witness} = program
+    condition = matches(witness, state, expected)
+    probe = Command.render(Server.probe_command({:literal, receipt}))
+    command = Command.new("if-shell", ["-F", "-t", pane.id, condition, probe])
+    reply = receipt <> "\n"
+
+    match?({:ok, %{stdout: ^reply, stderr: ""}}, native(program, command, deadline)) and
+      Capabilities.same_daemon?(witness)
   end
 
   def input(program, kind, value, deadline) do

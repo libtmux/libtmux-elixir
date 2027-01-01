@@ -150,7 +150,8 @@ defmodule LibTmux.Program do
   The default startup budget is 5,000 ms. After an acknowledged split,
   failed startup has a separate 2,000 ms pane-removal budget.
   Starting, active and retained programs share 16 slots per application.
-  Close a handle to free its slot after confirming pane removal.
+  Closing a handle frees its slot once tmux confirms that its pane is gone
+  or was replaced.
 
   The argv has at most 59 entries, without NUL. The split command that
   carries it must fit one tmux client message of 16,364 bytes, where each
@@ -181,7 +182,9 @@ defmodule LibTmux.Program do
   The optional cleanup budget defaults to 2,000 ms and covers cancellation,
   verified application retirement and pane removal. A timed-out run keeps
   its primary error and includes the cleanup result in its details. If
-  cleanup is incomplete, the error also retains the accepted handle.
+  cleanup is incomplete, the error also retains the accepted handle. If
+  another client replaced the pane, a finished program's result is in the
+  details of the error that `close/2` describes.
   """
   @spec run(Server.t(), Ref.t(), nonempty_list(binary()), [
           option() | {:cleanup_timeout, 1..600_000}
@@ -217,10 +220,17 @@ defmodule LibTmux.Program do
   @doc """
   Cancels or joins the application and removes the accepted pane.
 
-  This operation consumes the handle after removal. A replacement pane is
-  left in place. If removal cannot be proved, the error keeps the observed
-  application result and the handle for recovery. Pass the startup handle
-  in a failed start's details to retry removal without inferring an exit.
+  This operation consumes the handle and frees its slot after removal. It
+  does the same when tmux shows that another client respawned or emptied the
+  pane. That pane is left in place, and the error is
+  `:program_pane_unavailable` with the application result and
+  `pane_cleanup: :replaced` in its details. Closing a consumed handle again
+  returns `:program_result_unproved`.
+
+  If neither can be proved, the program keeps its slot, and the error keeps
+  the observed application result and the handle for recovery. Pass the
+  startup handle in a failed start's details to retry removal without
+  inferring an exit.
   """
   @spec close(t() | startup(), 1..600_000) ::
           {:ok, result() | %{pane_cleanup: :removed, application: :unproved}}
@@ -245,12 +255,7 @@ defmodule LibTmux.Program do
 
     case Pane.remove_startup(pending, deadline) do
       {:ok, _} ->
-        finish_close(
-          pending.lease,
-          nil,
-          %{pane_cleanup: :removed, application: :unproved},
-          deadline
-        )
+        finish_close(pending.lease, nil, %{application: :unproved}, :removed, deadline)
 
       {:error, %Error{} = error} ->
         {:error, %{error | details: Map.put(error.details, :handle, pending)}}
@@ -653,23 +658,32 @@ defmodule LibTmux.Program do
   end
 
   defp remove(program, result, deadline) do
-    with {:ok, _} <- Pane.remove_retired(program, deadline) do
-      removed = Map.put(result, :pane_cleanup, :removed)
-      finish_close(program.lease, program.owner, removed, deadline)
-    else
+    case Pane.remove_retired(program, deadline) do
+      {:ok, _} ->
+        finish_close(program.lease, program.owner, result, :removed, deadline)
+
+      {:error, %Error{details: %{pane_cleanup: :replaced} = details} = error} ->
+        # tmux proved the pane is no longer the program's. Nothing is left to retry.
+        with {:ok, _} <-
+               finish_close(program.lease, program.owner, result, :replaced, deadline) do
+          {:error, %{error | details: Map.put(details, :application, result)}}
+        end
+
       {:error, %Error{} = error} ->
         details = Map.merge(error.details, %{application: result, handle: program})
         {:error, %{error | details: details}}
     end
   end
 
-  defp finish_close(lease, owner, removed, deadline) do
+  defp finish_close(lease, owner, result, pane_cleanup, deadline) do
+    result = Map.put(result, :pane_cleanup, pane_cleanup)
+
     with :ok <- Lifetime.release(lease, deadline),
          :ok <- stop_owner(owner, deadline) do
-      {:ok, removed}
+      {:ok, result}
     else
       {:error, %Error{} = error} ->
-        {:error, %{error | details: %{application: removed, pane_cleanup: :removed}}}
+        {:error, %{error | details: %{application: result, pane_cleanup: pane_cleanup}}}
     end
   end
 
@@ -680,6 +694,9 @@ defmodule LibTmux.Program do
       {:ok, %{pane_cleanup: :removed}} ->
         {:error, %{error | details: Map.put(error.details, :pane_cleanup, :removed)}}
 
+      {:error, %Error{kind: :program_pane_unavailable, details: %{pane_cleanup: :replaced}}} ->
+        {:error, %{error | details: Map.put(error.details, :pane_cleanup, :replaced)}}
+
       {:error, removal_error} ->
         details = Map.merge(error.details, %{pane_cleanup: removal_error, handle: program})
         {:error, %{error | details: details}}
@@ -687,7 +704,10 @@ defmodule LibTmux.Program do
   end
 
   defp cleanup_finished?({:ok, _}), do: true
-  defp cleanup_finished?({:error, %Error{details: %{pane_cleanup: :removed}}}), do: true
+
+  defp cleanup_finished?({:error, %Error{details: %{pane_cleanup: evidence}}}),
+    do: evidence in [:removed, :replaced]
+
   defp cleanup_finished?({:error, _}), do: false
 
   defp stop_owner(nil, _deadline), do: :ok

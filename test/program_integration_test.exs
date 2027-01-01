@@ -240,6 +240,87 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    for {name, flags} <- [{"respawned", []}, {"emptied", ["-E"]}] do
+      @flags flags
+
+      test "closing programs whose panes were #{name} frees their slots" do
+        with_program_server(fn server, target ->
+          for _ <- 1..17 do
+            assert {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+            replace_pane(server, program.pane, @flags)
+            panes = pane_ids(server)
+
+            assert {:error, %{kind: :program_pane_unavailable}} = Program.close(program, 10_000)
+            assert pane_ids(server) == panes
+            assert program.pane.id in panes
+            kill = Command.new("kill-pane", ["-t", program.pane.id])
+            assert {:ok, _} = Server.run(server, kill)
+          end
+
+          assert {:ok, %{exit: {:status, 7}, pane_cleanup: :removed}} =
+                   Program.run(server, target, ["/bin/sh", "-c", "exit 7"])
+        end)
+      end
+    end
+
+    test "a run whose pane was replaced frees its slot" do
+      with_program_server(fn server, target ->
+        run =
+          Task.async(fn -> Program.run(server, target, ["/bin/sleep", "60"], timeout: 20_000) end)
+
+        pane = wait_for_live_program(server, target, Deadline.new(10_000))
+        assert [_lease] = Task.Supervisor.children(LibTmux.Program.Supervisor)
+        replace_pane(server, pane, [])
+
+        assert {:error, %{kind: :program_pane_unavailable, details: details}} =
+                 Task.await(run, 30_000)
+
+        assert %{application: %{exit: {:signal, _}}, pane_cleanup: :replaced} = details
+        refute Map.has_key?(details, :handle)
+        assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
+        assert pane.id in pane_ids(server)
+      end)
+    end
+
+    test "an uncertain reply about a replaced pane keeps the slot" do
+      {executable, fault} = uncertain_tmux()
+
+      with_program_server(executable, fn server, target ->
+        {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+        {lease, _ticket} = program.lease
+        replace_pane(server, program.pane, [])
+
+        for {reply, timeout} <- [cut: 10_000, failed: 10_000, other_daemon: 10_000, late: 1_000] do
+          File.write!(fault, Atom.to_string(reply))
+
+          assert {:error, %{details: %{handle: ^program} = details}} =
+                   Program.close(program, timeout)
+
+          refute Map.has_key?(details, :pane_cleanup)
+          assert Process.alive?(lease), "a #{reply} reply freed the slot"
+        end
+
+        File.rm!(fault)
+        mark = ["-p", "-t", program.pane.id, "@libtmux_program_generation"]
+        set = Command.new("set-option", mark ++ [program.generation])
+        assert {:ok, _} = Server.run(server, set)
+
+        assert {:error, %{kind: :program_pane_unavailable, details: %{handle: ^program}}} =
+                 Program.close(program, 10_000)
+
+        assert Process.alive?(lease)
+        unset = Command.new("set-option", ["-u" | mark])
+        assert {:ok, _} = Server.run(server, unset)
+
+        assert {:error, %{kind: :program_pane_unavailable, details: %{pane_cleanup: :replaced}}} =
+                 Program.close(program, 10_000)
+
+        refute_slot(program)
+        assert {:error, %{kind: :program_result_unproved}} = Program.close(program, 10_000)
+        assert program.pane.id in pane_ids(server)
+      end)
+    end
+
     test "losing the native pane launcher retires a resistant worker and descendant" do
       with_program_server(fn server, target ->
         source = ~S(trap '' HUP INT TERM; /bin/sleep 120 & printf 'ready:%s\n' "$!"; wait)
@@ -1143,6 +1224,37 @@ defmodule LibTmux.ProgramIntegrationTest do
   defp pane_ids(server),
     do: server |> Server.snapshot!() |> Snapshot.panes() |> Enum.map(& &1.id) |> Enum.sort()
 
+  defp replace_pane(server, pane, flags) do
+    command = if flags == [], do: ["/bin/sleep", "60"], else: []
+    respawn = Command.new("respawn-pane", ["-k"] ++ flags ++ ["-t", pane.id] ++ command)
+    assert {:ok, _} = Server.run(server, respawn)
+  end
+
+  defp refute_slot(program) do
+    {lease, _ticket} = program.lease
+    refute Process.alive?(lease)
+    refute Process.alive?(program.owner)
+    refute lease in Task.Supervisor.children(LibTmux.Program.Supervisor)
+    assert File.ls!(Path.dirname(program.server.socket)) == ["tmux.sock"]
+  end
+
+  # The launcher starts its program after the listener accepts it, and the
+  # startup task removes the listener once the program runs.
+  defp wait_for_live_program(server, target, deadline) do
+    assert Deadline.remaining(deadline) > 0
+    panes = server |> Server.snapshot!() |> Snapshot.panes() |> Enum.reject(&(&1.id == target.id))
+
+    with [pane] <- panes,
+         ["tmux.sock"] <- File.ls!(Path.dirname(server.socket)) do
+      {:ok, pane} = Ref.from_observation(pane)
+      pane
+    else
+      _ ->
+        Process.sleep(10)
+        wait_for_live_program(server, target, deadline)
+    end
+  end
+
   defp wait_for_pid(server, pane, deadline) do
     remaining = Deadline.remaining(deadline)
     assert remaining > 0
@@ -1211,6 +1323,67 @@ defmodule LibTmux.ProgramIntegrationTest do
       )
 
     {executable, noise}
+  end
+
+  # While the fault file names a reply, each guarded command gets that reply.
+  defp uncertain_tmux do
+    root = TmuxPath.private_directory(System.tmp_dir!(), "program-uncertain")
+    on_exit(fn -> File.rm_rf!(root) end)
+    fault = Path.join(root, "fault")
+
+    executable =
+      tmux_wrapper(
+        ~S"""
+        #include <stdio.h>
+        #include <string.h>
+        #include <sys/wait.h>
+        #include <unistd.h>
+
+        static int cut(char **argv) {
+            int output[2], status;
+            char reply[512];
+            if (pipe(output) != 0) return 126;
+            pid_t client = fork();
+            if (client == 0) {
+                dup2(output[1], STDOUT_FILENO);
+                close(output[0]);
+                close(output[1]);
+                execv(TMUX_PATH, argv);
+                _exit(127);
+            }
+            close(output[1]);
+            ssize_t size = read(output[0], reply, sizeof reply);
+            if (client < 0 || waitpid(client, &status, 0) != client || status != 0) return 126;
+            return size <= 0 || write(STDOUT_FILENO, reply, size / 2) == size / 2 ? 0 : 126;
+        }
+
+        int main(int argc, char **argv) {
+            char reply[16] = "";
+            int guard = 0;
+            FILE *fault = fopen(FAULT_PATH, "r");
+            if (fault != NULL) {
+                if (fgets(reply, sizeof reply, fault) == NULL) return 126;
+                fclose(fault);
+            }
+            for (int i = 1; i < argc; i++) {
+                if (strcmp(argv[i], "if-shell") == 0) guard = 1;
+                char *started = guard ? strstr(argv[i], "#{start_time}") : NULL;
+                if (started == NULL || strcmp(reply, "other_daemon") != 0) continue;
+                const char *tail = started + strlen("#{start_time}");
+                memmove(started + 1, tail, strlen(tail) + 1);
+                started[0] = '1';
+            }
+            if (guard && strcmp(reply, "cut") == 0) return cut(argv);
+            if (guard && strcmp(reply, "failed") == 0) return 7;
+            if (guard && strcmp(reply, "late") == 0) return sleep(5) != 0;
+            execv(TMUX_PATH, argv);
+            return 127;
+        }
+        """,
+        ["-DFAULT_PATH=#{inspect(fault)}"]
+      )
+
+    {executable, fault}
   end
 
   defp tmux_with_wrong_start_witness do

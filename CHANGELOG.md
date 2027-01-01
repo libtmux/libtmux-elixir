@@ -21,6 +21,12 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
+- `LibTmux.Program.close/2` and `run/4` free the program's slot when another
+  client respawned or emptied its pane. The slot stayed taken until the
+  process that started the program exited, so after 16 such programs every
+  start returned `program_capacity`. The error is still
+  `program_pane_unavailable`. Its details now hold `pane_cleanup: :replaced`
+  and no `handle`, because nothing is left to retry. (#278)
 - `LibTmux.Program.start/4` and `run/4` send `env:` overrides to the launcher
   on its private socket. They were launcher arguments, so the process list
   showed their values to every local user and tmux kept them in
