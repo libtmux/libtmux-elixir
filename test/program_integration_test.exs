@@ -588,6 +588,22 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    # tmux leaves SIGTTOU ignored in its panes. Its default would stop a process
+    # that takes the terminal from the background.
+    test "a launcher with the default SIGTTOU gives the program the terminal" do
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          argv = ["/usr/bin/timeout", "30", "/bin/sh", "-c", "read x; exit 3"]
+          {:ok, program} = Program.start(server, target, argv)
+          assert :ok = Program.send_keys(program, ["Enter"])
+          assert {:ok, %{exit: {:status, 3}}} = Program.await(program, 10_000)
+          assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 10_000)
+        end,
+        native_helper: default_sigttou_helper()
+      )
+    end
+
     # tmux keeps the pane alive until the command of pipe-pane has read all.
     test "closing waits for a pipe of the user and never cuts it" do
       with_program_server(fn server, target ->
@@ -1932,6 +1948,15 @@ defmodule LibTmux.ProgramIntegrationTest do
     helper("""
     {
                 if (access(argv[2], F_OK) == -1) pause();
+                return program_pane(argv[2], argv[3], argv + 4);
+            }
+    """)
+  end
+
+  defp default_sigttou_helper do
+    helper("""
+    {
+                signal(SIGTTOU, SIG_DFL);
                 return program_pane(argv[2], argv[3], argv + 4);
             }
     """)
