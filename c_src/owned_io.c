@@ -703,17 +703,17 @@ static ssize_t program_report(int fd, int *value) {
     return size;
 }
 
-/* Waits for the first report, but not past the owner, the launcher, the
- * terminal or five seconds. */
+/* Waits for the first report, but not past the owner, the launcher, or five
+ * seconds. */
 static int program_reported(int fd, int socket_fd, int launcher_fd) {
     int64_t deadline = now_ms() + 5000;
     struct pollfd inputs[] = {
-        {fd, POLLIN, 0}, {socket_fd, POLLIN, 0}, {launcher_fd, POLLIN, 0}, {STDIN_FILENO, 0, 0}
+        {fd, POLLIN, 0}, {socket_fd, POLLIN, 0}, {launcher_fd, POLLIN, 0}
     };
     for (;;) {
         int64_t remaining = deadline - now_ms();
         if (remaining <= 0) return 0;
-        int ready = poll(inputs, 4, (int)remaining);
+        int ready = poll(inputs, 3, (int)remaining);
         if (ready > 0) return inputs[0].revents != 0;
         if (ready < 0 && errno != EINTR) return 0;
     }
@@ -747,11 +747,19 @@ static int program_supervise(int fd, int launcher, const char *cwd,
     }
     ssize_t size = program_report(report[0], &exec_error);
     (void)dprintf(fd, "S %ld\n", (long)child);
-    /* The program can end this process as soon as it runs. */
-    close(release[1]);
+    /* If the pane already hung up, never release the child into execv. */
+    struct pollfd terminal = {STDIN_FILENO, 0, 0};
+    if (poll(&terminal, 1, 0) > 0) {
+        (void)kill(child, SIGKILL);
+    } else {
+        /* The program can end this process as soon as it runs. */
+        close(release[1]);
+        release[1] = -1;
+    }
 
     int status;
     int waited = program_wait(child, fd, launcher, &status);
+    if (release[1] != -1) close(release[1]);
     int retired = program_reap();
     if (waited != 0 || retired != 0) return 122;
     if (size == sizeof exec_error && exec_error == 0) size = program_report(report[0], &exec_error);
