@@ -624,8 +624,12 @@ static void program_exec(char **argv, const char *cwd, char **env, size_t env_co
     if (getppid() != supervisor) _exit(122);
     if (child_fds(exec_error) == -1) goto failed;
     if (*cwd != '\0' && (chdir(cwd) == -1 || setenv("PWD", cwd, 1) == -1)) goto failed;
-    for (size_t i = 0; i < env_count; i++)
-        if (putenv(env[i]) == -1) goto failed;
+    for (size_t i = 0; i < env_count; i++) {
+        char *equals = strchr(env[i], '=');
+        if (equals == NULL) goto failed;
+        *equals = '\0';
+        if (setenv(env[i], equals + 1, 1) == -1) goto failed;
+    }
     execv(argv[0], argv);
 failed:
     error = errno;
