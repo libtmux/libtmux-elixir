@@ -120,13 +120,14 @@ static int nonblock(int fd) {
 static void reset_child_signals(void) {
     sigset_t empty;
     sigemptyset(&empty);
-    (void)sigprocmask(SIG_SETMASK, &empty, NULL);
     signal(SIGCHLD, SIG_DFL);
     signal(SIGTERM, SIG_DFL);
     signal(SIGHUP, SIG_DFL);
     signal(SIGINT, SIG_DFL);
     signal(SIGQUIT, SIG_DFL);
     signal(SIGPIPE, SIG_DFL);
+    /* Last, so that a signal that waited takes its default action. */
+    (void)sigprocmask(SIG_SETMASK, &empty, NULL);
 }
 
 static int create_pipe(int fds[2], int nonblocking, int pipe_size) {
@@ -603,19 +604,22 @@ static int program_release(int fd, char *block, char **env, size_t *count) {
 }
 
 static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
-                         pid_t supervisor, int exec_error) {
+                         pid_t supervisor, int exec_error, int released) {
     /* tmux starts a pane's process as leader of the foreground group. Do the
      * same, so that a program that signals its group does not reach the
      * launcher, and one that makes groups can pass the terminal on. Blocking
-     * SIGTTOU lets a background group take the terminal. */
+     * SIGTTOU lets a background group take the terminal. A key typed before
+     * the supervisor is ready waits with the other signals. */
     int error = 0;
-    sigset_t background;
-    sigemptyset(&background); sigaddset(&background, SIGTTOU);
-    (void)sigprocmask(SIG_BLOCK, &background, NULL);
+    char byte;
+    sigset_t all;
+    sigfillset(&all);
+    (void)sigprocmask(SIG_BLOCK, &all, NULL);
     if (setpgid(0, 0) == -1) goto failed;
     (void)tcsetpgrp(STDIN_FILENO, getpid());
-    reset_child_signals();
     if (write(exec_error, &error, sizeof error) != sizeof error) goto failed;
+    while (read(released, &byte, 1) == -1 && errno == EINTR) {}
+    reset_child_signals();
     if (set_pdeathsig() == -1) goto failed;
     if (getppid() != supervisor) _exit(122);
     if (child_fds(exec_error) == -1) goto failed;
@@ -695,10 +699,27 @@ static ssize_t program_report(int fd, int *value) {
     return size;
 }
 
+/* Waits for the first report, but not past the owner, the launcher, the
+ * terminal or five seconds. */
+static int program_reported(int fd, int socket_fd, int launcher_fd) {
+    int64_t deadline = now_ms() + 5000;
+    struct pollfd inputs[] = {
+        {fd, POLLIN, 0}, {socket_fd, POLLIN, 0}, {launcher_fd, POLLIN, 0}, {STDIN_FILENO, 0, 0}
+    };
+    for (;;) {
+        int64_t remaining = deadline - now_ms();
+        if (remaining <= 0) return 0;
+        int ready = poll(inputs, 4, (int)remaining);
+        if (ready > 0) return inputs[0].revents != 0;
+        if (ready < 0 && errno != EINTR) return 0;
+    }
+}
+
 static int program_supervise(int fd, int launcher, const char *cwd,
                              char **env, size_t env_count, char **argv) {
-    int report[2];
-    if (set_subreaper() == -1 || create_pipe(report, 0, 0) == -1) {
+    int report[2], release[2];
+    if (set_subreaper() == -1 || create_pipe(report, 0, 0) == -1 ||
+        create_pipe(release, 0, 0) == -1) {
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
     pid_t supervisor = getpid();
@@ -707,16 +728,23 @@ static int program_supervise(int fd, int launcher, const char *cwd,
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
     if (child == 0) {
-        close(report[0]);
-        program_exec(argv, cwd, env, env_count, supervisor, report[1]);
+        close(report[0]); close(release[1]);
+        program_exec(argv, cwd, env, env_count, supervisor, report[1], release[0]);
     }
-    close(report[1]);
+    close(report[1]); close(release[0]);
     /* With its parent in another session the program's group is orphaned, as in
      * a plain pane. The terminal's suspend key then does not stop it. */
     (void)setsid();
     int exec_error = 0;
+    if (!program_reported(report[0], fd, launcher)) {
+        (void)kill(child, SIGKILL);
+        (void)program_reap();
+        return 122;
+    }
     ssize_t size = program_report(report[0], &exec_error);
     (void)dprintf(fd, "S %ld\n", (long)child);
+    /* The program can end this process as soon as it runs. */
+    close(release[1]);
 
     int status;
     int waited = program_wait(child, fd, launcher, &status);

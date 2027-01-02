@@ -609,6 +609,93 @@ defmodule LibTmux.ProgramIntegrationTest do
       )
     end
 
+    test "a program that kills its parent at once still starts and retires cleanly" do
+      with_program_server(fn server, target ->
+        for _ <- 1..15 do
+          assert {:ok, program} =
+                   Program.start(server, target, ["/bin/sh", "-c", "kill -9 $PPID; sleep 1"],
+                     timeout: 15_000
+                   )
+
+          assert {:error, %{kind: :program_result_unproved, details: %{cleanup: :retired}}} =
+                   Program.await(program, 8_000)
+
+          assert {:error, %{kind: :program_result_unproved, details: details}} =
+                   Program.close(program, 8_000)
+
+          assert %{cleanup: :retired, pane_cleanup: :removed} = details
+        end
+
+        assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
+        assert pane_ids(server) == [target.id]
+      end)
+    end
+
+    test "start returns only after the child leads the foreground process group" do
+      helper =
+        patched_helper(
+          "if (setpgid(0, 0) == -1) goto failed;",
+          "(void)poll(NULL, 0, 250); if (setpgid(0, 0) == -1) goto failed;"
+        )
+
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"], timeout: 5_000)
+          {_state, pgrp, tpgid} = proc_stat(program.pid)
+          assert pgrp == program.pid
+          assert tpgid == program.pid
+
+          assert {:ok, %{exit: {:signal, 15}, pane_cleanup: :removed}} =
+                   Program.close(program, 5_000)
+        end,
+        native_helper: helper
+      )
+    end
+
+    test "supervisor aborts waiting when the owner leaves before the child reports" do
+      helper =
+        patched_helper(
+          "if (setpgid(0, 0) == -1) goto failed;",
+          "(void)poll(NULL, 0, 5000); if (setpgid(0, 0) == -1) goto failed;"
+        )
+
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          started = System.monotonic_time(:millisecond)
+
+          assert {:error, _} =
+                   Program.start(server, target, ["/bin/sleep", "60"], timeout: 500)
+
+          elapsed = System.monotonic_time(:millisecond) - started
+          assert elapsed < 3_000
+          assert pane_ids(server) == [target.id]
+        end,
+        native_helper: helper
+      )
+    end
+
+    test "supervisor resumes the whole process group after SIGSTOP" do
+      with_program_server(fn server, target ->
+        marker = Path.join(Path.dirname(server.socket), "group-resumed")
+
+        source =
+          ~S"""
+          (sleep 0.2; printf ok > "$1") &
+          child=$!
+          kill -STOP 0
+          wait "$child"
+          exit 5
+          """
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source, "sh", marker])
+        assert {:ok, %{exit: {:status, 5}}} = Program.await(program, 5_000)
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 5_000)
+        assert File.read!(marker) == "ok"
+      end)
+    end
+
     # tmux keeps the pane alive until the command of pipe-pane has read all.
     test "closing waits for a pipe of the user and never cuts it" do
       with_program_server(fn server, target ->
@@ -2068,17 +2155,30 @@ defmodule LibTmux.ProgramIntegrationTest do
   end
 
   defp helper(pane) do
+    call = "return program_pane(argv[2], argv[3], argv + 4);"
+    patched_helper(call, pane)
+  end
+
+  defp patched_helper(target, replacement) do
     root = TmuxPath.private_directory(System.tmp_dir!(), "program-helper")
     on_exit(fn -> File.rm_rf!(root) end)
     source = File.read!(Path.join(__DIR__, "../c_src/owned_io.c"))
-    call = "return program_pane(argv[2], argv[3], argv + 4);"
-    assert [before, rest] = String.split(source, call)
+    assert [before, rest] = String.split(source, target)
     input = Path.join(root, "owned_io.c")
     helper = Path.join(root, "libtmux_io")
-    File.write!(input, before <> pane <> rest)
+    File.write!(input, before <> replacement <> rest)
     compiler = System.get_env("CC", "cc")
     assert {_, 0} = System.cmd(compiler, ["-std=c11", "-O2", "-o", helper, input])
     helper
+  end
+
+  defp proc_stat(pid) do
+    stat = File.read!("/proc/#{pid}/stat")
+    [_comm, rest] = String.split(stat, ") ", parts: 2)
+    fields = String.split(rest)
+
+    {Enum.at(fields, 0), String.to_integer(Enum.at(fields, 2)),
+     String.to_integer(Enum.at(fields, 5))}
   end
 
   defp tmux_with_wrong_start_witness do
