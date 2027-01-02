@@ -12,8 +12,8 @@ on non-Linux hosts. The Elixir runtime (`Transport.OneShot`,
 `ProcessIdentity`, `Program`) remains Linux-gated in `0.2.x`.
 
 Before `execve` / `execv`, every spawned child calls `reset_child_signals()` to
-unblock signals with `sigprocmask(SIG_SETMASK, ...)` and reset `SIGCHLD`,
-`SIGTERM`, `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGPIPE` to `SIG_DFL`.
+reset `SIGCHLD`, `SIGTERM`, `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGPIPE` to
+`SIG_DFL`, then unblock signals with `sigprocmask(SIG_SETMASK, ...)` last.
 
 The private `--exec-one PROGRAM` mode preserves singleton argv for pane splits.
 Before transport initialization, it replaces itself through `execvp` with

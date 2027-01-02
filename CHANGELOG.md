@@ -29,8 +29,8 @@ Notable changes to `libtmux`.
   stopped itself was not resumed. `#{pane_current_command}` now names the
   program, and with `automatic-rename` the window takes its name too. `setsid`
   forks when it leads a group and exits 0 while `run/4` ends the command
-  (finished in 0 of 10 runs on tmux 3.8, against 2 of 10 and 6 of 10 in plain
-  panes); use `setsid --wait`. A helper deployed through `:native_helper` must
+  (finished in 0 of 10 runs on tmux 3.8, against 2 of 10 and 6 of 10 in two
+  plain-pane runs of 10); use `setsid --wait`. A helper deployed through `:native_helper` must
   come from this build. (#278)
 - `LibTmux.Program.start/4` and `run/4` prove the split receipt against this
   start's unique socket name in `#{pane_start_command}` and drop `:stdout`

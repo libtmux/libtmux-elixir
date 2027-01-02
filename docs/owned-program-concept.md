@@ -125,6 +125,8 @@ Admission at capacity returns `:program_capacity` before creating a
 listener or submitting a split. An expired admission cannot start after
 the supervisor resumes.
 
+### Startup and launcher
+
 The startup task owns a private Unix listener in the server directory. It
 monitors the creator and daemon while a separate worker submits the split.
 The launcher connects to that listener. The owner verifies Unix peer
@@ -157,6 +159,8 @@ shell has job control, a command under `timeout` can read the terminal and
 supervisor resumes it, as tmux does. `setsid` forks when it leads a group and
 then ends at once, so use `setsid --wait`.
 
+### Waiting, cancellation and close
+
 `Program.await/2` preserves separate variants for a normal status and a
 terminating signal. Concurrent callers can wait on the same retained result
 with independent deadlines. Each caller uses its remaining budget for the
@@ -186,6 +190,8 @@ result. Incomplete cleanup retains the accepted handle. `Program.close/2`
 joins an accepted handle and removes that generation's pane.
 If slot retirement times out after pane removal, the error still includes
 the confirmed removal and any application outcome.
+
+### Pane ownership and replacement
 
 Application stdin, stdout and stderr use the pane's PTY. `send_text/2`
 and `send_keys/2` submit input to the accepted live pane. Startup marks the
@@ -235,7 +241,9 @@ their deadline, so closing does not cut your log. After the deadline,
 `close/2` return an error with the exit and the handle, and the pane stays.
 Close it again once the command has caught up.
 
-The concept uses a silent retained pane for a separate rendered screen
+### Screen capture
+
+The implementation uses a silent retained pane for a separate rendered screen
 observation, capped at 64 KiB. `Program.screen/2` captures the current
 rendering. `Program.await/2` waits for tmux to mark the pane dead before
 capturing. Both return retained and discarded history-row counts separately
@@ -284,7 +292,7 @@ UTF-8) up to the client-message cap below.
 | Limit | Value | Past it |
 | --- | --- | --- |
 | Programs starting, running or retained, per application | 16 | `program_capacity`, before a listener or a split |
-| argv | 59 entries, no NUL, and a split command within one 16,364-byte tmux client message: about 3,800 bytes of argv and `cwd:` | `invalid_program_argv` |
+| argv | 59 entries, no NUL, and a split command within one 16,364-byte tmux client message: about 3,800 bytes of argv and `:cwd` | `invalid_program_argv` |
 | Environment overrides | 16, a name of 128 bytes, a value of 1,024 | `invalid_program_environment` |
 | `start/4` startup, and the whole `run/4` call | 5,000 ms by default | `program_timeout` while the program runs, `timeout` from a tmux command |
 | Pane removal after a failed start, and `run/4` cleanup | 2,000 ms by default | the error keeps the handle |
@@ -305,7 +313,7 @@ discovery errors such as `unsupported_version`):
 | `invalid_argument` | Timeout outside `1..600_000` | none |
 | `invalid_program_target` | Target ref is not a pane | none |
 | `invalid_program_options` | Unknown, duplicate or invalid option | none |
-| `invalid_program_argv` | Empty, relative, NUL-containing, >59 entries, >16,000 raw bytes, or split exceeds 16,364 bytes | none |
+| `invalid_program_argv` | Empty, relative, NUL-containing, >59 entries, >16,000 raw bytes, or split exceeds 16,364 bytes | `reason` |
 | `invalid_program_directory` | `:cwd` is relative, contains NUL, or >16,000 bytes | none |
 | `invalid_program_environment` | >16 entries, bad name, NUL, or value >1,024 bytes | none |
 | `not_owned` | Server descriptor has no owned socket or daemon | none |
@@ -332,7 +340,7 @@ This runtime is Linux-only; there is no Windows or ConPTY support.
 `_POSIX_C_SOURCE 200809L` using `setenv`, without subreaper adoption or
 borrowed-socket pinning.
 
-This prototype assumes exclusive use of an owned, empty-config daemon and
+This implementation assumes exclusive use of an owned, empty-config daemon and
 trusted executables. Keep the reserved pane-local hook and option intact
 and native commands unaliased. The independent one-shot connection still
 depends on the owned daemon directory. The same-queue guard covers pane
