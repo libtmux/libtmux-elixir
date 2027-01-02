@@ -654,10 +654,21 @@ defmodule LibTmux.ProgramIntegrationTest do
     end
 
     test "supervisor aborts waiting when the owner leaves before the child reports" do
+      root = TmuxPath.private_directory(System.tmp_dir!(), "program-report-abort")
+      on_exit(fn -> File.rm_rf!(root) end)
+      child_pid_file = Path.join(root, "child.pid")
+
       helper =
         patched_helper(
           "if (setpgid(0, 0) == -1) goto failed;",
-          "(void)poll(NULL, 0, 5000); if (setpgid(0, 0) == -1) goto failed;"
+          """
+          {
+              FILE *pf = fopen(#{inspect(child_pid_file)}, "w");
+              if (pf) { fprintf(pf, "%ld\\n", (long)getpid()); fclose(pf); }
+          }
+          (void)poll(NULL, 0, 8000);
+          if (setpgid(0, 0) == -1) goto failed;
+          """
         )
 
       with_program_server(
@@ -671,6 +682,19 @@ defmodule LibTmux.ProgramIntegrationTest do
           elapsed = System.monotonic_time(:millisecond) - started
           assert elapsed < 3_000
           assert pane_ids(server) == [target.id]
+
+          wait_for_file(child_pid_file, Deadline.new(1_000))
+          child_pid = child_pid_file |> File.read!() |> String.trim() |> String.to_integer()
+
+          if File.exists?("/proc/#{child_pid}/stat") do
+            identity = Processes.identity!(child_pid)
+
+            try do
+              assert :ok = Processes.await_exit([identity], 1_500)
+            after
+              if Processes.alive?(identity), do: System.cmd("kill", ["-KILL", "#{child_pid}"])
+            end
+          end
         end,
         native_helper: helper
       )
