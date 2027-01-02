@@ -41,12 +41,14 @@ defmodule LibTmux.Program.Pane do
     state = %{server: server, daemon_witness: daemon_witness}
 
     case native(state, command, deadline) do
+      {:ok, %{stderr: stderr} = reply} when stderr != "" ->
+        {:error, refused(reply)}
+
       {:ok, %{stdout: ""}} ->
         failure(:program_pane_unavailable, :split, :no_write)
 
       {:ok, reply} ->
-        with {:error, error} <- created(reply.stdout, target.server_instance),
-             do: {:error, if(reply.stderr == "", do: error, else: refused(reply))}
+        created(reply.stdout, target.server_instance)
 
       {:error, %Error{kind: :command_error, details: reply}} ->
         {:error, refused(reply)}
@@ -78,10 +80,11 @@ defmodule LibTmux.Program.Pane do
     packed = Enum.reduce(Command.argv(guarded), 0, &(byte_size(&1) + 1 + &2))
 
     if packed > @client_command_bytes,
-      do: failure(:invalid_program_argv, :validation, :no_write),
+      do: failure(:invalid_program_argv, :validation, :no_write, %{reason: :command_too_large}),
       else: {:ok, guarded}
   rescue
-    ArgumentError -> failure(:invalid_program_argv, :validation, :no_write)
+    ArgumentError ->
+      failure(:invalid_program_argv, :validation, :no_write, %{reason: :invalid_encoding})
   end
 
   def setup(pending, deadline) do
@@ -332,6 +335,6 @@ defmodule LibTmux.Program.Pane do
     end
   end
 
-  defp failure(kind, phase, certainty),
-    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty}}
+  defp failure(kind, phase, certainty, details \\ %{}),
+    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty, details: details}}
 end

@@ -1,8 +1,8 @@
 defmodule LibTmux.Program do
   @moduledoc """
-  Concept for running an owned application in a new tmux pane.
+  Runs an owned application in a new tmux pane.
 
-  This Linux-only probe uses a private server on a known tmux release from 3.8
+  This Linux-only API uses a private server on a known tmux release from 3.8
   (`3.8`, `3.8a` or `3.8b`; unlisted releases return `unsupported_version`),
   a gated launcher and a private completion channel. There is no Windows or
   ConPTY support. It retains the application's wait status or terminating
@@ -23,9 +23,10 @@ defmodule LibTmux.Program do
   @claim "program-owned"
   # Each claim that lists a function of this module.
   @claims ~w(program-argv program-owned)
-  @linux_socket 1
-  @peer_credentials 17
-  @credential_bytes 12
+  # Linux AF_UNIX socket level, SO_PEERCRED option, and sizeof(struct ucred).
+  @af_unix 1
+  @so_peercred 17
+  @ucred_bytes 12
 
   @enforce_keys [:server, :pane, :owner, :pid, :launcher, :generation, :lease, :daemon_witness]
   @derive {Inspect, only: []}
@@ -394,8 +395,11 @@ defmodule LibTmux.Program do
   defp launch_arguments([<<"/", _::binary>> | _] = argv, cwd, env)
        when is_list(argv) and length(argv) <= 59 do
     cond do
-      not Enum.all?(argv, &argument?/1) or IO.iodata_length(argv) > 16_000 ->
-        error(:invalid_program_argv, :validation, :no_write)
+      not Enum.all?(argv, &argument?/1) ->
+        error(:invalid_program_argv, :validation, :no_write, %{reason: :invalid_entry})
+
+      IO.iodata_length(argv) > 16_000 ->
+        error(:invalid_program_argv, :validation, :no_write, %{reason: :too_large})
 
       not is_nil(cwd) and (not argument?(cwd) or not String.starts_with?(cwd, "/")) ->
         error(:invalid_program_directory, :validation, :no_write)
@@ -409,8 +413,11 @@ defmodule LibTmux.Program do
     end
   end
 
+  defp launch_arguments(argv, _cwd, _env) when is_list(argv) and length(argv) > 59,
+    do: error(:invalid_program_argv, :validation, :no_write, %{reason: :too_many_entries})
+
   defp launch_arguments(_argv, _cwd, _env),
-    do: error(:invalid_program_argv, :validation, :no_write)
+    do: error(:invalid_program_argv, :validation, :no_write, %{reason: :invalid_executable})
 
   defp argument?(value),
     do:
@@ -620,11 +627,10 @@ defmodule LibTmux.Program do
   defp channel(result, _phase), do: result
 
   defp peer(socket, launcher) do
-    option = {:raw, @linux_socket, @peer_credentials, @credential_bytes}
+    option = {:raw, @af_unix, @so_peercred, @ucred_bytes}
 
     case :inet.getopts(socket, [option]) do
-      {:ok,
-       [{:raw, @linux_socket, @peer_credentials, <<^launcher::native-32, _::binary-size(8)>>}]} ->
+      {:ok, [{:raw, @af_unix, @so_peercred, <<^launcher::native-32, _::binary-size(8)>>}]} ->
         :ok
 
       _ ->
@@ -765,6 +771,6 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp error(kind, phase, certainty \\ :unknown),
-    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty}}
+  defp error(kind, phase, certainty \\ :unknown, details \\ %{}),
+    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty, details: details}}
 end

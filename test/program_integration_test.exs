@@ -444,6 +444,7 @@ defmodule LibTmux.ProgramIntegrationTest do
     # the library's own hook waits.
     test "a pane replaced during setup does not become the program's" do
       with_program_server(fn server, target ->
+        sentinel = Path.join(Path.dirname(server.socket), "should-not-exec")
         marked = ~S(#{==:#{hook_argument_0},@libtmux_program_generation})
         respawn = "respawn-pane -k 'echo theirs; exit 122'"
         hook = Command.render(Command.new("if-shell", ["-F", marked, respawn]))
@@ -451,10 +452,12 @@ defmodule LibTmux.ProgramIntegrationTest do
         with_held_hooks(server, target, fn ->
           tmux!(server, "set-option", ["-g", "remain-on-exit", "on"])
           tmux!(server, "set-hook", ["-g", "after-set-option", hook])
-          {:ok, program} = Program.start(server, target, ["/bin/sleep", "60"])
+          {:ok, program} = Program.start(server, target, ["/usr/bin/touch", sentinel])
           tmux!(server, "set-hook", ["-gu", "after-set-option"])
           wait_for_held_pane(server, program, "1:122", Deadline.new(10_000))
 
+          assert {:ok, %{exit: {:signal, 9}}} = Program.await(program, 10_000)
+          refute File.exists?(sentinel)
           assert {:error, %{kind: :program_pane_unavailable}} = Program.screen(program, 10_000)
           assert {:error, %{details: %{pane_cleanup: :replaced}}} = Program.close(program, 10_000)
           assert Pane.capture!(server, program.pane) =~ "theirs"
@@ -610,25 +613,35 @@ defmodule LibTmux.ProgramIntegrationTest do
     end
 
     test "a program that kills its parent at once still starts and retires cleanly" do
-      with_program_server(fn server, target ->
-        for _ <- 1..15 do
-          assert {:ok, program} =
-                   Program.start(server, target, ["/bin/sh", "-c", "kill -9 $PPID; sleep 1"],
-                     timeout: 15_000
-                   )
+      helper =
+        patched_helper(
+          ~S[(void)dprintf(fd, "S %ld\n", (long)child);],
+          ~S[(void)poll(NULL, 0, 150); (void)dprintf(fd, "S %ld\n", (long)child);]
+        )
 
-          assert {:error, %{kind: :program_result_unproved, details: %{cleanup: :retired}}} =
-                   Program.await(program, 8_000)
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          for _ <- 1..5 do
+            assert {:ok, program} =
+                     Program.start(server, target, ["/bin/sh", "-c", "kill -9 $PPID; sleep 1"],
+                       timeout: 15_000
+                     )
 
-          assert {:error, %{kind: :program_result_unproved, details: details}} =
-                   Program.close(program, 8_000)
+            assert {:error, %{kind: :program_result_unproved, details: %{cleanup: :retired}}} =
+                     Program.await(program, 8_000)
 
-          assert %{cleanup: :retired, pane_cleanup: :removed} = details
-        end
+            assert {:error, %{kind: :program_result_unproved, details: details}} =
+                     Program.close(program, 8_000)
 
-        assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
-        assert pane_ids(server) == [target.id]
-      end)
+            assert %{cleanup: :retired, pane_cleanup: :removed} = details
+          end
+
+          assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
+          assert pane_ids(server) == [target.id]
+        end,
+        native_helper: helper
+      )
     end
 
     test "start returns only after the child leads the foreground process group" do
@@ -1892,6 +1905,57 @@ defmodule LibTmux.ProgramIntegrationTest do
               assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
           end
         end
+      end)
+    end
+
+    test "a refused split with stderr and matching stdout leaks no pane or slot" do
+      root = TmuxPath.private_directory(System.tmp_dir!(), "program-split-stderr")
+      on_exit(fn -> File.rm_rf!(root) end)
+      reply_file = Path.join(root, "reply")
+
+      executable =
+        tmux_wrapper(
+          ~S"""
+          #include <stdio.h>
+          #include <string.h>
+          #include <unistd.h>
+
+          int main(int argc, char **argv) {
+              for (int i = 1; i < argc; i++) {
+                  if (!strstr(argv[i], "split-window ")) continue;
+                  FILE *f = fopen(REPLY_PATH, "r");
+                  if (!f) break;
+                  char line[256];
+                  while (fgets(line, sizeof line, f)) fputs(line, stdout);
+                  fclose(f);
+                  fputs("no space for a new pane\n", stderr);
+                  return 0;
+              }
+              execv(TMUX_PATH, argv);
+              return 127;
+          }
+          """,
+          ["-DREPLY_PATH=#{inspect(reply_file)}"]
+        )
+
+      with_program_server(executable, fn server, target ->
+        tmux!(server, "new-session", ["-d", "-s", "keep", "/bin/cat"])
+
+        [victim_id, victim_pid] =
+          tmux!(server, "display-message", ["-p", "-t", "keep:", ~S(#{pane_id} #{pane_pid})])
+          |> String.split()
+
+        File.write!(reply_file, "libtmux-program \n#{victim_id}:#{victim_pid}:1\n")
+
+        result = Program.run(server, target, ["/bin/echo", "never"], timeout: 2_500)
+        File.rm!(reply_file)
+
+        assert {:error, %{kind: :command_error, phase: :command, details: details}} = result
+        refute Map.has_key?(details, :pane_id)
+        refute Map.has_key?(details, :handle)
+        refute Map.has_key?(details, :stdout)
+        assert victim_id in pane_ids(server)
+        assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
       end)
     end
 
