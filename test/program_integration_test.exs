@@ -1172,6 +1172,50 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "screen capture handles VT sequences, Unicode, tabs, bare CR and trailing spaces" do
+      with_program_server(fn server, target ->
+        resize = Command.new("resize-window", ["-t", target.id, "-x", "80", "-y", "24"])
+        assert {:ok, _} = Server.run(server, resize)
+
+        source = ~S"""
+        /bin/stty -echo || exit 125
+        printf '\033]2;hidden-title\007\033P1$rhidden-dcs\033\\\033[1;32mok\033[0m '
+        printf '\033]8;;https://example.com\007link\033]8;;\007\n'
+        printf 'wide:\346\227\245\344\270\255 comb:e\314\201 bad:\377|\303x\n'
+        printf 'abcd\rXY\n'
+        printf 'a\tb\n'
+        printf '123456789\rX\tZ\n'
+        printf 'tail   \n'
+        printf 'ready'
+        IFS= read -r _
+        exit 0
+        """
+
+        {:ok, program} = Program.start(server, target, ["/bin/sh", "-c", source])
+        assert {:ok, _} = Pane.wait_for_text(server, program.pane, "ready", timeout: 2_000)
+        assert :ok = Program.send_keys(program, ["Enter"])
+        assert {:ok, %{exit: {:status, 0}, screen: screen}} = await(program)
+
+        assert String.ends_with?(screen, "\n")
+        refute screen =~ "\e"
+        refute screen =~ "hidden-title"
+        refute screen =~ "hidden-dcs"
+        refute screen =~ "example.com"
+
+        assert [osc_line, unicode_line, cr_line, tab_empty, tab_over, tail_line, "ready" | blank] =
+                 String.split(screen, "\n")
+
+        assert osc_line == "ok link"
+        assert unicode_line == "wide:日中 comb:e\u0301 bad:\uFFFD|\uFFFDx"
+        assert cr_line == "XYcd"
+        assert tab_empty == "a\tb"
+        assert tab_over == "X2345678Z"
+        assert tail_line == "tail   "
+        assert Enum.all?(blank, &(&1 == ""))
+        assert {:ok, %{pane_cleanup: :removed}} = Program.close(program, 2_000)
+      end)
+    end
+
     test "a screen above 65,536 bytes is an error beside the exit" do
       with_program_server(fn server, target ->
         resize = Command.new("resize-window", ["-t", target.id, "-x", "400", "-y", "400"])
