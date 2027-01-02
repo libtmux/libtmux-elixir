@@ -21,14 +21,31 @@ Notable changes to `libtmux`.
 
 ### Fixed
 
-- `LibTmux.Program.start/4` and `run/4` start the program as leader of the
-  pane's foreground process group, as tmux does. A program that signalled its
-  own group, such as a shell with `trap 'kill 0' EXIT`, also ended the
-  launcher, and its exit was lost. A command under `timeout` could not read the
-  terminal, and a program that stopped itself was not resumed.
-  `#{pane_current_command}` now names the program. `setsid` now forks and ends
-  at once, as in any pane; use `setsid --wait`. A helper deployed through
-  `:native_helper` must come from this build. (#278)
+- **Behavior change:** `LibTmux.Program.start/4` and `run/4` start the
+  program as leader of the pane's foreground process group, as tmux does. A
+  program that signalled its own group, such as a shell with
+  `trap 'kill 0' EXIT`, also ended the launcher, and its exit was lost. A
+  command under `timeout` could not read the terminal, and a program that
+  stopped itself was not resumed. `#{pane_current_command}` now names the
+  program, and with `automatic-rename` the window takes its name too. `setsid`
+  forks when it leads a group and exits 0 while `run/4` ends the command
+  (finished in 0 of 10 runs on tmux 3.8, against 2 of 10 and 6 of 10 in plain
+  panes); use `setsid --wait`. A helper deployed through `:native_helper` must
+  come from this build. (#278)
+- `LibTmux.Program.start/4` and `run/4` prove the split receipt against this
+  start's unique socket name in `#{pane_start_command}` and drop `:stdout`
+  from `command_error` details. A user `command-error` hook printing
+  `#{E:hook_flag_F}` for another pane with `run-shell true` could make the
+  failed start kill a user pane or name another program's pane and leak a
+  slot. (#278)
+- `LibTmux.Program` holds the child on a release pipe until the supervisor
+  sends `S <pid>\n` and bounds the supervisor's wait for the child's first
+  report to five seconds. A program that killed `$PPID` immediately could
+  otherwise fail startup with `:invalid_fork_receipt`. Signals are unblocked
+  only after default handlers are restored. (#278)
+- `c_src/owned_io.c` calls POSIX `setenv()` instead of XSI `putenv()` in the
+  program launcher so the BSD branch compiles under `_POSIX_C_SOURCE 200809L`.
+  (#278)
 - `LibTmux.Program.close/2` returns the handle when its deadline passes during
   the cancellation, as it does for a later step. (#278)
 - `LibTmux.Program` compares the pane's terminal and start command before it
@@ -75,10 +92,12 @@ Notable changes to `libtmux`.
 
 ### Documentation
 
-- Document the limits of `LibTmux.Program` in its function and type docs and
-  in a table in the owned-program guide: the 5,000 ms default of `run/4`, the
-  120-second program lifetime and the signal it ends with, the 65,536-byte
-  text screen, and that the end of a program's output can be missing from the
+- Document the limits and screen contract of `LibTmux.Program` in its docs
+  and in tables in `docs/owned-program-concept.md`: the 5,000 ms default of
+  `run/4`, the 120-second program lifetime and signal, the 65,536-byte screen
+  cap, VT and Unicode behavior verified against tmux 3.8, error kinds, closed
+  known-release list (`3.8`, `3.8a`, `3.8b`), Linux-only runtime (no Windows
+  or ConPTY support), and that the end of output can be missing from the
   screen while the exit stays exact. `examples/run_application.exs` no longer
   requires text on the screen and prints `exit=0 pane=removed`. (#278)
 

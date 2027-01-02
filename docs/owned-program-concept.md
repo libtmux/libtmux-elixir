@@ -1,8 +1,10 @@
 # Owned programs in tmux panes
 
 Use `Program.run/4` when the caller owns the application's lifetime. Run
-this example from the checkout on Linux with `printf` and tmux 3.8 or a newer
-[known release](capabilities.md#known-releases) installed.
+this example from the checkout on Linux with `printf` and a
+[known release](capabilities.md#known-releases) from tmux 3.8 (`3.8`, `3.8a`
+or `3.8b`) installed. Unlisted releases, including newer ones, return
+`unsupported_version`.
 
 ```console
 $ mix run examples/run_application.exs
@@ -109,9 +111,10 @@ IO.puts("right signal=15 cleanup=retired")
 `LibTmux.Program.start/4` splits an exact pane on a private server started
 with `Server.with_owned/2` or `Server.start/1` and the default empty
 configuration. `Program.capabilities/3` checks that the answering daemon
-runs tmux 3.8 or a newer [known release](capabilities.md#known-releases),
-then its named requirements, advertised command names and target reference,
-before creating a socket or splitting.
+runs a [known release](capabilities.md#known-releases) from tmux 3.8 (`3.8`,
+`3.8a` or `3.8b`), then its named requirements, advertised command names and
+target reference, before creating a socket or splitting. Unlisted releases,
+including newer ones, return `unsupported_version`.
 
 Each start reserves one of 16 supervised slots for the application.
 The slot covers startup, the running application and its retained pane.
@@ -254,6 +257,28 @@ bytes was missing in none of 300. A program whose last output matters
 should stay, for example reading its terminal, until
 `Pane.wait_for_text/4` has seen it.
 
+## Screen encoding and VT fidelity
+
+`Program.screen/2` and `Program.await/2` run `capture-pane -p -J -S 0 -E -`
+on the owned pane and return raw bytes. Behavior below was verified against
+tmux 3.8 (`cmd-capture-pane.c`, `grid.c` and `input.c` at tag `3.8`).
+
+| Input or feature | Captured `:screen` | tmux 3.8 source |
+| --- | --- | --- |
+| SGR / CSI escape sequences | Stripped (`-e` is not passed) | [`cmd-capture-pane.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/cmd-capture-pane.c#L335-L342) |
+| OSC titles, OSC 8 hyperlinks, DCS | Consumed by parser; omitted | [`cmd-capture-pane.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/cmd-capture-pane.c#L335-L356) |
+| Invalid UTF-8 (`0xFF`, truncated lead byte) | Replaced with U+FFFD (`EF BF BD`) | [`input.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/input.c#L783-L793) |
+| Wide CJK glyphs | Emitted once as UTF-8 (`GRID_FLAG_PADDING` skipped) | [`grid.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/grid.c#L1214-L1215) |
+| Combining marks (e.g. `e` + U+0301) | Preserved with the base character in UTF-8 | [`grid.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/grid.c#L1228-L1230) |
+| Bare CR (`\r`) | Cursor returns to column 0; later writes overwrite in place | [`input.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/input.c#L1369-L1371) |
+| Tabs (`\t`) | Literal `\t` over empty/default spaces within cell limit; otherwise cursor advance | [`input.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/input.c#L1331-L1361) |
+| Wrapped lines and trailing spaces | `-J` joins wrapped rows, omits unwritten cells past `cellused`, keeps written trailing spaces | [`cmd-capture-pane.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/cmd-capture-pane.c#L339-L404) |
+| Row endings | `\n` after each non-wrapped visible row, including the last | [`cmd-capture-pane.c`](https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/cmd-capture-pane.c#L403-L404) |
+| Bytes above 65,536 | `{:error, %LibTmux.Error{kind: :resource_limit, phase: :capture}}`; never truncated | `lib/libtmux/program/pane.ex` |
+
+`argv` and `:cwd` accept any NUL-free bytes (including newlines and invalid
+UTF-8) up to the client-message cap below.
+
 ## Limits
 
 | Limit | Value | Past it |
@@ -267,7 +292,45 @@ should stay, for example reading its terminal, until
 | Program lifetime | 120 seconds from its start | SIGTERM, then SIGKILL; the result is `{:signal, 15}` or `{:signal, 9}` |
 | Screen | 65,536 bytes | an error in place of the screen; the exit is kept |
 
+## Error kinds
+
+All failures return `%LibTmux.Error{kind: kind, phase: phase, details: details}`.
+`LibTmux.Program` emits these kinds directly (in addition to `LibTmux.Server`
+discovery errors such as `unsupported_version`):
+
+| `kind` | When it happens | Recovery details |
+| --- | --- | --- |
+| `unsupported_program_profile` | Known daemon release below 3.8 | `claims`, `observed`, `required`, `remedy` |
+| `unsupported_version` | Daemon release not in `priv/tmux/capabilities.json` (including newer than `3.8b`) | `observed`, `minimum` |
+| `invalid_argument` | Timeout outside `1..600_000` | none |
+| `invalid_program_target` | Target ref is not a pane | none |
+| `invalid_program_options` | Unknown, duplicate or invalid option | none |
+| `invalid_program_argv` | Empty, relative, NUL-containing, >59 entries, >16,000 raw bytes, or split exceeds 16,364 bytes | none |
+| `invalid_program_directory` | `:cwd` is relative, contains NUL, or >16,000 bytes | none |
+| `invalid_program_environment` | >16 entries, bad name, NUL, or value >1,024 bytes | none |
+| `not_owned` | Server descriptor has no owned socket or daemon | none |
+| `program_capacity` | 16 slots already active or retained | `limit: 16` |
+| `program_owner_unavailable` | Supervisor or owner exited during start | none |
+| `program_channel` | Private Unix socket listen, accept or read failed | `reason` |
+| `program_launcher_unproved` | Launcher PID or `SO_PEERCRED` mismatch | none |
+| `program_launch_failed` | `chdir`, `setenv` or `execv` failed in the child | `errno` |
+| `program_timeout` | Caller deadline expired during start, run, await, cancel or owner retirement | `handle` (and `cleanup` or `pane_cleanup` when applicable) |
+| `timeout` | One-shot tmux command deadline expired | `handle` when a pane may remain |
+| `command_error` | tmux refused a command (including a refused split beside a `command-error` hook; `:stdout` is dropped) | `exit_status`, `stderr`, `code` |
+| `invalid_reply` | Missing or malformed receipt from tmux | `handle` when pane state is unproved |
+| `stale_server` | Daemon PID or start time changed or exited | none |
+| `program_pane_unavailable` | Pane gone or replaced/emptied by another client | `pane_cleanup: :replaced` and `application` on close/run when proved |
+| `program_screen_unavailable` | `capture-pane` output missed its receipt | none (exit is kept in `await/2`) |
+| `resource_limit` | Screen exceeded 65,536 bytes | none (exit is kept in `await/2`, `history: :unavailable`) |
+| `program_finished` | Input sent after the program exited | none |
+| `program_result_unproved` | Launcher/supervisor lost, or handle already closed | `cleanup: :retired` or `reason`, plus `pane_cleanup` |
+
 ## Qualification limits
+
+This runtime is Linux-only; there is no Windows or ConPTY support.
+`c_src/owned_io.c` builds a portable POSIX backend on macOS and BSD under
+`_POSIX_C_SOURCE 200809L` using `setenv`, without subreaper adoption or
+borrowed-socket pinning.
 
 This prototype assumes exclusive use of an owned, empty-config daemon and
 trusted executables. Keep the reserved pane-local hook and option intact
@@ -289,5 +352,6 @@ subreaper and Linux process state.
 The application has the caller's filesystem and network access.
 
 Program checks the [connected daemon's capabilities](capabilities.md) and
-requires tmux 3.8 or a newer known release. For a lookup against upstream
-source, use the [release map](api-examples.md#choose-a-native-release).
+requires a known release from tmux 3.8 (`3.8`, `3.8a` or `3.8b`). For a lookup
+against upstream source, use the
+[release map](api-examples.md#choose-a-native-release).

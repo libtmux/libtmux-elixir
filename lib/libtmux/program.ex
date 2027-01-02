@@ -2,9 +2,11 @@ defmodule LibTmux.Program do
   @moduledoc """
   Concept for running an owned application in a new tmux pane.
 
-  This Linux probe uses a private server on tmux 3.8 or newer, a gated launcher
-  and a private completion channel. It retains the application's wait status or
-  terminating signal. A bounded final screen comes from the retained pane.
+  This Linux-only probe uses a private server on a known tmux release from 3.8
+  (`3.8`, `3.8a` or `3.8b`; unlisted releases return `unsupported_version`),
+  a gated launcher and a private completion channel. There is no Windows or
+  ConPTY support. It retains the application's wait status or terminating
+  signal. A bounded final screen comes from the retained pane.
 
   Use the application and its pane within the scope of the owned server.
   The caller that starts a Program owns its handle and its private channel.
@@ -77,12 +79,15 @@ defmodule LibTmux.Program do
   250 ms later, SIGKILL. That end reads as `{:signal, 15}` or
   `{:signal, 9}`, the same as a signal from any other sender.
 
-  `:screen` holds the pane's visible rows once the program has ended, one
-  line per row, at most 65,536 bytes. Wrapped rows are joined. It has no
-  escape sequences, and U+FFFD stands for bytes that are not UTF-8. A
-  larger screen is `{:error, error}`, never a shortened one, and
-  `:history` is then `:unavailable`. The history rows are not returned;
-  `:history` counts those tmux retains and has discarded.
+  `:screen` holds the pane's visible rows once the program has ended, captured
+  with `capture-pane -p -J -S 0 -E -`, at most 65,536 bytes. Wrapped rows are
+  joined, SGR/CSI/OSC/DCS sequences are stripped or omitted, invalid UTF-8
+  bytes become U+FFFD, wide CJK glyphs emit once, and non-wrapped rows end with
+  `\n`. See
+  [screen encoding and VT fidelity](owned-program-concept.html#screen-encoding-and-vt-fidelity).
+  A larger screen is `{:error, error}` with `kind: :resource_limit`, never a
+  shortened one, and `:history` is then `:unavailable`. The history rows are
+  not returned; `:history` counts those tmux retains and has discarded.
 
   The end of the output can be missing from `:screen` when the program
   exits right after writing it. `:exit` stays exact.
@@ -103,8 +108,10 @@ defmodule LibTmux.Program do
   Checks the owned daemon and an exact pane reference before launch.
 
   The report is bound to the observed daemon incarnation. Admission
-  requires each entry in `required_primitives/0` and tmux 3.8 or a newer
-  [known release](capabilities.html#known-releases).
+  requires each entry in `required_primitives/0` and a
+  [known release](capabilities.html#known-releases) from tmux 3.8 (`3.8`,
+  `3.8a` or `3.8b`). Unlisted releases, including newer ones, return
+  `unsupported_version`.
 
   Below 3.8 this function, `start/4` and `run/4` return
   `unsupported_program_profile` before a pane or socket exists. Its details
@@ -295,8 +302,10 @@ defmodule LibTmux.Program do
   @doc """
   Reads the current rendered screen of this application pane.
 
-  The result excludes retained history. Its counters describe how many
-  history rows tmux retains and how many it has discarded.
+  The result excludes retained history and is capped at 65,536 bytes. Its
+  counters describe how many history rows tmux retains and how many it has
+  discarded. See
+  [screen encoding and VT fidelity](owned-program-concept.html#screen-encoding-and-vt-fidelity).
   """
   @spec screen(t(), 1..600_000) ::
           {:ok,
