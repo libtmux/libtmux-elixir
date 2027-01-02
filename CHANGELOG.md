@@ -4,6 +4,103 @@ Notable changes to `libtmux`.
 
 ## Unreleased
 
+### Added
+
+- Accept tmux 3.8a and 3.8b. On both, capability discovery, `LibTmux.Program`
+  and a borrowed `LibTmux.Control` start returned `unsupported_version`, and
+  `LibTmux.Option` and `LibTmux.Hook` returned `unsupported_release`.
+  `LibTmux.ReleaseMap` and `LibTmux.Settings` list both releases. (#278)
+- Publish `capabilities.json` at the repository root for the libtmux
+  documentation. It names the first tmux release behind `LibTmux.Program`
+  (`program-argv` and `program-owned`, 3.8) and behind `LibTmux.Control` on a
+  borrowed server (`control-mode`, 3.7), and is generated from the table the
+  release gates read. (#216)
+- An `unsupported_program_profile` error from `LibTmux.Program.capabilities/3`,
+  `start/4` or `run/4` names the unmet claims, the observed and required
+  releases and a remedy in its `details`, which were empty. (#278)
+
+### Fixed
+
+- **Behavior change:** `LibTmux.Program.start/4` and `run/4` start the
+  program as leader of the pane's foreground process group, as tmux does. A
+  program that signalled its own group, such as a shell with
+  `trap 'kill 0' EXIT`, also ended the launcher, and its exit was lost. A
+  command under `timeout` could not read the terminal, and a program that
+  stopped itself was not resumed. `#{pane_current_command}` now names the
+  program, and with `automatic-rename` the window takes its name too. `setsid`
+  forks when it leads a group and exits 0 while `run/4` ends the command
+  (finished in 0 of 10 runs on tmux 3.8, against 2 of 10 and 6 of 10 in two
+  plain-pane runs of 10); use `setsid --wait`. A helper deployed through `:native_helper` must
+  come from this build. (#278)
+- `LibTmux.Program.start/4` and `run/4` prove the split receipt against this
+  start's unique socket name in `#{pane_start_command}` and drop `:stdout`
+  from `command_error` details. A user `command-error` hook printing
+  `#{E:hook_flag_F}` for another pane with `run-shell true` could make the
+  failed start kill a user pane or name another program's pane and leak a
+  slot. (#278)
+- `LibTmux.Program` holds the child on a release pipe until the supervisor
+  sends `S <pid>\n` and bounds the supervisor's wait for the child's first
+  report to five seconds. A program that killed `$PPID` immediately could
+  otherwise fail startup with `:invalid_fork_receipt`. Signals are unblocked
+  only after default handlers are restored. (#278)
+- `c_src/owned_io.c` calls POSIX `setenv()` instead of XSI `putenv()` in the
+  program launcher so the BSD branch compiles under `_POSIX_C_SOURCE 200809L`.
+  (#278)
+- `LibTmux.Program.close/2` returns the handle when its deadline passes during
+  the cancellation, as it does for a later step. (#278)
+- `LibTmux.Program` compares the pane's terminal and start command before it
+  reads, types into or removes a pane. A hook of yours that waits, such as
+  `window-renamed` with a foreground `run-shell`, also delays the library's
+  own hook. If another client had respawned the pane with a command that had
+  already ended, `screen/2` and `await/2` returned that command's text, and
+  `close/2` and `run/4` removed its pane. The exit was the program's own. (#278)
+- `LibTmux.Program` reads from the pane's exit status that it was respawned
+  without a command, or emptied on tmux 3.8. A hook of yours that respawns
+  panes, such as `pane-died` with `respawn-pane`, made `run/4` return `:ok`
+  with an empty screen, because tmux runs no `pane-created` hook then. A
+  helper deployed through `:native_helper` must come from this build. (#278)
+- `LibTmux.Program.close/2` and `cancel/2` keep the exit of a program that
+  ends at that moment. The cancellation could drop it, and `close/2` then
+  returned `program_result_unproved` and kept the pane and the slot. (#278)
+- `LibTmux.Program.close/2` frees the slot when the exit was lost together with
+  the launcher, and when the tmux server has died. Both kept it until the
+  process that started the program exited. (#278)
+- `LibTmux.Program.screen/2`, `await/2` and `run/4` wait for tmux to record the
+  end of the launcher. Between the closed terminal and that moment they
+  returned `program_pane_unavailable` for the program's own pane. (#278)
+- `LibTmux.Program.send_text/2`, `send_keys/2`, `screen/2`, `await/2` and
+  `close/2` act right after they check the pane. An `after-display-message`
+  hook of yours ran in between. If another client replaced the pane during
+  it, the text went to that client's process. (#278)
+- `LibTmux.Program.close/2` and `run/4` free the program's slot when another
+  client respawned or emptied its pane. The slot stayed taken until the
+  process that started the program exited, so after 16 such programs every
+  start returned `program_capacity`. The error is still
+  `program_pane_unavailable`. Its details now hold `pane_cleanup: :replaced`
+  and no `handle`, because nothing is left to retry. (#278)
+- `LibTmux.Program.start/4` and `run/4` send `env:` overrides to the launcher
+  on its private socket. They were launcher arguments, so the process list
+  showed their values to every local user and tmux kept them in
+  `#{pane_start_command}`. Sixteen overrides of the largest size now start a
+  program; they returned `invalid_program_argv`. A helper deployed through
+  `:native_helper` must come from this build, as before. (#278)
+- `LibTmux.Program.start/4` and `run/4` return `invalid_program_argv` before
+  the split when the argv does not fit one tmux client message, about 3,800
+  bytes. An argv up to 16,000 bytes passed validation and then failed as
+  `command_error` or `invalid_command`. Match `invalid_program_argv` where
+  code matched either kind for a long argv. (#278)
+
+### Documentation
+
+- Document the limits and screen contract of `LibTmux.Program` in its docs
+  and in tables in `docs/owned-program-concept.md`: the 5,000 ms default of
+  `run/4`, the 120-second program lifetime and signal, the 65,536-byte screen
+  cap, VT and Unicode behavior verified against tmux 3.8, error kinds, closed
+  known-release list (`3.8`, `3.8a`, `3.8b`), Linux-only runtime (no Windows
+  or ConPTY support), and that the end of output can be missing from the
+  screen while the exit stays exact. `examples/run_application.exs` no longer
+  requires text on the screen and prints `exit=0 pane=removed`. (#278)
+
 ## libtmux 0.2.2 (2026-12-19)
 
 ### Fixed

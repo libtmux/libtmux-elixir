@@ -34,7 +34,7 @@ defmodule LibTmux.Test.CapabilityClient do
 
     version =
       cond do
-        mode == "unknown" -> "3.8a"
+        mode == "unknown" -> "next-3.9"
         mode == "changed" and count > 1 -> "3.7"
         mode == "inventory-changed" and count == 2 -> "3.7"
         true -> "3.8"

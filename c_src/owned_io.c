@@ -120,13 +120,14 @@ static int nonblock(int fd) {
 static void reset_child_signals(void) {
     sigset_t empty;
     sigemptyset(&empty);
-    (void)sigprocmask(SIG_SETMASK, &empty, NULL);
     signal(SIGCHLD, SIG_DFL);
     signal(SIGTERM, SIG_DFL);
     signal(SIGHUP, SIG_DFL);
     signal(SIGINT, SIG_DFL);
     signal(SIGQUIT, SIG_DFL);
     signal(SIGPIPE, SIG_DFL);
+    /* Last, so that a signal that waited takes its default action. */
+    (void)sigprocmask(SIG_SETMASK, &empty, NULL);
 }
 
 static int create_pipe(int fds[2], int nonblocking, int pipe_size) {
@@ -561,19 +562,74 @@ static int program_command(int fd, int timeout) {
     return -1;
 }
 
+/* The owner sends the environment overrides on the private socket, so no
+ * value enters a command line or the pane's start command. */
+#define PROGRAM_ENV_MAX 16
+#define PROGRAM_ENV_BYTES (PROGRAM_ENV_MAX * (128 + 1 + 1024 + 1))
+
+static int program_read(int fd, void *buffer, size_t size, int64_t deadline) {
+    size_t done = 0;
+    while (done < size) {
+        int64_t remaining = deadline - now_ms();
+        if (remaining <= 0) return -1;
+        struct pollfd input = {fd, POLLIN, 0};
+        int ready = poll(&input, 1, (int)remaining);
+        if (ready < 0 && errno != EINTR) return -1;
+        if (ready <= 0) continue;
+        ssize_t size_read = read(fd, (char *)buffer + done, size - done);
+        if (size_read == 0 || (size_read < 0 && errno != EINTR && errno != EAGAIN)) return -1;
+        if (size_read > 0) done += (size_t)size_read;
+    }
+    return 0;
+}
+
+/* `G`, a count, a big-endian byte length, then that many NAME=VALUE\0 entries. */
+static int program_release(int fd, char *block, char **env, size_t *count) {
+    int64_t deadline = now_ms() + 5000;
+    unsigned char header[4];
+    if (program_read(fd, header, sizeof header, deadline) == -1 || header[0] != 'G') return -1;
+    size_t size = ((size_t)header[2] << 8) | header[3];
+    *count = header[1];
+    if (*count > PROGRAM_ENV_MAX || size > PROGRAM_ENV_BYTES) return -1;
+    if (program_read(fd, block, size, deadline) == -1) return -1;
+    char *entry = block, *end = block + size;
+    for (size_t i = 0; i < *count; i++) {
+        char *stop = memchr(entry, '\0', (size_t)(end - entry));
+        char *equals = stop ? memchr(entry, '=', (size_t)(stop - entry)) : NULL;
+        if (equals == NULL || equals == entry) return -1;
+        env[i] = entry;
+        entry = stop + 1;
+    }
+    return entry == end ? 0 : -1;
+}
+
 static void program_exec(char **argv, const char *cwd, char **env, size_t env_count,
-                         pid_t supervisor, int exec_error) {
-    int error;
-    reset_child_signals();
-#if !defined(__linux__)
+                         pid_t supervisor, int exec_error, int released) {
+    /* tmux starts a pane's process as leader of the foreground group. Do the
+     * same, so that a program that signals its group does not reach the
+     * launcher, and one that makes groups can pass the terminal on. Blocking
+     * SIGTTOU lets a background group take the terminal. A key typed before
+     * the supervisor is ready waits with the other signals. */
+    int error = 0;
+    char byte;
+    sigset_t all;
+    sigfillset(&all);
+    (void)sigprocmask(SIG_BLOCK, &all, NULL);
     if (setpgid(0, 0) == -1) goto failed;
-#endif
+    (void)tcsetpgrp(STDIN_FILENO, getpid());
+    if (write(exec_error, &error, sizeof error) != sizeof error) goto failed;
+    while (read(released, &byte, 1) == -1 && errno == EINTR) {}
+    reset_child_signals();
     if (set_pdeathsig() == -1) goto failed;
     if (getppid() != supervisor) _exit(122);
     if (child_fds(exec_error) == -1) goto failed;
     if (*cwd != '\0' && (chdir(cwd) == -1 || setenv("PWD", cwd, 1) == -1)) goto failed;
-    for (size_t i = 0; i < env_count; i++)
-        if (putenv(env[i]) == -1) goto failed;
+    for (size_t i = 0; i < env_count; i++) {
+        char *equals = strchr(env[i], '=');
+        if (equals == NULL) goto failed;
+        *equals = '\0';
+        if (setenv(env[i], equals + 1, 1) == -1) goto failed;
+    }
     execv(argv[0], argv);
 failed:
     error = errno;
@@ -596,8 +652,14 @@ static int program_wait(pid_t child, int socket_fd, int launcher_fd, int *status
     int64_t lifetime = now_ms() + 120000, escalate = 0, abandon = 0;
     int command = 0;
     for (;;) {
-        pid_t reaped = waitpid(child, status, WNOHANG);
-        if (reaped == child) return 0;
+        pid_t reaped = waitpid(child, status, WNOHANG | WUNTRACED);
+        if (reaped == child) {
+            if (!WIFSTOPPED(*status)) return 0;
+            /* tmux resumes a stopped pane process, except after these two. */
+            if (WSTOPSIG(*status) != SIGTTIN && WSTOPSIG(*status) != SIGTTOU &&
+                kill(-child, SIGCONT) == -1)
+                (void)kill(child, SIGCONT);
+        }
         if (reaped < 0 && errno != EINTR) return -1;
         if (escalate == 0 && (command != 0 || now_ms() >= lifetime)) {
 #if defined(__linux__)
@@ -633,10 +695,35 @@ static int program_reap(void) {
     return -1;
 }
 
+/* The child writes 0 once it leads the foreground group, then the errno of a
+ * failure. A successful exec closes the pipe. */
+static ssize_t program_report(int fd, int *value) {
+    ssize_t size;
+    do { size = read(fd, value, sizeof *value); } while (size < 0 && errno == EINTR);
+    return size;
+}
+
+/* Waits for the first report, but not past the owner, the launcher, or five
+ * seconds. */
+static int program_reported(int fd, int socket_fd, int launcher_fd) {
+    int64_t deadline = now_ms() + 5000;
+    struct pollfd inputs[] = {
+        {fd, POLLIN, 0}, {socket_fd, POLLIN, 0}, {launcher_fd, POLLIN, 0}
+    };
+    for (;;) {
+        int64_t remaining = deadline - now_ms();
+        if (remaining <= 0) return 0;
+        int ready = poll(inputs, 3, (int)remaining);
+        if (ready > 0) return inputs[0].revents != 0;
+        if (ready < 0 && errno != EINTR) return 0;
+    }
+}
+
 static int program_supervise(int fd, int launcher, const char *cwd,
                              char **env, size_t env_count, char **argv) {
-    int report[2];
-    if (set_subreaper() == -1 || create_pipe(report, 0, 0) == -1) {
+    int report[2], release[2];
+    if (set_subreaper() == -1 || create_pipe(report, 0, 0) == -1 ||
+        create_pipe(release, 0, 0) == -1) {
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
     pid_t supervisor = getpid();
@@ -645,19 +732,37 @@ static int program_supervise(int fd, int launcher, const char *cwd,
         (void)dprintf(fd, "X %d\n", errno); return 122;
     }
     if (child == 0) {
-        close(report[0]);
-        program_exec(argv, cwd, env, env_count, supervisor, report[1]);
+        close(report[0]); close(release[1]);
+        program_exec(argv, cwd, env, env_count, supervisor, report[1], release[0]);
     }
-    close(report[1]);
+    close(report[1]); close(release[0]);
+    /* With its parent in another session the program's group is orphaned, as in
+     * a plain pane. The terminal's suspend key then does not stop it. */
+    (void)setsid();
+    int exec_error = 0;
+    if (!program_reported(report[0], fd, launcher)) {
+        (void)kill(child, SIGKILL);
+        (void)program_reap();
+        return 122;
+    }
+    ssize_t size = program_report(report[0], &exec_error);
     (void)dprintf(fd, "S %ld\n", (long)child);
+    /* If the pane already hung up, never release the child into execv. */
+    struct pollfd terminal = {STDIN_FILENO, 0, 0};
+    if (poll(&terminal, 1, 0) > 0) {
+        (void)kill(child, SIGKILL);
+    } else {
+        /* The program can end this process as soon as it runs. */
+        close(release[1]);
+        release[1] = -1;
+    }
 
     int status;
     int waited = program_wait(child, fd, launcher, &status);
+    if (release[1] != -1) close(release[1]);
     int retired = program_reap();
     if (waited != 0 || retired != 0) return 122;
-    int exec_error;
-    ssize_t size;
-    do { size = read(report[0], &exec_error, sizeof exec_error); } while (size < 0 && errno == EINTR);
+    if (size == sizeof exec_error && exec_error == 0) size = program_report(report[0], &exec_error);
     if (size == sizeof exec_error) (void)dprintf(fd, "X %d\n", exec_error);
     else if (size != 0) return 122;
     else if (WIFEXITED(status)) (void)dprintf(fd, "E %d\n", WEXITSTATUS(status));
@@ -666,14 +771,28 @@ static int program_supervise(int fd, int launcher, const char *cwd,
     return 0;
 }
 
-static int program_pane(const char *path, const char *cwd, char **env,
-                        size_t env_count, char **argv) {
+/* tmux shows this status for a pane that is not the program's any more. A
+ * respawn without a command runs the launcher again after its socket is gone.
+ * tmux 3.8 keeps the status of the old launcher for a pane emptied with
+ * `respawn-pane -k -E`, which took the terminal away. */
+#define PROGRAM_PANE_LOST 121
+
+static int program_exit(int status) {
+    struct pollfd terminal = {STDIN_FILENO, 0, 0};
+    return poll(&terminal, 1, 0) > 0 ? PROGRAM_PANE_LOST : status;
+}
+
+static int program_pane(const char *path, const char *cwd, char **argv) {
+    static char block[PROGRAM_ENV_BYTES];
+    char *env[PROGRAM_ENV_MAX];
+    size_t env_count;
     signal(SIGINT, SIG_IGN); signal(SIGQUIT, SIG_IGN);
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
     if (set_subreaper() == -1) return 122;
     int fd = connect_unix(path, 0);
-    if (fd == -1) return 122;
-    if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 || program_command(fd, 5000) != 'G')
+    if (fd == -1) return PROGRAM_PANE_LOST;
+    if (dprintf(fd, "R %ld\n", (long)getpid()) < 0 ||
+        program_release(fd, block, env, &env_count) == -1)
         return 122;
 
     /* Keep the application subreaper alive if tmux loses its pane process. */
@@ -695,11 +814,12 @@ static int program_pane(const char *path, const char *cwd, char **env,
     pid_t result;
     do { result = waitpid(supervisor, &status, 0); } while (result == -1 && errno == EINTR);
     close(lifetime[1]);
-    if (result == supervisor && WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+    if (result == supervisor && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+        return program_exit(0);
 
     /* A lost supervisor can leave an exit status unknown even after its tree is gone. */
     (void)dprintf(fd, program_reap() == 0 ? "J\n" : "U\n");
-    return 122;
+    return program_exit(122);
 }
 
 int main(int argc, char **argv) {
@@ -709,13 +829,8 @@ int main(int argc, char **argv) {
             if (argc < 10) return control_failure("invalid borrowed control client arguments");
             return control_client(argv[2], argv[3], argv[4], argv + 5);
         }
-        if (argc >= 6 && strcmp(argv[1], "--program-pane") == 0) {
-            char *end;
-            unsigned long count = strtoul(argv[4], &end, 10);
-            if (end != argv[4] && *end == '\0' && count <= 16 &&
-                count < (unsigned long)argc - 5 && argv[5 + count][0] == '/')
-                return program_pane(argv[2], argv[3], argv + 5, count, argv + 5 + count);
-        }
+        if (argc >= 5 && strcmp(argv[1], "--program-pane") == 0 && argv[4][0] == '/')
+            return program_pane(argv[2], argv[3], argv + 4);
         if (argc == 3 && strcmp(argv[1], "--exec-one") == 0 && argv[2][0] &&
             strnlen(argv[2], 65536) < 65536)
             execvp(argv[2], argv + 2);

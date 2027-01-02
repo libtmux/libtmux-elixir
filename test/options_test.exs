@@ -62,6 +62,7 @@ defmodule LibTmux.OptionsTest do
       server: server,
       pane: ref,
       launcher: 43,
+      channel: "channel-secret",
       generation: "gen-secret",
       launcher_instance: "launch-secret",
       lease: make_ref(),
@@ -70,6 +71,7 @@ defmodule LibTmux.OptionsTest do
 
     for struct <- [program, startup] do
       rendered = inspect(struct)
+      refute rendered =~ "channel-secret"
       refute rendered =~ "gen-secret"
       refute rendered =~ "inst-secret"
       refute rendered =~ "secret.sock"

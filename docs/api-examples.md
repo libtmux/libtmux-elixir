@@ -332,7 +332,7 @@ commit and source file to inspect a command's behavior.
 ```elixir
 alias LibTmux.ReleaseMap
 
-{:ok, ["3.8"]} = ReleaseMap.releases({:command, "switch-mode"})
+{:ok, ["3.8", "3.8a", "3.8b"]} = ReleaseMap.releases({:command, "switch-mode"})
 {:ok, flag} = ReleaseMap.lookup("3.8", {:flag, "resize-pane", "-D"})
 %{argument: :optional, source: "cmd-resize-pane.c"} = flag
 ```

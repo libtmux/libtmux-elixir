@@ -4,10 +4,11 @@ defmodule LibTmux.Control.Qualification do
   alias LibTmux.{Capabilities, Codec, Deadline, Error, Format, Server}
   alias LibTmux.Server.{Daemon, Probe}
 
-  # First upstream release containing 31c93c4 (control client cleanup).
-  @since "3.7"
+  # The claim's first release is the first upstream one containing 31c93c4
+  # (control client cleanup).
+  @claim "control-mode"
   @max_executable_bytes 64 * 1024 * 1024
-  def since, do: @since
+  def since, do: Capabilities.claim(@claim)["since"]
 
   def assess(true, _pid, _digest, _deadline), do: decision(:qualified, :upstream_release)
   def assess(false, _pid, nil, _deadline), do: decision(:unverified, :backport_required)
@@ -22,7 +23,7 @@ defmodule LibTmux.Control.Qualification do
     end
   end
 
-  defp decision(state, evidence), do: %{state: state, evidence: evidence, since: @since}
+  defp decision(state, evidence), do: %{state: state, evidence: evidence, since: since()}
 
   defp hash(file, context, remaining, deadline) do
     if Deadline.remaining(deadline) > 0 do
@@ -73,7 +74,7 @@ defmodule LibTmux.Control.Qualification do
          Map.merge(report.borrowed_control, %{
            observed: report.daemon_version,
            remedy:
-             "Use tmux 3.7 or newer, supply a verified control_backport_sha256, or use Server.run/3."
+             "Use tmux #{since()} or newer, supply a verified control_backport_sha256, or use Server.run/3."
          })
      }}
   end

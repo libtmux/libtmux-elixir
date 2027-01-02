@@ -10,15 +10,14 @@ defmodule LibTmux.Program.Owner do
     :release_from,
     :deadline,
     :completion,
-    result: :provisional,
-    cancelled: false
+    result: :provisional
   ]
 
-  def attach(socket, lifetime, daemon, deadline) do
+  def attach(socket, lifetime, daemon, environment, deadline) do
     with {:ok, remaining} <- remaining(deadline),
          {:ok, owner} <-
            GenServer.start(__MODULE__, {socket, lifetime, daemon}, timeout: remaining) do
-      case release(owner, socket, deadline) do
+      case release(owner, socket, environment, deadline) do
         {:ok, child} ->
           {:ok, owner, child}
 
@@ -43,10 +42,10 @@ defmodule LibTmux.Program.Owner do
     end
   end
 
-  defp release(owner, socket, deadline) do
+  defp release(owner, socket, environment, deadline) do
     with :ok <- :gen_tcp.controlling_process(socket, owner),
          {:ok, remaining} <- remaining(deadline) do
-      GenServer.call(owner, {:release, deadline}, remaining)
+      GenServer.call(owner, {:release, environment, deadline}, remaining)
     end
   catch
     :exit, {:timeout, _} -> {:error, :timeout}
@@ -60,11 +59,11 @@ defmodule LibTmux.Program.Owner do
   end
 
   @impl true
-  def handle_call({:release, deadline}, from, %{result: :provisional} = state) do
+  def handle_call({:release, environment, deadline}, from, %{result: :provisional} = state) do
     with {:ok, remaining} <- remaining(deadline),
          :ok <- :inet.setopts(state.socket, active: :once, send_timeout: min(remaining, 50)),
          {:ok, _remaining} <- remaining(deadline),
-         :ok <- :gen_tcp.send(state.socket, "G") do
+         :ok <- :gen_tcp.send(state.socket, release_frame(environment)) do
       {:noreply, %{state | result: :releasing, release_from: from, deadline: deadline}}
     else
       {:error, _reason} = error -> {:stop, :normal, error, state}
@@ -78,19 +77,15 @@ defmodule LibTmux.Program.Owner do
 
   def handle_call(:join, _from, state), do: {:reply, state.result, state}
 
-  def handle_call({:cancel, deadline}, _from, %{result: :running, cancelled: false} = state) do
-    with {:ok, remaining} <- remaining(deadline),
-         :ok <- :inet.setopts(state.socket, send_timeout: min(remaining, 50)),
-         {:ok, _remaining} <- remaining(deadline),
-         :ok <- :gen_tcp.send(state.socket, "Q") do
-      {:reply, :ok, %{state | cancelled: true}}
-    else
-      {:error, :closed} -> {:reply, :ok, state}
-      {:error, _reason} = error -> {:reply, error, state}
-    end
-  end
+  # Closing the write side asks the launcher to end the program. Sending to a
+  # launcher that has just exited would close the socket and drop its exit line.
+  # A request that waited past its deadline has no caller left and does nothing.
+  def handle_call({:cancel, deadline}, _from, state) do
+    if state.result == :running and Deadline.remaining(deadline) > 0,
+      do: :gen_tcp.shutdown(state.socket, :write)
 
-  def handle_call({:cancel, _deadline}, _from, state), do: {:reply, :ok, state}
+    {:reply, :ok, state}
+  end
 
   @impl true
   def handle_info({:tcp, socket, frame}, %{socket: socket, result: :releasing} = state) do
@@ -132,6 +127,12 @@ defmodule LibTmux.Program.Owner do
     do: settle(state, {:error, {:unknown_cleanup, reason}})
 
   defp channel_lost(state, _reason), do: {:noreply, state}
+
+  # `G`, the entry count, the block's byte length, then each `NAME=VALUE` and a NUL.
+  defp release_frame(environment) do
+    block = Enum.map(environment, &[&1, 0])
+    ["G", <<length(environment)::8, IO.iodata_length(block)::16>>, block]
+  end
 
   defp completion_signal do
     owner = self()

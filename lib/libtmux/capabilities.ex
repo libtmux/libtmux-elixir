@@ -4,9 +4,11 @@ defmodule LibTmux.Capabilities do
 
   Obtain a report with `LibTmux.Server.capabilities/2` or
   `LibTmux.Control.capabilities/2`. Decisions describe native tmux primitives;
-  they do not advertise an implemented Elixir Program API. Unknown releases
-  refuse discovery. For unknown feature IDs, `status/2` and `require/2` return
-  an explicit error; `supports?/2` returns `false`.
+  they do not advertise an implemented Elixir Program API. A release outside
+  the [known releases](capabilities.html#known-releases) refuses discovery, so
+  a new tmux release needs a library update. For unknown feature IDs,
+  `status/2` and `require/2` return an explicit error; `supports?/2` returns
+  `false`.
 
   Reports are captured data. Pure checks perform no I/O and grant no mutation
   authority. Editing a report cannot change the registry or another report.
@@ -35,6 +37,8 @@ defmodule LibTmux.Capabilities do
   @minimum JSON.decode!(File.read!(@support_path))["tmux_minimum"]
   @entries Map.new(@registry["features"], &{&1["id"], &1})
   @profiles @registry["profiles"]
+  @claims @registry["claims"]
+  @capability_claims Map.new(@claims["capabilities"], &{&1["id"], &1})
   @pane_exit_since "3.6"
 
   @enforce_keys [:daemon_version, :server_instance, :source, :features]
@@ -278,6 +282,16 @@ defmodule LibTmux.Capabilities do
   def same_daemon?(%{pid: pid, instance: instance}),
     do: ProcessIdentity.read(pid) == {:ok, instance}
 
+  # A failed read proves nothing, so this is not the opposite of `same_daemon?/1`.
+  @doc false
+  @spec daemon_gone?(daemon_witness()) :: boolean()
+  def daemon_gone?(%{pid: pid, instance: instance}) do
+    case ProcessIdentity.read(pid) do
+      {:ok, current} -> current != instance
+      {:error, _} -> ProcessIdentity.gone?(pid)
+    end
+  end
+
   defp finish(version, context, deadline) do
     if Deadline.remaining(deadline) > 0,
       do: from_observation(version, context),
@@ -426,7 +440,10 @@ defmodule LibTmux.Capabilities do
     }
   end
 
-  defp fixed_release?(release) do
+  # The release gate of the borrowed-control claim, before any backport check.
+  @doc false
+  @spec fixed_release?(tuple()) :: boolean()
+  def fixed_release?(release) do
     {:ok, first_fixed} = release(Qualification.since())
     release >= first_fixed
   end
@@ -465,6 +482,51 @@ defmodule LibTmux.Capabilities do
   @doc false
   @spec parse_release(String.t()) :: {:ok, tuple()} | :error
   def parse_release(version), do: release(version)
+
+  # The published claim a release gate reads its first release from.
+  @doc false
+  @spec claim(String.t()) :: map()
+  def claim(id), do: Map.fetch!(@capability_claims, id)
+
+  # The root `capabilities.json`, as `scripts/generate_capabilities.exs` writes it.
+  @doc false
+  @spec manifest() :: map()
+  def manifest do
+    %{
+      "schema" => "libtmux-capabilities/1",
+      "port" => "elixir",
+      "floor" => %{"minimum" => @minimum},
+      "capabilities" => Enum.map(@claims["capabilities"], &published/1),
+      "workarounds" => @claims["workarounds"]
+    }
+  end
+
+  # A claim names its commands, the primitives whose commands it needs, or
+  # both. Each command is published once, with every flag named for it.
+  defp published(%{"primitives" => ids} = claim) do
+    own =
+      for command <- Map.get(claim, "commands", []), do: {command["command"], command["flags"]}
+
+    needed =
+      for id <- ids, command <- Map.fetch!(@entries, id)["commands"] do
+        {command["name"], command["flags"]}
+      end
+
+    commands =
+      Enum.reduce(own ++ needed, [], fn {name, flags}, merged ->
+        {_, seen} = List.keyfind(merged, name, 0, {name, []})
+        List.keystore(merged, name, 0, {name, Enum.uniq(seen ++ flags)})
+      end)
+
+    claim
+    |> Map.delete("primitives")
+    |> Map.put(
+      "commands",
+      for({name, flags} <- commands, do: %{"command" => name, "flags" => flags})
+    )
+  end
+
+  defp published(claim), do: claim
 
   defp utempter_needed?(entry) do
     name = Path.basename(entry)

@@ -452,14 +452,16 @@ defmodule LibTmux.Action do
   end
 
   @doc false
-  def split_with_process(%Ref{} = target, options),
-    do: command(:split, target, :with_process, options, target.server_instance, :one_shot)
+  # `proof` is a tmux format that is 1 for the new pane and for no other.
+  def split_with_process(%Ref{} = target, proof, options),
+    do:
+      command(:split, target, {:with_process, proof}, options, target.server_instance, :one_shot)
 
   @doc false
   def decode_split_process(output, instance) do
-    with [id, pid] <- :binary.split(output, ":"),
+    with [id, pid, "1\n"] <- :binary.split(output, ":", [:global]),
          {:ok, pane} <- Ref.new(:pane, id, instance),
-         {:ok, pid} <- Codec.decode_field(pid, :integer, min: 1, max: 2_147_483_647) do
+         {:ok, pid} <- Codec.decode_field(pid <> "\n", :integer, min: 1, max: 2_147_483_647) do
       {:ok, pane, pid}
     else
       _ -> invalid_reply()
@@ -698,10 +700,10 @@ defmodule LibTmux.Action do
     argv = pane_command!(options[:command], options[:native_helper])
 
     format =
-      cond do
-        evidence == :with_process -> ~S"#{pane_id}:#{pane_pid}"
-        lane == :control -> ~S"#{pane_id}"
-        true -> ~S"#{pane_id}" <> "\t" <> ~S"#{pid}" <> "\t" <> ~S"#{start_time}"
+      case {evidence, lane} do
+        {{:with_process, proof}, _} -> ~S"#{pane_id}:#{pane_pid}:" <> proof
+        {_, :control} -> ~S"#{pane_id}"
+        _ -> ~S"#{pane_id}" <> "\t" <> ~S"#{pid}" <> "\t" <> ~S"#{start_time}"
       end
 
     args =

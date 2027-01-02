@@ -6,8 +6,10 @@ defmodule LibTmux.ReleaseMapTest do
   doctest LibTmux.ReleaseMap
 
   test "a release query distinguishes additions from primitives already present at the floor" do
-    assert {:ok, ~w(3.7 3.7a 3.7b 3.7c 3.8)} = ReleaseMap.releases({:command, "new-pane"})
-    assert {:ok, ~w(3.7 3.7a 3.7b 3.7c 3.8)} = ReleaseMap.releases({:command, "newp"})
+    assert {:ok, ~w(3.7 3.7a 3.7b 3.7c 3.8 3.8a 3.8b)} =
+             ReleaseMap.releases({:command, "new-pane"})
+
+    assert {:ok, ~w(3.7 3.7a 3.7b 3.7c 3.8 3.8a 3.8b)} = ReleaseMap.releases({:command, "newp"})
     assert {:ok, releases} = ReleaseMap.releases({:command, "split-window"})
     assert hd(releases) == "3.3"
     assert {:error, :unlisted} = ReleaseMap.lookup("3.6b", {:command, "newp"})
@@ -65,7 +67,7 @@ defmodule LibTmux.ReleaseMapTest do
     assert {:ok, _} = ReleaseMap.lookup("3.7c", {:hook, "after-queue"})
     assert {:error, :unlisted} = ReleaseMap.lookup("3.8", {:hook, "after-queue"})
     assert {:ok, %{argument: :none}} = ReleaseMap.lookup("3.3", {:flag, "resize-pane", "-D"})
-    assert {:ok, ["3.8"]} = ReleaseMap.releases({:command, "switch-mode"})
+    assert {:ok, ["3.8", "3.8a", "3.8b"]} = ReleaseMap.releases({:command, "switch-mode"})
   end
 
   test "schema metadata has source coverage for native fields and leaves derived fields explicit" do

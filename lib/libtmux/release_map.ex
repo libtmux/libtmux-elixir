@@ -7,7 +7,7 @@ defmodule LibTmux.ReleaseMap do
   map keeps removals and flag argument changes between tagged releases.
 
       iex> LibTmux.ReleaseMap.releases({:command, "new-pane"})
-      {:ok, ["3.7", "3.7a", "3.7b", "3.7c", "3.8"]}
+      {:ok, ["3.7", "3.7a", "3.7b", "3.7c", "3.8", "3.8a", "3.8b"]}
       iex> {:ok, flag} = LibTmux.ReleaseMap.lookup("3.8", {:flag, "resize-pane", "-D"})
       iex> {flag.source, flag.argument}
       {"cmd-resize-pane.c", :optional}

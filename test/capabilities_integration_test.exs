@@ -1,7 +1,7 @@
 defmodule LibTmux.CapabilitiesIntegrationTest do
   use ExUnit.Case, async: true
 
-  alias LibTmux.{Capabilities, Command, Control, Error, ProcessIdentity, Server}
+  alias LibTmux.{Capabilities, Command, Control, Error, ProcessIdentity, ReleaseMap, Server}
   alias LibTmux.Test.{CapabilityClient, Child}
 
   @moduletag :integration
@@ -28,6 +28,13 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
     case System.get_env("LIBTMUX_CAP_CLIENT") do
       nil -> server
       executable -> %{server | executable: executable}
+    end
+  end
+
+  defp error_hooks(version) do
+    case ReleaseMap.lookup(version, {:hook, "command-error"}) do
+      {:ok, %{name: name}} -> [name]
+      {:error, _} -> []
     end
   end
 
@@ -104,8 +111,7 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
         {:ok, instance} = ProcessIdentity.read(String.to_integer(pid))
         output!(server, "set-option", ["-s", "@capability-hook", "untouched"])
 
-        hooks =
-          ["after-display-message"] ++ if(expected == "3.8", do: ["command-error"], else: [])
+        hooks = ["after-display-message" | error_hooks(expected)]
 
         for hook <- hooks do
           output!(server, "set-hook", [
@@ -219,9 +225,7 @@ defmodule LibTmux.CapabilitiesIntegrationTest do
         output!(server, "set-option", ["-s", "@capability-#{name}", "untouched"])
       end
 
-      hooks =
-        ~w(after-display-message after-show-options) ++
-          if(expected == "3.8", do: ["command-error"], else: [])
+      hooks = ~w(after-display-message after-show-options) ++ error_hooks(expected)
 
       for hook <- hooks do
         output!(server, "set-hook", ["-g", hook, "set-option -s @capability-hook ran"])

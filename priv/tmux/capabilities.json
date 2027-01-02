@@ -13,7 +13,9 @@
     "3.7a": "0e418b62d259ce8da8970f75732cc6632ee4c3a0",
     "3.7b": "e802909de06012a4df6209d55e86487c56223163",
     "3.7c": "e476c1230b958df0cb12977517d24b3dc931375b",
-    "3.8": "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53"
+    "3.8": "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53",
+    "3.8a": "f07aba2f99e150d262f28844c2ccd6a8a34fb809",
+    "3.8b": "b6643ae547bb042f925024e75b4e5d1ad7597419"
   },
   "features": [
     {
@@ -91,7 +93,9 @@
             "-t",
             "-P",
             "-F",
-            "-v"
+            "-v",
+            "-h",
+            "-l"
           ]
         }
       ]
@@ -188,11 +192,11 @@
       "scope": "tmux_primitive",
       "since": "3.8",
       "handling": "refuse",
-      "summary": "Invalidate a pane marker when native pane-created announces a respawn, and guard a pane command in the same queue.",
+      "summary": "Mark a pane with the terminal and start command it has, clear the mark when native pane-created announces a respawn, and guard a pane command in the same queue.",
       "source": "https://github.com/tmux/tmux/blob/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53/spawn.c",
       "commands": [
         {"name": "set-hook", "flags": ["-p", "-t"]},
-        {"name": "set-option", "flags": ["-p", "-u", "-t"]},
+        {"name": "set-option", "flags": ["-p", "-u", "-F", "-t"]},
         {"name": "if-shell", "flags": ["-F", "-t"]}
       ]
     },
@@ -208,5 +212,68 @@
         {"name": "capture-pane", "flags": ["-p", "-J", "-S", "-E", "-t"]}
       ]
     }
-  ]
+  ],
+  "claims": {
+    "capabilities": [
+      {
+        "id": "control-mode",
+        "name": "Control mode on a borrowed server",
+        "summary": "Attach a control client to a tmux server the library did not start. A build with a verified backport digest is accepted on an older release, and a server the library started is not checked.",
+        "since": "3.7",
+        "handling": "refuse",
+        "error": "LibTmux.Error",
+        "apis": [
+          "LibTmux.Control.start_link/1",
+          "LibTmux.Control.with_connection/2",
+          "LibTmux.Control.with_connection!/2",
+          "LibTmux.Control.child_spec/1"
+        ],
+        "commands": [
+          {"command": "attach-session", "flags": ["-E", "-t", "-f"]}
+        ]
+      },
+      {
+        "id": "program-argv",
+        "name": "Literal program arguments",
+        "summary": "Start a program in a new pane from an absolute path and literal arguments that no shell reads, through the owned-program functions, on Linux. `Pane.split/3` and the other actions that take `command: {:argv, [...]}` check no release and are not listed.",
+        "since": "3.8",
+        "handling": "refuse",
+        "error": "LibTmux.Error",
+        "apis": [
+          "LibTmux.Program.start/4",
+          "LibTmux.Program.run/4"
+        ],
+        "primitives": [
+          "pane-split-with-id"
+        ]
+      },
+      {
+        "id": "program-owned",
+        "name": "Owned programs",
+        "summary": "On Linux, start a program from literal arguments in a new pane of a server the library started, read its exit status or signal and a bounded final screen, end it on request, and remove its pane.",
+        "since": "3.8",
+        "handling": "refuse",
+        "error": "LibTmux.Error",
+        "apis": [
+          "LibTmux.Program.capabilities/3",
+          "LibTmux.Program.start/4",
+          "LibTmux.Program.run/4"
+        ],
+        "commands": [
+          {"command": "list-commands", "flags": ["-F"]}
+        ],
+        "primitives": [
+          "pane-split-with-id",
+          "pane-retain-on-exit",
+          "pane-identity-formats",
+          "pane-screen-capture",
+          "pane-literal-keys",
+          "pane-kill",
+          "pane-generation-fence",
+          "pane-rendered-history"
+        ]
+      }
+    ],
+    "workarounds": []
+  }
 }

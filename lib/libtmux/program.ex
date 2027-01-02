@@ -1,10 +1,12 @@
 defmodule LibTmux.Program do
   @moduledoc """
-  Concept for running an owned application in a new tmux pane.
+  Runs an owned application in a new tmux pane.
 
-  This Linux probe uses a private server with tmux 3.8, a gated launcher and a
-  private completion channel. It retains the application's wait status or
-  terminating signal. A bounded final screen comes from the retained pane.
+  This Linux-only API uses a private server on a known tmux release from 3.8
+  (`3.8`, `3.8a` or `3.8b`; unlisted releases return `unsupported_version`),
+  a gated launcher and a private completion channel. There is no Windows or
+  ConPTY support. It retains the application's wait status or terminating
+  signal. A bounded final screen comes from the retained pane.
 
   Use the application and its pane within the scope of the owned server.
   The caller that starts a Program owns its handle and its private channel.
@@ -18,13 +20,13 @@ defmodule LibTmux.Program do
   @cleanup_ms 2_000
   @start_defaults [timeout: @open_ms, axis: :vertical, size: nil, cwd: nil, env: %{}]
   @run_defaults [cleanup_timeout: @cleanup_ms] ++ @start_defaults
-  @qualified_release "3.8"
-  @primitives ~w(pane-split-with-id pane-retain-on-exit pane-identity-formats
-                 pane-screen-capture pane-literal-keys pane-kill pane-generation-fence
-                 pane-rendered-history)
-  @linux_socket 1
-  @peer_credentials 17
-  @credential_bytes 12
+  @claim "program-owned"
+  # Each claim that lists a function of this module.
+  @claims ~w(program-argv program-owned)
+  # Linux AF_UNIX socket level, SO_PEERCRED option, and sizeof(struct ucred).
+  @af_unix 1
+  @so_peercred 17
+  @ucred_bytes 12
 
   @enforce_keys [:server, :pane, :owner, :pid, :launcher, :generation, :lease, :daemon_witness]
   @derive {Inspect, only: []}
@@ -36,6 +38,7 @@ defmodule LibTmux.Program do
       :server,
       :pane,
       :launcher,
+      :channel,
       :generation,
       :launcher_instance,
       :lease,
@@ -50,6 +53,7 @@ defmodule LibTmux.Program do
             server: Server.t(),
             pane: Ref.t(),
             launcher: pos_integer(),
+            channel: String.t(),
             generation: String.t(),
             launcher_instance: String.t() | nil,
             lease: Lifetime.lease(),
@@ -68,7 +72,27 @@ defmodule LibTmux.Program do
             daemon_witness: Capabilities.daemon_witness()
           }
 
-  @typedoc "Observed application exit or exec failure, plus separate screen evidence."
+  @typedoc """
+  Observed application exit or exec failure, plus separate screen evidence.
+
+  `:exit` is the program's own wait status. The launcher ends a program
+  that is still running 120 seconds after it started, with SIGTERM and,
+  250 ms later, SIGKILL. That end reads as `{:signal, 15}` or
+  `{:signal, 9}`, the same as a signal from any other sender.
+
+  `:screen` holds the pane's visible rows once the program has ended, captured
+  with `capture-pane -p -J -S 0 -E -`, at most 65,536 bytes. Wrapped rows are
+  joined, SGR/CSI/OSC/DCS sequences are stripped or omitted, invalid UTF-8
+  bytes become U+FFFD, wide CJK glyphs emit once, and non-wrapped rows end with
+  `\n`. See
+  [screen encoding and VT fidelity](owned-program-concept.html#screen-encoding-and-vt-fidelity).
+  A larger screen is `{:error, error}` with `kind: :resource_limit`, never a
+  shortened one, and `:history` is then `:unavailable`. The history rows are
+  not returned; `:history` counts those tmux retains and has discarded.
+
+  The end of the output can be missing from `:screen` when the program
+  exits right after writing it. `:exit` stays exact.
+  """
   @type result :: %{
           optional(:pane_cleanup) => :removed,
           exit: {:status, 0..255} | {:signal, pos_integer()} | {:launch_failed, pos_integer()},
@@ -79,13 +103,21 @@ defmodule LibTmux.Program do
 
   @doc "Returns the native capability IDs required by the owned program launcher."
   @spec required_primitives() :: [String.t()]
-  def required_primitives, do: @primitives
+  def required_primitives, do: Capabilities.claim(@claim)["primitives"]
 
   @doc """
   Checks the owned daemon and an exact pane reference before launch.
 
   The report is bound to the observed daemon incarnation. Admission
-  requires tmux 3.8 and each entry in `required_primitives/0`.
+  requires each entry in `required_primitives/0` and a
+  [known release](capabilities.html#known-releases) from tmux 3.8 (`3.8`,
+  `3.8a` or `3.8b`). Unlisted releases, including newer ones, return
+  `unsupported_version`.
+
+  Below 3.8 this function, `start/4` and `run/4` return
+  `unsupported_program_profile` before a pane or socket exists. Its details
+  hold the unmet `:claims`, the `:observed` and `:required` releases and a
+  `:remedy`.
   """
   @spec capabilities(Server.t(), Ref.t(), 1..600_000) ::
           {:ok, Capabilities.t()} | {:error, Error.t()}
@@ -105,6 +137,12 @@ defmodule LibTmux.Program do
   @typedoc """
   Startup budget, split geometry, and absolute working directory or
   environment overrides. The environment otherwise comes from tmux.
+
+  `:env` takes up to 16 overrides. A name is 1 to 128 bytes of letters,
+  digits and `_` and does not start with a digit. A value is at most 1,024
+  bytes without NUL. The overrides reach the launcher on its private socket.
+  The argv is visible in the process list and in tmux's
+  `\#{pane_start_command}`; the overrides are in neither.
   """
   @type option ::
           {:timeout, 1..600_000}
@@ -122,7 +160,13 @@ defmodule LibTmux.Program do
   The default startup budget is 5,000 ms. After an acknowledged split,
   failed startup has a separate 2,000 ms pane-removal budget.
   Starting, active and retained programs share 16 slots per application.
-  Close a handle to free its slot after confirming pane removal.
+  Closing a handle frees its slot once its pane is known to be gone or
+  replaced.
+
+  The argv has at most 59 entries, without NUL. The split command that
+  carries it must fit one tmux client message of 16,364 bytes, where each
+  byte of argv and `:cwd` takes four: about 3,800 bytes for both. A started
+  program has 120 seconds to run; `t:result/0` describes how it ends then.
   """
   @spec start(Server.t(), Ref.t(), nonempty_list(binary()), [option()]) ::
           {:ok, t()} | {:error, Action.error()}
@@ -142,11 +186,15 @@ defmodule LibTmux.Program do
   @doc """
   Starts an owned application, waits for its result and removes its pane.
 
-  The timeout covers startup, the application wait and final screen capture.
+  The `:timeout` option defaults to 5,000 ms and covers startup, the
+  application wait and final screen capture. A program that runs longer
+  needs a larger one, up to the launcher's 120-second lifetime.
   The optional cleanup budget defaults to 2,000 ms and covers cancellation,
   verified application retirement and pane removal. A timed-out run keeps
   its primary error and includes the cleanup result in its details. If
-  cleanup is incomplete, the error also retains the accepted handle.
+  cleanup is incomplete, the error also retains the accepted handle. If
+  another client replaced the pane, a finished program's result is in the
+  details of the error that `close/2` describes.
   """
   @spec run(Server.t(), Ref.t(), nonempty_list(binary()), [
           option() | {:cleanup_timeout, 1..600_000}
@@ -182,10 +230,22 @@ defmodule LibTmux.Program do
   @doc """
   Cancels or joins the application and removes the accepted pane.
 
-  This operation consumes the handle after removal. A replacement pane is
-  left in place. If removal cannot be proved, the error keeps the observed
-  application result and the handle for recovery. Pass the startup handle
-  in a failed start's details to retry removal without inferring an exit.
+  This operation consumes the handle and frees its slot after removal. It
+  does the same when tmux shows that another client respawned or emptied the
+  pane. That pane is left in place, and the error is
+  `:program_pane_unavailable` with the application result and
+  `pane_cleanup: :replaced` in its details. A pane ends with its tmux server,
+  so closing after the server has ended reports `pane_cleanup: :removed`.
+
+  If the exit was lost, the error is `:program_result_unproved`. Its details
+  hold `cleanup: :retired` when the launcher proved that the processes are
+  gone and a `:reason` otherwise, with the same `:pane_cleanup`. Closing a
+  consumed handle again returns this error with empty details.
+
+  If neither can be proved, the program keeps its slot, and the error keeps
+  the observed application result and the handle for recovery. Pass the
+  startup handle in a failed start's details to retry removal without
+  inferring an exit.
   """
   @spec close(t() | startup(), 1..600_000) ::
           {:ok, result() | %{pane_cleanup: :removed, application: :unproved}}
@@ -197,8 +257,14 @@ defmodule LibTmux.Program do
       {:ok, result} ->
         remove(program, result, deadline)
 
-      {:error, %Error{details: %{cleanup: :retired}} = error} ->
-        close_retired(program, error, deadline)
+      # The launcher is gone and the program's exit is lost with it. Without
+      # details the handle is consumed or its owner is gone.
+      {:error, %Error{kind: :program_result_unproved, details: details} = error}
+      when details != %{} ->
+        close_unproved(program, error, deadline)
+
+      {:error, %Error{kind: :program_timeout} = error} ->
+        {:error, %{error | details: Map.put(error.details, :handle, program)}}
 
       {:error, _} = error ->
         error
@@ -210,12 +276,7 @@ defmodule LibTmux.Program do
 
     case Pane.remove_startup(pending, deadline) do
       {:ok, _} ->
-        finish_close(
-          pending.lease,
-          nil,
-          %{pane_cleanup: :removed, application: :unproved},
-          deadline
-        )
+        finish_close(pending.lease, nil, %{application: :unproved}, :removed, deadline)
 
       {:error, %Error{} = error} ->
         {:error, %{error | details: Map.put(error.details, :handle, pending)}}
@@ -242,8 +303,10 @@ defmodule LibTmux.Program do
   @doc """
   Reads the current rendered screen of this application pane.
 
-  The result excludes retained history. Its counters describe how many
-  history rows tmux retains and how many it has discarded.
+  The result excludes retained history and is capped at 65,536 bytes. Its
+  counters describe how many history rows tmux retains and how many it has
+  discarded. See
+  [screen encoding and VT fidelity](owned-program-concept.html#screen-encoding-and-vt-fidelity).
   """
   @spec screen(t(), 1..600_000) ::
           {:ok,
@@ -266,6 +329,9 @@ defmodule LibTmux.Program do
   A timed-out wait sends no cancellation. Each caller reads the retained
   exit evidence and observes the rendered screen within its remaining
   budget. Capture can fail after the application's exit is known.
+
+  The launcher ends a program 120 seconds after it started, so a longer
+  timeout returns that end as a signal. See `t:result/0`.
   """
   @spec await(t(), 1..600_000) :: {:ok, result()} | {:error, Error.t()}
   def await(%__MODULE__{} = program, timeout) when timeout in 1..600_000 do
@@ -286,12 +352,8 @@ defmodule LibTmux.Program do
   end
 
   defp cancel_deadline(program, deadline) do
-    case owner_call(program, {:cancel, deadline}, deadline, :cancel) do
-      :ok -> collect(program, deadline, :cancel)
-      {:error, %Error{}} = error -> error
-      {:error, :timeout} -> error(:program_timeout, :cancel)
-      {:error, reason} -> channel({:error, reason}, :cancel)
-    end
+    with :ok <- owner_call(program, {:cancel, deadline}, deadline, :cancel),
+         do: collect(program, deadline, :cancel)
   end
 
   defp validate_options(options, defaults) do
@@ -307,7 +369,8 @@ defmodule LibTmux.Program do
   defp launch(server, target, argv, options, deadline) do
     generation = Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false)
 
-    with {:ok, arguments} <- launch_arguments(argv, options[:cwd], options[:env]),
+    with {:ok, arguments, environment} <-
+           launch_arguments(argv, options[:cwd], options[:env]),
          true <- is_binary(server.socket),
          true <- is_pid(server.daemon),
          # Keep the listener within the owned server's validated socket path length.
@@ -315,11 +378,13 @@ defmodule LibTmux.Program do
          path = Path.join(Path.dirname(server.socket), name),
          args = [Server.native_helper(server), "--program-pane", path | arguments],
          split_options = [command: {:argv, args}] ++ Keyword.take(options, [:axis, :size]),
-         {:ok, command} <- Action.split_with_process(target, split_options) do
+         {:ok, command} <-
+           Action.split_with_process(target, Pane.launched(name), split_options) do
       cleanup_timeout = Keyword.get(options, :cleanup_timeout, @cleanup_ms)
 
       Lifetime.start(path, server.daemon, deadline, cleanup_timeout, fn lease ->
-        start_pane(server, target, command, generation, lease, deadline, cleanup_timeout)
+        launch = {command, environment, generation, name}
+        start_pane(server, target, launch, lease, deadline, cleanup_timeout)
       end)
     else
       false -> error(:not_owned, :validation, :no_write)
@@ -330,24 +395,29 @@ defmodule LibTmux.Program do
   defp launch_arguments([<<"/", _::binary>> | _] = argv, cwd, env)
        when is_list(argv) and length(argv) <= 59 do
     cond do
-      not Enum.all?(argv, &argument?/1) or IO.iodata_length(argv) > 16_000 ->
-        error(:invalid_program_argv, :validation, :no_write)
+      not Enum.all?(argv, &argument?/1) ->
+        error(:invalid_program_argv, :validation, :no_write, %{reason: :invalid_entry})
+
+      IO.iodata_length(argv) > 16_000 ->
+        error(:invalid_program_argv, :validation, :no_write, %{reason: :too_large})
 
       not is_nil(cwd) and (not argument?(cwd) or not String.starts_with?(cwd, "/")) ->
         error(:invalid_program_directory, :validation, :no_write)
 
-      not is_map(env) or map_size(env) > 16 or
-        not Enum.all?(env, &environment?/1) or length(argv) + map_size(env) > 59 ->
+      not is_map(env) or map_size(env) > 16 or not Enum.all?(env, &environment?/1) ->
         error(:invalid_program_environment, :validation, :no_write)
 
       true ->
-        encoded = Enum.map(env, fn {key, value} -> key <> "=" <> value end)
-        {:ok, [cwd || "", Integer.to_string(map_size(env)) | encoded ++ argv]}
+        # The overrides go to the launcher on its private socket, not in argv.
+        {:ok, [cwd || "" | argv], Enum.map(env, fn {key, value} -> key <> "=" <> value end)}
     end
   end
 
+  defp launch_arguments(argv, _cwd, _env) when is_list(argv) and length(argv) > 59,
+    do: error(:invalid_program_argv, :validation, :no_write, %{reason: :too_many_entries})
+
   defp launch_arguments(_argv, _cwd, _env),
-    do: error(:invalid_program_argv, :validation, :no_write)
+    do: error(:invalid_program_argv, :validation, :no_write, %{reason: :invalid_executable})
 
   defp argument?(value),
     do:
@@ -372,13 +442,46 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp require_release(@qualified_release), do: :ok
+  # The release gate of every function the program claims list. Capability
+  # discovery has already refused a release outside the registry.
+  @doc false
+  @spec require_release(String.t()) :: :ok | {:error, Error.t()}
+  def require_release(version) do
+    observed = Capabilities.parse_release(version)
 
-  defp require_release(_release),
-    do: error(:unsupported_program_profile, :validation, :no_write)
+    case Enum.reject(@claims, &reached?(observed, first_release(&1))) do
+      [] ->
+        :ok
+
+      unmet ->
+        required =
+          unmet |> Enum.max_by(&first_release/1) |> then(&Capabilities.claim(&1)["since"])
+
+        {:error,
+         %Error{
+           kind: :unsupported_program_profile,
+           phase: :validation,
+           certainty: :no_write,
+           details: %{
+             claims: unmet,
+             observed: version,
+             required: required,
+             remedy: "Use tmux #{required}, or a newer release that capability discovery accepts."
+           }
+         }}
+    end
+  end
+
+  defp reached?({:ok, observed}, first), do: observed >= first
+  defp reached?(:error, _first), do: false
+
+  defp first_release(claim) do
+    {:ok, first} = Capabilities.parse_release(Capabilities.claim(claim)["since"])
+    first
+  end
 
   defp require_primitives(report) do
-    Enum.reduce_while(@primitives, :ok, fn id, :ok ->
+    Enum.reduce_while(required_primitives(), :ok, fn id, :ok ->
       with {:ok, %{commands: commands}} <- Capabilities.require(report, id),
            :ok <- require_commands(report, commands) do
         {:cont, :ok}
@@ -397,7 +500,9 @@ defmodule LibTmux.Program do
     end)
   end
 
-  defp start_pane(server, target, command, generation, lease, deadline, cleanup_timeout) do
+  defp start_pane(server, target, launch, lease, deadline, cleanup_timeout) do
+    {command, environment, generation, channel} = launch
+
     with {:ok, report} <- admit(server, target, deadline),
          daemon_witness = report.daemon_witness,
          {:ok, command} <- Pane.bind_split(target, daemon_witness, command),
@@ -405,13 +510,13 @@ defmodule LibTmux.Program do
          {:ok, _} <- remaining(deadline, :start),
          {:ok, listener} <- Lifetime.listen(lease, deadline),
          {:ok, pane, launcher} <- Pane.split(server, target, daemon_witness, command, deadline) do
-      pending = startup(server, pane, launcher, generation, lease, daemon_witness)
+      pending = startup(server, pane, launcher, {generation, channel}, lease, daemon_witness)
       Lifetime.split(lease, pending)
-      open_pane(pending, listener, deadline, cleanup_timeout)
+      open_pane(pending, listener, environment, deadline, cleanup_timeout)
     end
   end
 
-  defp startup(server, pane, launcher, generation, lease, daemon_witness) do
+  defp startup(server, pane, launcher, {generation, channel}, lease, daemon_witness) do
     instance =
       case ProcessIdentity.read(launcher) do
         {:ok, instance} -> instance
@@ -422,6 +527,7 @@ defmodule LibTmux.Program do
       server: server,
       pane: pane,
       launcher: launcher,
+      channel: channel,
       generation: generation,
       launcher_instance: instance,
       lease: lease,
@@ -429,10 +535,13 @@ defmodule LibTmux.Program do
     }
   end
 
-  defp open_pane(pending, listener, deadline, cleanup_timeout) do
+  defp open_pane(pending, listener, environment, deadline, cleanup_timeout) do
     with {:ok, remaining} <- remaining(deadline, :accept),
          {:ok, socket} <- channel(:gen_tcp.accept(listener, remaining), :accept) do
-      case bind(pending, socket, deadline) do
+      # A launcher that runs again in a respawned pane must find no listener.
+      :gen_tcp.close(listener)
+
+      case bind(pending, socket, environment, deadline) do
         {:ok, %__MODULE__{}} = result ->
           result
 
@@ -464,7 +573,7 @@ defmodule LibTmux.Program do
     {:error, %{cause | details: details}}
   end
 
-  defp bind(pending, socket, deadline) do
+  defp bind(pending, socket, environment, deadline) do
     {lifetime, _ticket} = pending.lease
     launcher = pending.launcher
 
@@ -473,8 +582,9 @@ defmodule LibTmux.Program do
          {:ok, ^launcher} <- launcher_pid(frame),
          :ok <- peer(socket, launcher),
          {:ok, _} <- setup(Pane.setup(pending, deadline), :retain_screen),
+         daemon = pending.server.daemon,
          {:ok, owner, child} <-
-           channel(Owner.attach(socket, lifetime, pending.server.daemon, deadline), :release) do
+           channel(Owner.attach(socket, lifetime, daemon, environment, deadline), :release) do
       {:ok,
        %__MODULE__{
          server: pending.server,
@@ -517,11 +627,10 @@ defmodule LibTmux.Program do
   defp channel(result, _phase), do: result
 
   defp peer(socket, launcher) do
-    option = {:raw, @linux_socket, @peer_credentials, @credential_bytes}
+    option = {:raw, @af_unix, @so_peercred, @ucred_bytes}
 
     case :inet.getopts(socket, [option]) do
-      {:ok,
-       [{:raw, @linux_socket, @peer_credentials, <<^launcher::native-32, _::binary-size(8)>>}]} ->
+      {:ok, [{:raw, @af_unix, @so_peercred, <<^launcher::native-32, _::binary-size(8)>>}]} ->
         :ok
 
       _ ->
@@ -578,32 +687,44 @@ defmodule LibTmux.Program do
   end
 
   defp remove(program, result, deadline) do
-    with {:ok, _} <- Pane.remove_retired(program, deadline) do
-      removed = Map.put(result, :pane_cleanup, :removed)
-      finish_close(program.lease, program.owner, removed, deadline)
-    else
+    case Pane.remove_retired(program, deadline) do
+      {:ok, _} ->
+        finish_close(program.lease, program.owner, result, :removed, deadline)
+
+      {:error, %Error{details: %{pane_cleanup: :replaced} = details} = error} ->
+        # tmux proved the pane is no longer the program's. Nothing is left to retry.
+        with {:ok, _} <-
+               finish_close(program.lease, program.owner, result, :replaced, deadline) do
+          {:error, %{error | details: Map.put(details, :application, result)}}
+        end
+
       {:error, %Error{} = error} ->
         details = Map.merge(error.details, %{application: result, handle: program})
         {:error, %{error | details: details}}
     end
   end
 
-  defp finish_close(lease, owner, removed, deadline) do
+  defp finish_close(lease, owner, result, pane_cleanup, deadline) do
+    result = Map.put(result, :pane_cleanup, pane_cleanup)
+
     with :ok <- Lifetime.release(lease, deadline),
          :ok <- stop_owner(owner, deadline) do
-      {:ok, removed}
+      {:ok, result}
     else
       {:error, %Error{} = error} ->
-        {:error, %{error | details: %{application: removed, pane_cleanup: :removed}}}
+        {:error, %{error | details: %{application: result, pane_cleanup: pane_cleanup}}}
     end
   end
 
-  defp close_retired(program, error, deadline) do
+  defp close_unproved(program, error, deadline) do
     _ = Pane.capture(program, deadline)
 
-    case remove(program, %{cleanup: :retired}, deadline) do
+    case remove(program, error.details, deadline) do
       {:ok, %{pane_cleanup: :removed}} ->
         {:error, %{error | details: Map.put(error.details, :pane_cleanup, :removed)}}
+
+      {:error, %Error{kind: :program_pane_unavailable, details: %{pane_cleanup: :replaced}}} ->
+        {:error, %{error | details: Map.put(error.details, :pane_cleanup, :replaced)}}
 
       {:error, removal_error} ->
         details = Map.merge(error.details, %{pane_cleanup: removal_error, handle: program})
@@ -612,7 +733,10 @@ defmodule LibTmux.Program do
   end
 
   defp cleanup_finished?({:ok, _}), do: true
-  defp cleanup_finished?({:error, %Error{details: %{pane_cleanup: :removed}}}), do: true
+
+  defp cleanup_finished?({:error, %Error{details: %{pane_cleanup: evidence}}}),
+    do: evidence in [:removed, :replaced]
+
   defp cleanup_finished?({:error, _}), do: false
 
   defp stop_owner(nil, _deadline), do: :ok
@@ -647,6 +771,6 @@ defmodule LibTmux.Program do
     end
   end
 
-  defp error(kind, phase, certainty \\ :unknown),
-    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty}}
+  defp error(kind, phase, certainty \\ :unknown, details \\ %{}),
+    do: {:error, %Error{kind: kind, phase: phase, certainty: certainty, details: details}}
 end

@@ -8,6 +8,9 @@ defmodule LibTmux.ProcessIdentity do
     with {:ok, %{instance: instance}} <- observe(pid), do: {:ok, instance}
   end
 
+  @doc "Whether no process has this ID, not even one that its parent has yet to reap."
+  def gone?(pid), do: File.stat("/proc/#{pid}") == {:error, :enoent}
+
   def observe(pid) when is_integer(pid) and pid in 1..2_147_483_647 do
     with {:ok, stat} <- File.read("/proc/#{pid}/stat"),
          {:ok, boot} <- File.read("/proc/sys/kernel/random/boot_id"),
