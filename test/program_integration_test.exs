@@ -1661,6 +1661,101 @@ defmodule LibTmux.ProgramIntegrationTest do
       end)
     end
 
+    test "a refused split beside a command-error hook leaves foreign panes alone" do
+      with_program_server(fn server, target ->
+        tmux!(server, "new-session", ["-d", "-s", "keep", "/bin/cat"])
+        tmux!(server, "split-window", ["-d", "-t", target.id, "/bin/cat"])
+        tmux!(server, "set-option", ["-g", "remain-on-exit", "off"])
+
+        variants = [
+          {"exit 1", fn v -> ["display-message -p -t #{v} '\#{E:hook_flag_F}'"] end},
+          {"exit 0",
+           fn v -> ["display-message -p -t #{v} '\#{E:hook_flag_F}'", "run-shell true"] end},
+          {"exit 0 with receipt",
+           fn v ->
+             [
+               "display-message -p 'libtmux-program '",
+               "display-message -p -t #{v} '\#{E:hook_flag_F}'",
+               "run-shell true"
+             ]
+           end}
+        ]
+
+        for {_label, hook_fn} <- variants, victim <- [:user, :program] do
+          {victim_id, other} =
+            case victim do
+              :user ->
+                id =
+                  tmux!(server, "new-window", [
+                    "-d",
+                    "-P",
+                    "-F",
+                    ~S(#{pane_id}),
+                    "-t",
+                    "keep:",
+                    "/bin/cat"
+                  ])
+                  |> String.trim()
+
+                {id, nil}
+
+              :program ->
+                tmux!(server, "select-layout", ["-t", target.id, "even-vertical"])
+                {:ok, p} = Program.start(server, target, ["/bin/sleep", "60"], timeout: 10_000)
+                {p.pane.id, p}
+            end
+
+          for {cmd, idx} <- Enum.with_index(hook_fn.(victim_id)) do
+            tmux!(server, "set-hook", ["-g", "command-error[#{idx}]", cmd])
+          end
+
+          tmux!(server, "resize-pane", ["-t", target.id, "-y", "1"])
+
+          result =
+            Program.run(server, target, ["/bin/echo", "never"],
+              size: {:cells, 30_000},
+              timeout: 2_500
+            )
+
+          tmux!(server, "set-hook", ["-gu", "command-error"])
+
+          assert {:error, %{kind: :command_error, phase: :command, details: details}} = result
+          refute Map.has_key?(details, :pane_id)
+          refute Map.has_key?(details, :handle)
+          refute Map.has_key?(details, :stdout)
+          assert victim_id in pane_ids(server)
+
+          case other do
+            nil ->
+              assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
+              tmux!(server, "kill-pane", ["-t", victim_id])
+
+            p ->
+              assert {:ok, %{exit: {:signal, 15}, pane_cleanup: :removed}} =
+                       Program.close(p, 5_000)
+
+              assert [] = Task.Supervisor.children(LibTmux.Program.Supervisor)
+          end
+        end
+      end)
+    end
+
+    test "a pane start works when the server socket directory contains spaces" do
+      parent = TmuxPath.private_directory("/tmp", "program dir")
+      on_exit(fn -> File.rm_rf!(parent) end)
+
+      with_program_server(
+        TmuxPath.executable(),
+        fn server, target ->
+          assert server.socket =~ "program dir"
+
+          assert {:ok, %{exit: {:status, 7}, pane_cleanup: :removed}} =
+                   Program.run(server, target, ["/bin/sh", "-c", "exit 7"])
+        end,
+        root: parent
+      )
+    end
+
     test "a replacement immediately before dispatch receives no input from the old handle" do
       executable = replacing_tmux()
 

@@ -35,6 +35,7 @@ defmodule LibTmux.Program do
       :server,
       :pane,
       :launcher,
+      :channel,
       :generation,
       :launcher_instance,
       :lease,
@@ -49,6 +50,7 @@ defmodule LibTmux.Program do
             server: Server.t(),
             pane: Ref.t(),
             launcher: pos_integer(),
+            channel: String.t(),
             generation: String.t(),
             launcher_instance: String.t() | nil,
             lease: Lifetime.lease(),
@@ -366,11 +368,12 @@ defmodule LibTmux.Program do
          path = Path.join(Path.dirname(server.socket), name),
          args = [Server.native_helper(server), "--program-pane", path | arguments],
          split_options = [command: {:argv, args}] ++ Keyword.take(options, [:axis, :size]),
-         {:ok, command} <- Action.split_with_process(target, split_options) do
+         {:ok, command} <-
+           Action.split_with_process(target, Pane.launched(name), split_options) do
       cleanup_timeout = Keyword.get(options, :cleanup_timeout, @cleanup_ms)
 
       Lifetime.start(path, server.daemon, deadline, cleanup_timeout, fn lease ->
-        launch = {command, environment, generation}
+        launch = {command, environment, generation, name}
         start_pane(server, target, launch, lease, deadline, cleanup_timeout)
       end)
     else
@@ -482,7 +485,7 @@ defmodule LibTmux.Program do
   end
 
   defp start_pane(server, target, launch, lease, deadline, cleanup_timeout) do
-    {command, environment, generation} = launch
+    {command, environment, generation, channel} = launch
 
     with {:ok, report} <- admit(server, target, deadline),
          daemon_witness = report.daemon_witness,
@@ -491,13 +494,13 @@ defmodule LibTmux.Program do
          {:ok, _} <- remaining(deadline, :start),
          {:ok, listener} <- Lifetime.listen(lease, deadline),
          {:ok, pane, launcher} <- Pane.split(server, target, daemon_witness, command, deadline) do
-      pending = startup(server, pane, launcher, generation, lease, daemon_witness)
+      pending = startup(server, pane, launcher, {generation, channel}, lease, daemon_witness)
       Lifetime.split(lease, pending)
       open_pane(pending, listener, environment, deadline, cleanup_timeout)
     end
   end
 
-  defp startup(server, pane, launcher, generation, lease, daemon_witness) do
+  defp startup(server, pane, launcher, {generation, channel}, lease, daemon_witness) do
     instance =
       case ProcessIdentity.read(launcher) do
         {:ok, instance} -> instance
@@ -508,6 +511,7 @@ defmodule LibTmux.Program do
       server: server,
       pane: pane,
       launcher: launcher,
+      channel: channel,
       generation: generation,
       launcher_instance: instance,
       lease: lease,

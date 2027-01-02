@@ -27,22 +27,48 @@ defmodule LibTmux.Program.Pane do
   # 16 bytes and the argument count 4; each argument costs its bytes and a NUL.
   @client_command_bytes 16_364
 
+  # Whether a pane runs the launcher that has this name for its socket: the name
+  # is in the command of one start alone. tmux puts a word of the command in
+  # quotes if it needs them.
+  def launched(channel) do
+    first = ~S/("([^"\\]|\\.)*"|'[^']*'|[^ "']+)/
+    path = ~S/("([^"\\]|\\.)*|'[^']*|[^ "']*)/
+    command = "^" <> first <> " --program-pane " <> path <> "/" <> channel <> ~S/["']? /
+    ~S(#{m/r:) <> command <> ~S(,#{pane_start_command}})
+  end
+
   def split(server, target, daemon_witness, command, deadline) do
     state = %{server: server, daemon_witness: daemon_witness}
 
-    case response(state, command, deadline, :split, 256) do
-      {:ok, <<@accepted, "\n", output::binary>>} ->
-        Action.decode_split_process(output, target.server_instance)
+    case native(state, command, deadline) do
+      {:ok, %{stdout: ""}} ->
+        failure(:program_pane_unavailable, :split, :no_write)
 
-      {:ok, <<@accepted, _::binary>>} ->
-        failure(:invalid_reply, :split, :acknowledged)
+      {:ok, reply} ->
+        with {:error, error} <- created(reply.stdout, target.server_instance),
+             do: {:error, if(reply.stderr == "", do: error, else: refused(reply))}
 
-      {:ok, _} ->
-        failure(:invalid_reply, :split, :observed)
+      {:error, %Error{kind: :command_error, details: reply}} ->
+        {:error, refused(reply)}
 
       {:error, _} = error ->
         error
     end
+  end
+
+  defp created(<<@accepted, "\n", record::binary>>, instance),
+    do: Action.decode_split_process(record, instance)
+
+  defp created(<<@accepted, _::binary>>, _instance),
+    do: failure(:invalid_reply, :split, :acknowledged)
+
+  defp created(_output, _instance), do: failure(:invalid_reply, :split, :observed)
+
+  # A hook of the user can print a line about another pane and can turn the
+  # client's exit status into 0. tmux's own error is on the other stream.
+  defp refused(reply) do
+    details = reply |> Map.delete(:stdout) |> Map.put_new(:code, :other)
+    %Error{kind: :command_error, phase: :command, details: details}
   end
 
   def bind_split(target, daemon_witness, command) do
@@ -71,7 +97,7 @@ defmodule LibTmux.Program.Pane do
       Command.new("set-option", ["-p", "-t", id, "remain-on-exit-format", ""])
     ]
 
-    guard(pending, live(pending, ""), commands, deadline, :retain_screen)
+    guard(pending, unmarked(pending), commands, deadline, :retain_screen)
   end
 
   def remove_startup(pending, deadline) do
@@ -81,7 +107,7 @@ defmodule LibTmux.Program.Pane do
     condition =
       if is_binary(instance) and ProcessIdentity.read(launcher) == {:ok, instance} do
         # A failed setup may leave the original launcher before or after assigning its mark.
-        active = either(live(pending, ""), live(pending, generation))
+        active = either(unmarked(pending), live(pending, generation))
         either(active, retired)
       else
         retired
@@ -242,6 +268,10 @@ defmodule LibTmux.Program.Pane do
       _ -> failure(:program_screen_unavailable, :capture, :observed)
     end
   end
+
+  # Every pane without a mark looks like this one but for its command.
+  defp unmarked(pending),
+    do: ~S(#{&&:) <> live(pending, "") <> "," <> launched(pending.channel) <> "}"
 
   defp live(%{pane: pane, launcher: launcher, daemon_witness: witness}, generation),
     do: matches(witness, @pane_state, "#{pane.id}:#{launcher}:0:#{generation}")

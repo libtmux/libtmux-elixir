@@ -106,7 +106,8 @@ defmodule LibTmux.CapabilityManifestTest do
     command = {:argv, ["/bin/true", "argument"]}
 
     for axis <- [:vertical, :horizontal], size <- [nil, {:cells, 10}, {:percent, 50}] do
-      {:ok, split} = Action.split_with_process(target, axis: axis, size: size, command: command)
+      options = [axis: axis, size: size, command: command]
+      {:ok, split} = Action.split_with_process(target, "1", options)
       assert split.name == "split-window"
 
       sent =
